@@ -1,342 +1,8 @@
-import { Camera }   from '../scene/camera.js';
-import { Object3D } from '../scene/object3d.js';
-
-/**
- * Default ground Y position for movement and jumping.
- *
- * @type {number}
- */
-const DEFAULT_GROUND_Y = 0.0;
-
-/**
- * Default camera azimuth (yaw) in radians.
- *
- * @type {number}
- */
-const DEFAULT_AZIMUTH_RADIANS = 0.0;
-
-/**
- * Default camera polar (pitch) in radians.
- *
- * @type {number}
- */
-const DEFAULT_POLAR_RADIANS = -0.35;
-
-/**
- * Default minimum pitch angle in radians.
- *
- * @type {number}
- */
-const DEFAULT_MIN_POLAR_RADIANS = -1.25;
-
-/**
- * Default maximum pitch angle in radians.
- *
- * @type {number}
- */
-const DEFAULT_MAX_POLAR_RADIANS = 0.55;
-
-/**
- * Default rotation speed multiplier.
- *
- * @type {number}
- */
-const DEFAULT_ROTATION_SPEED = 1.0;
-
-/**
- * Default walking speed in world units per second.
- *
- * @type {number}
- */
-const DEFAULT_MOVE_SPEED = 3.0;
-
-/**
- * Default running speed multiplier.
- *
- * @type {number}
- */
-const DEFAULT_RUN_SPEED_MULTIPLIER = 1.8;
-
-/**
- * Default jump speed (vertical velocity).
- *
- * @type {number}
- */
-const DEFAULT_JUMP_SPEED = 4.2;
-
-/**
- * Default gravity acceleration magnitude (positive value).
- *
- * @type {number}
- */
-const DEFAULT_GRAVITY_ACCELERATION = 9.8;
-
-/**
- * Rotation change per pixel, in radians.
- *
- * @type {number}
- */
-const ROTATION_RADIANS_PER_PIXEL = 0.005;
-
-/**
- * Default walking bobbing height.
- *
- * @type {number}
- */
-const DEFAULT_BOBBING_AMPLITUDE_WALK = 0.05;
-
-/**
- * Default running bobbing height.
- *
- * @type {number}
- */
-const DEFAULT_BOBBING_AMPLITUDE_RUN = 0.09;
-
-/**
- * Default walking bobbing speed (radians per second).
- *
- * @type {number}
- */
-const DEFAULT_BOBBING_FREQUENCY_WALK = 9.0;
-
-/**
- * Default running bobbing speed (radians per second).
- *
- * @type {number}
- */
-const DEFAULT_BOBBING_FREQUENCY_RUN = 13.0;
-
-/**
- * Default bobbing pitch amplitude in radians.
- *
- * @type {number}
- */
-const DEFAULT_BOBBING_PITCH_AMPLITUDE_RADIANS = 0.02;
-
-/**
- * Primary pointer button id used for rotating the camera.
- *
- * @type {number}
- */
-const ROTATE_POINTER_BUTTON = 0;
-
-/**
- * Pointer capture reset value.
- *
- * @type {number}
- */
-const POINTER_ID_RESET_VALUE = -1;
-
-/**
- * Key action: move forward.
- *
- * @type {string}
- */
-const ACTION_FORWARD = 'forward';
-
-/**
- * Key action: move backward.
- *
- * @type {string}
- */
-const ACTION_BACKWARD = 'backward';
-
-/**
- * Key action: move left.
- *
- * @type {string}
- */
-const ACTION_LEFT = 'left';
-
-/**
- * Key action: move right.
- *
- * @type {string}
- */
-const ACTION_RIGHT = 'right';
-
-/**
- * Key action: run (left shift).
- *
- * @type {string}
- */
-const ACTION_RUN = 'run';
-
-/**
- * Key action: jump (space).
- *
- * @type {string}
- */
-const ACTION_JUMP = 'jump';
-
-/**
- * Key action registry.
- *
- * @type {{ FORWARD: string, BACKWARD: string, LEFT: string, RIGHT: string, RUN: string, JUMP: string }}
- */
-const ACTIONS = Object.freeze({
-    FORWARD  : ACTION_FORWARD,
-    BACKWARD : ACTION_BACKWARD,
-    LEFT     : ACTION_LEFT,
-    RIGHT    : ACTION_RIGHT,
-    RUN      : ACTION_RUN,
-    JUMP     : ACTION_JUMP
-});
-
-/**
- * `KeyboardEvent.code` values used by the controls.
- *
- * @type {{ FORWARD: string, BACKWARD: string, LEFT: string, RIGHT: string, RUN: string, JUMP: string }}
- */
-const KEY_CODES = Object.freeze({
-    FORWARD  : 'KeyW',
-    BACKWARD : 'KeyS',
-    LEFT     : 'KeyA',
-    RIGHT    : 'KeyD',
-    RUN      : 'ShiftLeft',
-    JUMP     : 'Space'
-});
-
-/**
- * Keyboard event type: `keydown`.
- *
- * @type {string}
- */
-const EVENT_KEYDOWN = 'keydown';
-
-/**
- * Keyboard event type: `keyup`.
- *
- * @type {string}
- */
-const EVENT_KEYUP = 'keyup';
-
-/**
- * Pointer event type: `pointerdown`.
- *
- * @type {string}
- */
-const EVENT_POINTERDOWN = 'pointerdown';
-
-/**
- * Pointer event type: `pointermove`.
- *
- * @type {string}
- */
-const EVENT_POINTERMOVE = 'pointermove';
-
-/**
- * Pointer event type: `pointerup`.
- *
- * @type {string}
- */
-const EVENT_POINTERUP = 'pointerup';
-
-/**
- * Context menu event type.
- *
- * @type {string}
- */
-const EVENT_CONTEXT_MENU = 'contextmenu';
-
-/**
- * Window blur event type.
- *
- * @type {string}
- */
-const EVENT_WINDOW_BLUR = 'blur';
-
-/**
- * Touch action CSS value used to disable browser gestures.
- *
- * @type {string}
- */
-const TOUCH_ACTION_NONE = 'none';
-
-/**
- * Input vector component for forward motion.
- *
- * @type {number}
- */
-const INPUT_FORWARD = 1;
-
-/**
- * Input vector component for backward motion.
- *
- * @type {number}
- */
-const INPUT_BACKWARD = -1;
-
-/**
- * No movement input value.
- *
- * @type {number}
- */
-const INPUT_NONE = 0;
-
-/**
- * Default movement speed scale (no sprint).
- *
- * @type {number}
- */
-const SPEED_SCALE_DEFAULT = 1;
-
-/**
- * Non-zero epsilon used for normalization checks.
- *
- * @type {number}
- */
-const INPUT_EPSILON = 0.0001;
-
-/**
- * Start index for loops.
- *
- * @type {number}
- */
-const LOOP_START_INDEX = 0;
-
-/**
- * Index increment value for loops.
- *
- * @type {number}
- */
-const LOOP_INDEX_INCREMENT = 1;
-
-/**
- * Inclusive lower bound for non-negative values.
- *
- * @type {number}
- */
-const MINIMUM_NON_NEGATIVE_VALUE = 0;
-
-/**
- * Lower bound for positive-only checks (must be `> 0`).
- *
- * @type {number}
- */
-const MINIMUM_POSITIVE_VALUE = 0;
-
-/**
- * Empty string length used for non-empty checks.
- *
- * @type {number}
- */
-const EMPTY_STRING_LENGTH = 0;
-
-/**
- * `KeyboardEvent.key` fallback values used by the controls.
- *
- * @type {KeyValues}
- */
-const KEY_VALUES = Object.freeze({
-    FORWARD  : 'w',
-    BACKWARD : 's',
-    LEFT     : 'a',
-    RIGHT    : 'd',
-    RUN      : 'shift',
-    JUMP     : ' ',
-    SPACEBAR : 'spacebar'
-});
+import * as KeyboardControlsConstants from '../constants/keyboard-controls.js';
+import { ECMASCRIPT_TYPEOF_RESULTS }  from '../constants/ecmascript-types.js';
+import { MATH_COMMON_VALUES }         from '../constants/math.js';
+import { Camera }                     from '../scene/camera.js';
+import { Object3D }                   from '../scene/object3d.js';
 
 /**
  * Options used by {@link KeyboardControls}.
@@ -349,7 +15,7 @@ const KEY_VALUES = Object.freeze({
  * @property {number} [maxPolarRadians = 0.55]              - Maximum pitch angle in radians.
  * @property {number} [rotationSpeed = 1.0]                 - Mouse rotation speed multiplier.
  * @property {number} [moveSpeed = 3.0]                     - Walking speed in world units per second.
- * @property {number} [runSpeedMultiplier = 1.8]            - Speed multiplier when running (Shift).
+ * @property {number} [runSpeedMultiplier = 1.8]            - Speed multiplier when running (shift).
  * @property {number} [jumpSpeed = 4.2]                     - Jump velocity.
  * @property {number} [gravity = 9.8]                       - Gravity acceleration magnitude.
  * @property {number} [bobbingAmplitudeWalk = 0.05]         - Camera bobbing height while walking.
@@ -363,39 +29,111 @@ const KEY_VALUES = Object.freeze({
  * Per-frame movement intent derived from input.
  *
  * @typedef {Object} MovementData
- * @property {number} moveX
- * @property {number} moveZ
- * @property {boolean} isMoving
- * @property {number} speed
+ * @property {number} moveX     - Movement offset along the world X axis.
+ * @property {number} moveZ     - Movement offset along the world Z axis.
+ * @property {boolean} isMoving - Whether any directional movement is active.
+ * @property {number} speed     - Movement distance available for the current frame.
  */
 
 /**
  * Derived camera state computed for the current frame.
  *
  * @typedef {Object} CameraState
- * @property {number} azimuthRadians
- * @property {number} polarRadians
- * @property {number} bobbingOffset
- * @property {number} bobbingPitch
+ * @property {number} azimuthRadians - Horizontal camera angle in radians.
+ * @property {number} polarRadians   - Vertical camera angle in radians.
+ * @property {number} bobbingOffset  - Camera height adjustment.
+ * @property {number} bobbingPitch   - Camera pitch adjustment in radians.
  */
 
 /**
- * `KeyboardEvent.key` fallback values used by the controls.
+ * Options used internally, when constructing controls for a concrete camera type.
  *
- * @typedef {Object} KeyValues
- * @property {string} FORWARD  - Forward key value.
- * @property {string} BACKWARD - Backward key value.
- * @property {string} LEFT     - Left key value.
- * @property {string} RIGHT    - Right key value.
- * @property {string} RUN      - Run key value.
- * @property {string} JUMP     - Jump key value (space).
- * @property {string} SPACEBAR - Deprecated legacy key value for space.
+ * @typedef {Object} KeyboardControlsConstructorConfig
+ * @property {Function} [cameraConstructor] - Expected camera constructor (defaults to Camera).
+ * @property {string} [controlsName]        - Class name used in validation errors.
+ * @property {number | null} [bobbingMode]  - Camera mode that enables bobbing, or null.
+ */
+
+/**
+ * Validated configuration resolved from constructor arguments.
+ *
+ * @typedef {Object} KeyboardControlsResolvedConfig
+ * @property {Function} cameraConstructor - Camera constructor used for validation.
+ * @property {string} controlsName        - Class name used in validation errors.
+ * @property {number | null} bobbingMode  - Camera mode that enables bobbing, or null.
+ */
+
+/**
+ * Jump and gravity state shared between controllers of the same target.
+ *
+ * @typedef {Object} KeyboardControlsMovementState
+ * @property {number} verticalVelocity - Current vertical velocity of the target.
+ * @property {boolean} isGrounded      - Whether the target is resting on the ground.
+ * @property {number} references       - Number of controllers using this state.
+ */
+
+/**
+ * Original element touch configuration and its controller reference count.
+ *
+ * @typedef {Object} KeyboardControlsTouchActionClaim
+ * @property {string} original   - Touch-action value before the first controller was attached.
+ * @property {number} references - Number of controllers attached to the element.
+ */
+
+/**
+ * Cached event callbacks used for symmetric listener registration and removal.
+ *
+ * @typedef {Object} KeyboardControlsEventHandlers
+ * @property {function(PointerEvent): void} pointerDown        - Begins camera rotation.
+ * @property {function(PointerEvent): void} pointerMove        - Updates camera rotation.
+ * @property {function(PointerEvent): void} pointerEnd         - Ends or cancels a pointer drag.
+ * @property {function(PointerEvent): void} lostPointerCapture - Clears invalid pointer ownership.
+ * @property {function(KeyboardEvent): void} keyDown           - Activates a keyboard action.
+ * @property {function(KeyboardEvent): void} keyUp             - Deactivates a keyboard action.
+ * @property {function(Event): void} contextMenu               - Suppresses the canvas context menu.
+ * @property {function(): void} blur                           - Clears state after loss of focus.
+ */
+
+/**
+ * World-space movement offsets calculated for the current frame.
+ *
+ * @typedef {Object} KeyboardControlsWorldMovement
+ * @property {number} moveX - Horizontal offset along the world X axis.
+ * @property {number} moveZ - Horizontal offset along the world Z axis.
+ */
+
+/**
+ * Position and pitch offsets applied to camera bobbing.
+ *
+ * @typedef {Object} KeyboardControlsBobbingData
+ * @property {number} bobbingOffset - Camera vertical offset.
+ * @property {number} bobbingPitch  - Camera pitch offset in radians.
  */
 
 /**
  * Shared `keyboard + pointer` controls for character cameras.
+ *
+ * Controllers attached to the same target share jump and gravity state.
+ * Call `update` only on the active controller and configure the same `groundY`
+ * for all controllers controlling that target.
  */
 export class KeyboardControls {
+
+    /**
+     * Jump and gravity state shared by controllers of one target.
+     *
+     * @type {WeakMap<Object3D, KeyboardControlsMovementState>}
+     * @private
+     */
+    static #sharedMovementStates = new WeakMap();
+
+    /**
+     * Original touch-action values, shared by controls attached to one element.
+     *
+     * @type {WeakMap<HTMLElement, KeyboardControlsTouchActionClaim>}
+     * @private
+     */
+    static #touchActionClaims = new WeakMap();
 
     /**
      * Controlled camera instance.
@@ -406,7 +144,7 @@ export class KeyboardControls {
     #camera;
 
     /**
-     * Controlled target object (player).
+     * Scene target moved by keyboard input.
      *
      * @type {Object3D}
      * @private
@@ -414,7 +152,7 @@ export class KeyboardControls {
     #target;
 
     /**
-     * DOM element, that receives pointer input (usually the canvas).
+     * DOM element that receives pointer input.
      *
      * @type {HTMLElement}
      * @private
@@ -422,7 +160,7 @@ export class KeyboardControls {
     #element;
 
     /**
-     * Controls class name for error messages.
+     * Controls class name used in error messages.
      *
      * @type {string}
      * @private
@@ -430,7 +168,7 @@ export class KeyboardControls {
     #controlsName;
 
     /**
-     * Required camera constructor for validation.
+     * Expected camera constructor for instance validation.
      *
      * @type {Function}
      * @private
@@ -438,7 +176,7 @@ export class KeyboardControls {
     #cameraConstructor;
 
     /**
-     * Camera mode value, that enables bobbing.
+     * Camera mode that enables bobbing, or null when bobbing is unavailable.
      *
      * @type {number | null}
      * @private
@@ -446,15 +184,15 @@ export class KeyboardControls {
     #bobbingMode;
 
     /**
-     * Ground Y coordinate for landing.
+     * Immutable, validated movement and camera configuration.
      *
-     * @type {number}
+     * @type {KeyboardControlsOptions}
      * @private
      */
-    #groundY;
+    #settings;
 
     /**
-     * Azimuth angle (yaw) in radians.
+     * Current horizontal camera angle in radians.
      *
      * @type {number}
      * @private
@@ -462,7 +200,7 @@ export class KeyboardControls {
     #azimuthRadians;
 
     /**
-     * Polar angle (pitch) in radians.
+     * Current vertical camera angle in radians.
      *
      * @type {number}
      * @private
@@ -470,135 +208,23 @@ export class KeyboardControls {
     #polarRadians;
 
     /**
-     * Minimum allowed polar angle in radians.
+     * Shared jump and gravity state for the controlled target.
+     *
+     * @type {KeyboardControlsMovementState}
+     * @private
+     */
+    #movementState;
+
+    /**
+     * Current camera bobbing phase in radians.
      *
      * @type {number}
      * @private
      */
-    #minPolarRadians;
+    #bobbingPhase = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE;
 
     /**
-     * Maximum allowed polar angle in radians.
-     *
-     * @type {number}
-     * @private
-     */
-    #maxPolarRadians;
-
-    /**
-     * Rotation speed multiplier.
-     *
-     * @type {number}
-     * @private
-     */
-    #rotationSpeed;
-
-    /**
-     * Base movement speed (walking).
-     *
-     * @type {number}
-     * @private
-     */
-    #moveSpeed;
-
-    /**
-     * Running speed multiplier.
-     *
-     * @type {number}
-     * @private
-     */
-    #runSpeedMultiplier;
-
-    /**
-     * Jump velocity.
-     *
-     * @type {number}
-     * @private
-     */
-    #jumpSpeed;
-
-    /**
-     * Gravity acceleration magnitude.
-     *
-     * @type {number}
-     * @private
-     */
-    #gravity;
-
-    /**
-     * Current vertical velocity.
-     *
-     * @type {number}
-     * @private
-     */
-    #verticalVelocity = INPUT_NONE;
-
-    /**
-     * True when the target is grounded.
-     *
-     * @type {boolean}
-     * @private
-     */
-    #isGrounded = true;
-
-    /**
-     * Camera bobbing height while walking.
-     *
-     * @type {number}
-     * @private
-     */
-    #bobbingAmplitudeWalk;
-
-    /**
-     * Camera bobbing height while running.
-     *
-     * @type {number}
-     * @private
-     */
-    #bobbingAmplitudeRun;
-
-    /**
-     * Camera bobbing angular speed while walking.
-     *
-     * @type {number}
-     * @private
-     */
-    #bobbingFrequencyWalk;
-
-    /**
-     * Camera bobbing angular speed while running.
-     *
-     * @type {number}
-     * @private
-     */
-    #bobbingFrequencyRun;
-
-    /**
-     * Camera pitch bobbing amplitude in radians.
-     *
-     * @type {number}
-     * @private
-     */
-    #bobbingPitchAmplitude;
-
-    /**
-     * Current bobbing phase in radians.
-     *
-     * @type {number}
-     * @private
-     */
-    #bobbingPhase = INPUT_NONE;
-
-    /**
-     * Current camera bobbing offset.
-     *
-     * @type {number}
-     * @private
-     */
-    #bobbingOffset = INPUT_NONE;
-
-    /**
-     * Action states map.
+     * Whether each movement, run and jump action is pressed.
      *
      * @type {Map<string, boolean>}
      * @private
@@ -606,31 +232,31 @@ export class KeyboardControls {
     #actionStates = new Map();
 
     /**
-     * Captured pointer id used during dragging.
+     * Identifier of the currently captured pointer, or the reset value.
      *
      * @type {number}
      * @private
      */
-    #capturedPointerId = POINTER_ID_RESET_VALUE;
+    #capturedPointerId = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.POINTER_ID_RESET;
 
     /**
-     * Previous pointer X position in client pixels.
+     * Previous horizontal pointer position in client pixels.
      *
      * @type {number}
      * @private
      */
-    #previousPointerX = INPUT_NONE;
+    #previousPointerX = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE;
 
     /**
-     * Previous pointer Y position in client pixels.
+     * Previous vertical pointer position in client pixels.
      *
      * @type {number}
      * @private
      */
-    #previousPointerY = INPUT_NONE;
+    #previousPointerY = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE;
 
     /**
-     * True when input listeners are enabled.
+     * Whether the controller currently accepts input events.
      *
      * @type {boolean}
      * @private
@@ -638,211 +264,52 @@ export class KeyboardControls {
     #isEnabled = true;
 
     /**
-     * Cached pointerdown handler reference used for `removeEventListener`.
+     * Event callbacks retained so they can be removed using the same references.
      *
-     * @type {function(PointerEvent): void}
+     * @type {KeyboardControlsEventHandlers}
      * @private
      */
-    #onPointerDown;
+    #eventHandlers;
 
     /**
-     * Cached pointermove handler reference used for `removeEventListener`.
+     * True after the controller is permanently disposed.
      *
-     * @type {function(PointerEvent): void}
+     * @type {boolean}
      * @private
      */
-    #onPointerMove;
+    #isDisposed = false;
 
     /**
-     * Cached pointerup handler reference used for `removeEventListener`.
+     * Creates shared controls with keyboard, pointer and movement state handling.
      *
-     * @type {function(PointerEvent): void}
-     * @private
-     */
-    #onPointerUp;
-
-    /**
-     * Cached keydown handler reference used for `removeEventListener`.
-     *
-     * @type {function(KeyboardEvent): void}
-     * @private
-     */
-    #onKeyDown;
-
-    /**
-     * Cached keyup handler reference used for `removeEventListener`.
-     *
-     * @type {function(KeyboardEvent): void}
-     * @private
-     */
-    #onKeyUp;
-
-    /**
-     * Cached contextmenu handler reference used for `removeEventListener`.
-     *
-     * @type {function(MouseEvent): void}
-     * @private
-     */
-    #onContextMenu;
-
-    /**
-     * Cached blur handler reference used for `removeEventListener`.
-     *
-     * @type {function(): void}
-     * @private
-     */
-    #onBlur;
-
-    /**
-     * @param {Camera} camera                                     - Controlled camera.
-     * @param {Object3D} target                                   - Target object, that the camera follows.
-     * @param {HTMLElement} element                               - DOM element, that receives pointer input.
-     * @param {KeyboardControlsOptions} [options]                 - Optional controls configuration.
-     * @param {Object} [config]                                   - Internal configuration for derived controls.
-     * @param {Function} [config.cameraConstructor = Camera]      - Expected camera constructor for validation.
-     * @param {string} [config.controlsName = 'KeyboardControls'] - Controls class name for error messages.
-     * @param {(number|null)} [config.bobbingMode = null]         - Camera mode, that enables bobbing (or null to disable).
+     * @param {Camera} camera                              - Controlled camera.
+     * @param {Object3D} target                            - Target object, that the camera follows.
+     * @param {HTMLElement} element                        - DOM element, that receives pointer input.
+     * @param {KeyboardControlsOptions} [options]          - Optional controls configuration.
+     * @param {KeyboardControlsConstructorConfig} [config] - Configuration for derived controls.
      */
     constructor(camera, target, element, options = {}, config = {}) {
-        if (options === null || typeof options !== 'object' || Array.isArray(options)) {
-            throw new TypeError('`KeyboardControls` expects `options` as a plain object.');
-        }
+        const { cameraConstructor, controlsName, bobbingMode } = KeyboardControls.#validateConstructorArguments(
+            camera,
+            target,
+            element,
+            options,
+            config
+        );
 
-        const {
-            cameraConstructor = Camera,
-            controlsName      = 'KeyboardControls',
-            bobbingMode       = null
-        } = config;
+        this.#camera            = camera;
+        this.#target            = target;
+        this.#element           = element;
+        this.#controlsName      = controlsName;
+        this.#cameraConstructor = cameraConstructor;
+        this.#bobbingMode       = bobbingMode;
 
-        if (typeof cameraConstructor !== 'function') {
-            throw new TypeError('`KeyboardControls` expects `cameraConstructor` as a function.');
-        }
+        this.#configureOptions(options);
+        this.#movementState = KeyboardControls.#acquireMovementState(target, this.#settings.groundY);
+        KeyboardControls.#acquireTouchAction(element);
 
-        if (typeof controlsName !== 'string' || controlsName.length === 0) {
-            throw new TypeError('`KeyboardControls` expects `controlsName` as a non-empty string.');
-        }
-
-        if (!(camera instanceof cameraConstructor)) {
-            throw new TypeError(`\`${controlsName}\` expects \`camera\` as a \`${cameraConstructor.name}\` instance.`);
-        }
-
-        if (!(target instanceof Object3D)) {
-            throw new TypeError(`\`${controlsName}\` expects \`target\` as an \`Object3D\` instance.`);
-        }
-
-        if (!(element instanceof HTMLElement)) {
-            throw new TypeError(`\`${controlsName}\` expects \`element\` as an \`HTMLElement\`.`);
-        }
-
-        if (bobbingMode !== null && !Number.isInteger(bobbingMode)) {
-            throw new TypeError('`KeyboardControls` expects `bobbingMode` as an integer or null.');
-        }
-
-        const {
-            groundY                      = DEFAULT_GROUND_Y,
-            azimuthRadians               = DEFAULT_AZIMUTH_RADIANS,
-            polarRadians                 = DEFAULT_POLAR_RADIANS,
-            minPolarRadians              = DEFAULT_MIN_POLAR_RADIANS,
-            maxPolarRadians              = DEFAULT_MAX_POLAR_RADIANS,
-            rotationSpeed                = DEFAULT_ROTATION_SPEED,
-            moveSpeed                    = DEFAULT_MOVE_SPEED,
-            runSpeedMultiplier           = DEFAULT_RUN_SPEED_MULTIPLIER,
-            jumpSpeed                    = DEFAULT_JUMP_SPEED,
-            gravity                      = DEFAULT_GRAVITY_ACCELERATION,
-            bobbingAmplitudeWalk         = DEFAULT_BOBBING_AMPLITUDE_WALK,
-            bobbingAmplitudeRun          = DEFAULT_BOBBING_AMPLITUDE_RUN,
-            bobbingFrequencyWalk         = DEFAULT_BOBBING_FREQUENCY_WALK,
-            bobbingFrequencyRun          = DEFAULT_BOBBING_FREQUENCY_RUN,
-            bobbingPitchAmplitudeRadians = DEFAULT_BOBBING_PITCH_AMPLITUDE_RADIANS
-        } = options;
-
-        if (typeof groundY !== 'number') {
-            throw new TypeError(`\`${controlsName}\` expects \`groundY\` as a number.`);
-        }
-
-        if (typeof azimuthRadians !== 'number' || typeof polarRadians !== 'number') {
-            throw new TypeError(`\`${controlsName}\` expects \`azimuthRadians\` and \`polarRadians\` as numbers.`);
-        }
-
-        if (typeof minPolarRadians !== 'number' || typeof maxPolarRadians !== 'number') {
-            throw new TypeError(`\`${controlsName}\` expects \`minPolarRadians\` and \`maxPolarRadians\` as numbers.`);
-        }
-
-        if (minPolarRadians > maxPolarRadians) {
-            throw new RangeError(`\`${controlsName}\` expects \`minPolarRadians\` to be <= \`maxPolarRadians\`.`);
-        }
-
-        if (typeof rotationSpeed !== 'number' || rotationSpeed <= MINIMUM_POSITIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`rotationSpeed\` as a positive number.`);
-        }
-
-        if (typeof moveSpeed !== 'number' || moveSpeed <= MINIMUM_POSITIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`moveSpeed\` as a positive number.`);
-        }
-
-        if (typeof runSpeedMultiplier !== 'number' || runSpeedMultiplier <= MINIMUM_POSITIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`runSpeedMultiplier\` as a positive number.`);
-        }
-
-        if (typeof jumpSpeed !== 'number' || jumpSpeed <= MINIMUM_POSITIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`jumpSpeed\` as a positive number.`);
-        }
-
-        if (typeof gravity !== 'number' || gravity <= MINIMUM_POSITIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`gravity\` as a positive number.`);
-        }
-
-        if (typeof bobbingAmplitudeWalk !== 'number' || bobbingAmplitudeWalk < MINIMUM_NON_NEGATIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`bobbingAmplitudeWalk\` as a non-negative number.`);
-        }
-
-        if (typeof bobbingAmplitudeRun !== 'number' || bobbingAmplitudeRun < MINIMUM_NON_NEGATIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`bobbingAmplitudeRun\` as a non-negative number.`);
-        }
-
-        if (typeof bobbingFrequencyWalk !== 'number' || bobbingFrequencyWalk <= MINIMUM_POSITIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`bobbingFrequencyWalk\` as a positive number.`);
-        }
-
-        if (typeof bobbingFrequencyRun !== 'number' || bobbingFrequencyRun <= MINIMUM_POSITIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`bobbingFrequencyRun\` as a positive number.`);
-        }
-
-        if (typeof bobbingPitchAmplitudeRadians !== 'number' || bobbingPitchAmplitudeRadians < MINIMUM_NON_NEGATIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`bobbingPitchAmplitudeRadians\` as a non-negative number.`);
-        }
-
-        this.#camera                 = camera;
-        this.#target                 = target;
-        this.#element                = element;
-        this.#controlsName           = controlsName;
-        this.#cameraConstructor      = cameraConstructor;
-        this.#bobbingMode            = bobbingMode;
-        this.#groundY                = groundY;
-        this.#azimuthRadians         = azimuthRadians;
-        this.#polarRadians           = KeyboardControls.#clamp(polarRadians, minPolarRadians, maxPolarRadians);
-        this.#minPolarRadians        = minPolarRadians;
-        this.#maxPolarRadians        = maxPolarRadians;
-        this.#rotationSpeed          = rotationSpeed;
-        this.#moveSpeed              = moveSpeed;
-        this.#runSpeedMultiplier     = runSpeedMultiplier;
-        this.#jumpSpeed              = jumpSpeed;
-        this.#gravity                = gravity;
-        this.#bobbingAmplitudeWalk   = bobbingAmplitudeWalk;
-        this.#bobbingAmplitudeRun    = bobbingAmplitudeRun;
-        this.#bobbingFrequencyWalk   = bobbingFrequencyWalk;
-        this.#bobbingFrequencyRun    = bobbingFrequencyRun;
-        this.#bobbingPitchAmplitude  = bobbingPitchAmplitudeRadians;
-
-        this.#element.style.touchAction = TOUCH_ACTION_NONE;
-        this.#initActionStates();
-        this.#onPointerDown = (event) => this.#handlePointerDown(event);
-        this.#onPointerMove = (event) => this.#handlePointerMove(event);
-        this.#onPointerUp   = (event) => this.#handlePointerUp(event);
-        this.#onKeyDown     = (event) => this.#handleKeyDown(event);
-        this.#onKeyUp       = (event) => this.#handleKeyUp(event);
-        this.#onContextMenu = (event) => event.preventDefault();
-        this.#onBlur        = ()      => this.#resetInputStates();
+        this.#resetInputStates();
+        this.#initializeEventHandlers();
         this.#addEventListeners();
     }
 
@@ -852,8 +319,15 @@ export class KeyboardControls {
      * @param {number} deltaSeconds - Time delta in seconds.
      */
     update(deltaSeconds) {
-        if (typeof deltaSeconds !== 'number' || Number.isFinite(deltaSeconds) !== true) {
-            throw new TypeError(`\`${this.#controlsName}.update\` expects \`deltaSeconds\` as a finite number.`);
+        this.#assertNotDisposed();
+
+        if (!Number.isFinite(deltaSeconds)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.FINITE_DELTA(this.#controlsName));
+        }
+
+        if (deltaSeconds < KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE) {
+            const message = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.NON_NEGATIVE_DELTA(this.#controlsName);
+            throw new RangeError(message);
         }
 
         const movement = this.#computeMovement(deltaSeconds);
@@ -869,8 +343,10 @@ export class KeyboardControls {
      * @param {boolean} enabled - True to enable input, false to disable.
      */
     setEnabled(enabled) {
-        if (typeof enabled !== 'boolean') {
-            throw new TypeError(`\`${this.#controlsName}.setEnabled\` expects \`enabled\` as a boolean.`);
+        this.#assertNotDisposed();
+
+        if (typeof enabled !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.ENABLED_TYPE(this.#controlsName));
         }
 
         if (this.#isEnabled === enabled) {
@@ -884,8 +360,8 @@ export class KeyboardControls {
             return;
         }
 
+        this.#releasePointerCapture();
         this.#removeEventListeners();
-        this.#capturedPointerId = POINTER_ID_RESET_VALUE;
         this.#resetInputStates();
     }
 
@@ -895,8 +371,15 @@ export class KeyboardControls {
      * @param {Camera} camera - New controlled camera instance.
      */
     setCamera(camera) {
+        this.#assertNotDisposed();
+
         if (!(camera instanceof this.#cameraConstructor)) {
-            throw new TypeError(`\`${this.#controlsName}.setCamera\` expects a \`${this.#cameraConstructor.name}\` instance.`);
+            const message = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.SET_CAMERA_TYPE(
+                this.#controlsName,
+                this.#cameraConstructor.name
+            );
+
+            throw new TypeError(message);
         }
 
         this.#camera = camera;
@@ -908,21 +391,37 @@ export class KeyboardControls {
      * @param {Object3D} target - New target object.
      */
     setTarget(target) {
+        this.#assertNotDisposed();
+
         if (!(target instanceof Object3D)) {
-            throw new TypeError(`\`${this.#controlsName}.setTarget\` expects an \`Object3D\` instance.`);
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.SET_TARGET_TYPE(this.#controlsName));
         }
 
-        this.#target = target;
+        if (this.#target === target) {
+            return;
+        }
+
+        KeyboardControls.#releaseMovementState(this.#target);
+        this.#movementState = KeyboardControls.#acquireMovementState(target, this.#settings.groundY);
+        this.#target        = target;
     }
 
     /**
      * Disposes the controller by removing all event listeners.
      */
     dispose() {
+        if (this.#isDisposed) {
+            return;
+        }
+
+        this.#releasePointerCapture();
         this.#removeEventListeners();
-        this.#capturedPointerId = POINTER_ID_RESET_VALUE;
         this.#resetInputStates();
-        this.#isEnabled = false;
+
+        KeyboardControls.#releaseMovementState(this.#target);
+        KeyboardControls.#releaseTouchAction(this.#element);
+        this.#isEnabled  = false;
+        this.#isDisposed = true;
     }
 
     /**
@@ -933,14 +432,16 @@ export class KeyboardControls {
      * @param {number} azimuthRadians - Current yaw angle in radians.
      */
     updateTargetRotation(target, movement, azimuthRadians) {
+        const errors = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS;
+
         if (!(target instanceof Object3D)) {
-            throw new TypeError(`\`${this.#controlsName}.updateTargetRotation\` expects \`target\` as an \`Object3D\` instance.`);
+            throw new TypeError(errors.TARGET_ROTATION_TYPE(this.#controlsName));
         }
 
         KeyboardControls.assertMovementData(movement, `${this.#controlsName}.updateTargetRotation`);
 
-        if (typeof azimuthRadians !== 'number') {
-            throw new TypeError(`\`${this.#controlsName}.updateTargetRotation\` expects \`azimuthRadians\` as a number.`);
+        if (!Number.isFinite(azimuthRadians)) {
+            throw new TypeError(errors.TARGET_ROTATION_ANGLE(this.#controlsName));
         }
     }
 
@@ -953,42 +454,324 @@ export class KeyboardControls {
      * @param {Object3D} target         - Controlled target.
      */
     applyCameraTransform(movement, cameraState, camera, target) {
-        KeyboardControls.assertMovementData(movement   , `${this.#controlsName}.applyCameraTransform`);
-        KeyboardControls.assertCameraState(cameraState , `${this.#controlsName}.applyCameraTransform`);
+        const errors = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS;
+        KeyboardControls.assertMovementData(movement, `${this.#controlsName}.applyCameraTransform`);
+        KeyboardControls.assertCameraState(cameraState, `${this.#controlsName}.applyCameraTransform`);
 
         if (!(camera instanceof this.#cameraConstructor)) {
-            throw new TypeError(`\`${this.#controlsName}.applyCameraTransform\` expects \`camera\` as a \`${this.#cameraConstructor.name}\` instance.`);
+            const message = errors.TRANSFORM_CAMERA_TYPE(this.#controlsName, this.#cameraConstructor.name);
+            throw new TypeError(message);
         }
 
         if (!(target instanceof Object3D)) {
-            throw new TypeError(`\`${this.#controlsName}.applyCameraTransform\` expects \`target\` as an \`Object3D\` instance.`);
+            throw new TypeError(errors.TRANSFORM_TARGET_TYPE(this.#controlsName));
         }
 
-        throw new Error('`KeyboardControls.applyCameraTransform` must be implemented in a derived class.');
+        throw new Error(errors.ABSTRACT_TRANSFORM);
     }
 
     /**
-     * Initializes action state registry.
+     * Validates constructor arguments before registering global event handlers.
+     *
+     * @param {Camera} camera                            - Controlled camera.
+     * @param {Object3D} target                          - Target object.
+     * @param {HTMLElement} element                      - Input element.
+     * @param {KeyboardControlsOptions} options          - User configuration.
+     * @param {KeyboardControlsConstructorConfig} config - Configuration for derived controls.
+     * @returns {KeyboardControlsResolvedConfig}         - Validated camera and controls configuration.
+     * @private
+     */
+    static #validateConstructorArguments(camera, target, element, options, config) {
+        if (options === null
+            || typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT
+            || Array.isArray(options)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.OPTIONS_TYPE);
+        }
+
+        const {
+            cameraConstructor = Camera,
+            controlsName      = KeyboardControlsConstants.KEYBOARD_CONTROLS_CONFIG.DEFAULT_NAME,
+            bobbingMode       = null
+        } = config;
+
+        if (typeof cameraConstructor !== ECMASCRIPT_TYPEOF_RESULTS.FUNCTION) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.CAMERA_CONSTRUCTOR_TYPE);
+        }
+
+        if (typeof controlsName !== ECMASCRIPT_TYPEOF_RESULTS.STRING
+            || controlsName.length === MATH_COMMON_VALUES.ZERO) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.CONTROLS_NAME_TYPE);
+        }
+
+        if (!(camera instanceof cameraConstructor)) {
+            const message = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.CAMERA_TYPE(
+                controlsName,
+                cameraConstructor.name
+            );
+
+            throw new TypeError(message);
+        }
+
+        if (!(target instanceof Object3D)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.TARGET_TYPE(controlsName));
+        }
+
+        if (!(element instanceof HTMLElement)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.ELEMENT_TYPE(controlsName));
+        }
+
+        if (bobbingMode !== null && !Number.isInteger(bobbingMode)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.BOBBING_MODE_TYPE);
+        }
+
+        return {
+            cameraConstructor,
+            controlsName,
+            bobbingMode
+        };
+    }
+
+    /**
+     * Applies defaults and validates the camera and movement configuration.
+     *
+     * @param {KeyboardControlsOptions} options - User configuration.
+     * @private
+     */
+    #configureOptions(options) {
+        const defaults = KeyboardControlsConstants.KEYBOARD_CONTROLS_OPTION_DEFAULTS;
+        const resolved = {};
+
+        for (const [optionName, defaultValue] of Object.entries(defaults)) {
+            const optionValue = options[optionName];
+            resolved[optionName] = optionValue === undefined ? defaultValue : optionValue;
+        }
+
+        KeyboardControls.#validateResolvedOptions(resolved, this.#controlsName);
+
+        this.#settings       = Object.freeze(resolved);
+        this.#azimuthRadians = resolved.azimuthRadians;
+        this.#polarRadians   = KeyboardControls.#clamp(
+            resolved.polarRadians,
+            resolved.minPolarRadians,
+            resolved.maxPolarRadians
+        );
+    }
+
+    /**
+     * Keeps validation in one place while preserving the public error contract.
+     *
+     * @param {KeyboardControlsOptions} options - Options with defaults applied.
+     * @param {string} controlsName             - Error context.
+     * @private
+     */
+    static #validateResolvedOptions(options, controlsName) {
+        const errors = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS;
+
+        if (!Number.isFinite(options.groundY)) {
+            throw new TypeError(errors.NUMBER(controlsName, 'groundY'));
+        }
+
+        if (!Number.isFinite(options.azimuthRadians)
+            || !Number.isFinite(options.polarRadians)) {
+            throw new TypeError(errors.NUMBER_PAIR(controlsName, 'azimuthRadians', 'polarRadians'));
+        }
+
+        if (!Number.isFinite(options.minPolarRadians)
+            || !Number.isFinite(options.maxPolarRadians)) {
+            throw new TypeError(errors.NUMBER_PAIR(controlsName, 'minPolarRadians', 'maxPolarRadians'));
+        }
+
+        if (options.minPolarRadians > options.maxPolarRadians) {
+            throw new RangeError(errors.POLAR_RANGE(controlsName));
+        }
+
+        const rules = KeyboardControlsConstants.KEYBOARD_CONTROLS_OPTION_BOUND_RULES;
+
+        for (const { fields, allowZero } of rules) {
+            KeyboardControls.#validateBoundedOptions(options, fields, controlsName, allowZero);
+        }
+    }
+
+    /**
+     * Validates numeric option groups with a shared lower-bound rule.
+     *
+     * @param {KeyboardControlsOptions} options - Resolved options.
+     * @param {string[]} fields                 - Names of numeric options.
+     * @param {string} controlsName             - Error context.
+     * @param {boolean} allowZero               - Whether zero is permitted.
+     * @private
+     */
+    static #validateBoundedOptions(options, fields, controlsName, allowZero) {
+        const errors = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS;
+
+        for (const field of fields) {
+            const value        = options[field];
+            const isOutOfRange = allowZero
+                ? value < MATH_COMMON_VALUES.ZERO
+                : value <= MATH_COMMON_VALUES.ZERO;
+
+            if (!Number.isFinite(value) || isOutOfRange) {
+                const message = allowZero
+                    ? errors.NON_NEGATIVE(controlsName, field)
+                    : errors.POSITIVE(controlsName, field);
+
+                throw new RangeError(message);
+            }
+        }
+    }
+
+    /**
+     * Reuses the same callback references for both event registration and removal.
      *
      * @private
      */
-    #initActionStates() {
-        const actionValues = Object.values(ACTIONS);
+    #initializeEventHandlers() {
+        this.#eventHandlers = Object.freeze({
+            pointerDown        : (event) => this.#handlePointerDown(event),
+            pointerMove        : (event) => this.#handlePointerMove(event),
+            pointerEnd         : (event) => this.#handlePointerEnd(event),
+            lostPointerCapture : (event) => this.#handleLostPointerCapture(event),
+            keyDown            : (event) => this.#handleKeyDown(event),
+            keyUp              : (event) => this.#handleKeyUp(event),
+            contextMenu        : (event) => event.preventDefault(),
+            blur               : () => this.#handleBlur()
+        });
+    }
 
-        for (let index = LOOP_START_INDEX; index < actionValues.length; index += LOOP_INDEX_INCREMENT) {
-            this.#actionStates.set(actionValues[index], false);
+    /**
+     * Releases pointer capture and clears held keys when the window loses focus.
+     *
+     * @private
+     */
+    #handleBlur() {
+        this.#releasePointerCapture();
+        this.#resetInputStates();
+    }
+
+    /**
+     * Ensures a disposed controller cannot be reactivated.
+     *
+     * @private
+     */
+    #assertNotDisposed() {
+        if (this.#isDisposed) {
+            throw new Error(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.DISPOSED(this.#controlsName));
         }
     }
 
     /**
-     * Clears all action states.
+     * Shares physics between controllers attached to the same target.
+     *
+     * @param {Object3D} target                 - Controlled target.
+     * @param {number} groundY                  - Ground height.
+     * @returns {KeyboardControlsMovementState} - Shared state.
+     * @private
+     */
+    static #acquireMovementState(target, groundY) {
+        let state = KeyboardControls.#sharedMovementStates.get(target);
+
+        if (!state) {
+            state = {
+                verticalVelocity : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE,
+                isGrounded       : target.position.y <= groundY,
+                references       : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE
+            };
+
+            KeyboardControls.#sharedMovementStates.set(target, state);
+        }
+
+        state.references += MATH_COMMON_VALUES.UNIT;
+        return state;
+    }
+
+    /**
+     * Releases a shared movement state when a controller stops using its target.
+     *
+     * @param {Object3D} target - Target that is no longer controlled.
+     * @private
+     */
+    static #releaseMovementState(target) {
+        const state = KeyboardControls.#sharedMovementStates.get(target);
+        state.references -= MATH_COMMON_VALUES.UNIT;
+
+        if (state.references === KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE) {
+            KeyboardControls.#sharedMovementStates.delete(target);
+        }
+    }
+
+    /**
+     * Tracks touch-action overrides shared by controls on one element.
+     *
+     * @param {HTMLElement} element - Controls element.
+     * @private
+     */
+    static #acquireTouchAction(element) {
+        let claim = KeyboardControls.#touchActionClaims.get(element);
+
+        if (!claim) {
+            claim = {
+                original   : element.style.touchAction,
+                references : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE
+            };
+
+            KeyboardControls.#touchActionClaims.set(element, claim);
+            element.style.touchAction = KeyboardControlsConstants.KEYBOARD_CONTROLS_DOM.TOUCH_ACTION_NONE;
+        }
+
+        claim.references += MATH_COMMON_VALUES.UNIT;
+    }
+
+    /**
+     * Restores the original touch-action after the last controller is removed.
+     *
+     * @param {HTMLElement} element - Controls element.
+     * @private
+     */
+    static #releaseTouchAction(element) {
+        const claim       = KeyboardControls.#touchActionClaims.get(element);
+        claim.references -= MATH_COMMON_VALUES.UNIT;
+
+        if (claim.references === KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE) {
+            element.style.touchAction = claim.original;
+            KeyboardControls.#touchActionClaims.delete(element);
+        }
+    }
+
+    /**
+     * Ignores movement shortcuts while the user is editing text.
+     *
+     * @param {EventTarget | null} target - Keyboard event target.
+     * @returns {boolean}                 - Whether the target accepts text input.
+     * @private
+     */
+    static #isEditableTarget(target) {
+        if (!target || typeof target !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT) {
+            return false;
+        }
+
+        return target.isContentEditable === true
+            || target.tagName === KeyboardControlsConstants.KEYBOARD_CONTROLS_DOM.INPUT
+            || target.tagName === KeyboardControlsConstants.KEYBOARD_CONTROLS_DOM.TEXTAREA
+            || target.tagName === KeyboardControlsConstants.KEYBOARD_CONTROLS_DOM.SELECT;
+    }
+
+    /**
+     * True when the run action is currently held.
+     *
+     * @returns {boolean}
+     * @private
+     */
+    get #isRunning() {
+        return this.#actionStates.get(KeyboardControlsConstants.KEYBOARD_CONTROLS_ACTIONS.RUN) === true;
+    }
+
+    /**
+     * Initializes or clears the state of every supported input action.
      *
      * @private
      */
     #resetInputStates() {
-        const entries = this.#actionStates.entries();
-
-        for (const [action] of entries) {
+        for (const action of Object.values(KeyboardControlsConstants.KEYBOARD_CONTROLS_ACTIONS)) {
             this.#actionStates.set(action, false);
         }
     }
@@ -999,14 +782,7 @@ export class KeyboardControls {
      * @private
      */
     #addEventListeners() {
-        this.#element.addEventListener(EVENT_POINTERDOWN, this.#onPointerDown);
-        window.addEventListener(EVENT_POINTERMOVE, this.#onPointerMove);
-        window.addEventListener(EVENT_POINTERUP, this.#onPointerUp);
-        window.addEventListener(EVENT_KEYDOWN, this.#onKeyDown);
-        window.addEventListener(EVENT_KEYUP, this.#onKeyUp);
-
-        this.#element.addEventListener(EVENT_CONTEXT_MENU, this.#onContextMenu);
-        window.addEventListener(EVENT_WINDOW_BLUR, this.#onBlur);
+        this.#updateEventListeners(KeyboardControlsConstants.KEYBOARD_CONTROLS_LISTENER_METHODS.ADD);
     }
 
     /**
@@ -1015,40 +791,97 @@ export class KeyboardControls {
      * @private
      */
     #removeEventListeners() {
-        this.#element.removeEventListener(EVENT_POINTERDOWN, this.#onPointerDown);
-        window.removeEventListener(EVENT_POINTERMOVE, this.#onPointerMove);
-        window.removeEventListener(EVENT_POINTERUP, this.#onPointerUp);
-        window.removeEventListener(EVENT_KEYDOWN, this.#onKeyDown);
-        window.removeEventListener(EVENT_KEYUP, this.#onKeyUp);
+        this.#updateEventListeners(KeyboardControlsConstants.KEYBOARD_CONTROLS_LISTENER_METHODS.REMOVE);
+    }
 
-        this.#element.removeEventListener(EVENT_CONTEXT_MENU, this.#onContextMenu);
-        window.removeEventListener(EVENT_WINDOW_BLUR, this.#onBlur);
+    /**
+     * Registers or removes exactly the same set of handlers.
+     *
+     * @param {string} method - `EventTarget` listener method.
+     * @private
+     */
+    #updateEventListeners(method) {
+        const events  = KeyboardControlsConstants.KEYBOARD_CONTROLS_EVENTS;
+        const element = this.#element;
+
+        element[method](events.POINTER_DOWN         , this.#eventHandlers.pointerDown);
+        window[method](events.POINTER_MOVE          , this.#eventHandlers.pointerMove);
+        window[method](events.POINTER_UP            , this.#eventHandlers.pointerEnd);
+        window[method](events.POINTER_CANCEL        , this.#eventHandlers.pointerEnd);
+        element[method](events.LOST_POINTER_CAPTURE , this.#eventHandlers.lostPointerCapture);
+        window[method](events.KEY_DOWN              , this.#eventHandlers.keyDown);
+        window[method](events.KEY_UP                , this.#eventHandlers.keyUp);
+        element[method](events.CONTEXT_MENU         , this.#eventHandlers.contextMenu);
+        window[method](events.WINDOW_BLUR           , this.#eventHandlers.blur);
     }
 
     /**
      * Computes movement intent from the current action states.
      *
      * @param {number} deltaSeconds - Time delta in seconds.
-     * @returns {MovementData}
+     * @returns {MovementData}      - Movement offsets, activity and frame speed.
      * @private
      */
     #computeMovement(deltaSeconds) {
-        const forwardInput = this.#getActionValue(ACTIONS.FORWARD, ACTIONS.BACKWARD);
-        const rightInput   = this.#getActionValue(ACTIONS.RIGHT, ACTIONS.LEFT);
+        const actions      = KeyboardControlsConstants.KEYBOARD_CONTROLS_ACTIONS;
+        const forwardInput = this.#getActionValue(actions.FORWARD, actions.BACKWARD);
+        const rightInput   = this.#getActionValue(actions.RIGHT, actions.LEFT);
         const inputLength  = Math.hypot(forwardInput, rightInput);
-        const isMoving     = inputLength > INPUT_EPSILON;
-        const speedScale   = this.#actionStates.get(ACTIONS.RUN) ? this.#runSpeedMultiplier : SPEED_SCALE_DEFAULT;
-        const speed        = this.#moveSpeed * speedScale * deltaSeconds;
+        const isMoving     = inputLength > KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.INPUT_EPSILON;
+        const speed        = this.#getFrameMovementSpeed(deltaSeconds);
 
         if (!isMoving) {
             return {
-                moveX    : INPUT_NONE,
-                moveZ    : INPUT_NONE,
-                isMoving : false,
-                speed    : speed
+                moveX : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE,
+                moveZ : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE,
+                isMoving,
+                speed
             };
         }
 
+        const { moveX, moveZ } = this.#computeWorldMovement(forwardInput, rightInput, inputLength, speed);
+
+        return {
+            moveX,
+            moveZ,
+            isMoving,
+            speed
+        };
+    }
+
+    /**
+     * Returns frame distance, including the running multiplier when active.
+     *
+     * @param {number} deltaSeconds - Frame duration.
+     * @returns {number}            - Frame movement distance.
+     * @private
+     */
+    #getFrameMovementSpeed(deltaSeconds) {
+        const speedScale = this.#isRunning
+            ? this.#settings.runSpeedMultiplier
+            : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.DEFAULT_SPEED_SCALE;
+
+        const speed = this.#settings.moveSpeed * speedScale * deltaSeconds;
+
+        if (!Number.isFinite(speed)) {
+            const message = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.FINITE_MOVEMENT(this.#controlsName);
+            throw new RangeError(message);
+        }
+
+        return speed;
+    }
+
+    /**
+     * Rotates normalized input from camera-local into world space.
+     *
+     * @param {number} forwardInput             - Forward movement intent.
+     * @param {number} rightInput               - Lateral movement intent.
+     * @param {number} inputLength              - Combined input length.
+     * @param {number} speed                    - Distance to move this frame.
+     * @returns {KeyboardControlsWorldMovement} - World movement offsets.
+     * @private
+     */
+    #computeWorldMovement(forwardInput, rightInput, inputLength, speed) {
         const normalizedForward = forwardInput / inputLength;
         const normalizedRight   = rightInput / inputLength;
         const yawSin            = Math.sin(this.#azimuthRadians);
@@ -1057,14 +890,10 @@ export class KeyboardControls {
         const forwardZ          = -yawCos;
         const rightX            = yawCos;
         const rightZ            = -yawSin;
-        const moveX             = (forwardX * normalizedForward + rightX * normalizedRight) * speed;
-        const moveZ             = (forwardZ * normalizedForward + rightZ * normalizedRight) * speed;
 
         return {
-            moveX,
-            moveZ,
-            isMoving : true,
-            speed    : speed
+            moveX : (forwardX * normalizedForward + rightX * normalizedRight) * speed,
+            moveZ : (forwardZ * normalizedForward + rightZ * normalizedRight) * speed
         };
     }
 
@@ -1077,72 +906,121 @@ export class KeyboardControls {
      */
     #applyMovement(movement, deltaSeconds) {
         KeyboardControls.assertMovementData(movement, `${this.#controlsName}.#applyMovement`);
+        this.#applyHorizontalMovement(movement);
+        this.#applyVerticalMovement(deltaSeconds);
+    }
 
-        if (typeof deltaSeconds !== 'number' || Number.isFinite(deltaSeconds) !== true) {
-            throw new TypeError(`\`${this.#controlsName}.#applyMovement\` expects \`deltaSeconds\` as a finite number.`);
-        }
+    /**
+     * Updates the target position and facing direction on the ground plane.
+     *
+     * @param {MovementData} movement - Movement data.
+     * @private
+     */
+    #applyHorizontalMovement(movement) {
+        const position = this.#target.position;
+        position.x += movement.moveX;
+        position.z += movement.moveZ;
 
-        const targetPosition = this.#target.position;
-        targetPosition.x += movement.moveX;
-        targetPosition.z += movement.moveZ;
         this.updateTargetRotation(this.#target, movement, this.#azimuthRadians);
+    }
 
-        if (this.#actionStates.get(ACTIONS.JUMP) && this.#isGrounded) {
-            this.#verticalVelocity = this.#jumpSpeed;
-            this.#isGrounded = false;
+    /**
+     * Starts a jump or advances falling motion for the shared target.
+     *
+     * @param {number} deltaSeconds - Frame duration.
+     * @private
+     */
+    #applyVerticalMovement(deltaSeconds) {
+        const movementState = this.#movementState;
+
+        if (movementState.isGrounded && this.#target.position.y > this.#settings.groundY) {
+            movementState.isGrounded = false;
         }
 
-        if (!this.#isGrounded) {
-            this.#verticalVelocity -= this.#gravity * deltaSeconds;
-            targetPosition.y += this.#verticalVelocity * deltaSeconds;
+        const isJumpPressed = this.#actionStates.get(KeyboardControlsConstants.KEYBOARD_CONTROLS_ACTIONS.JUMP);
 
-            if (targetPosition.y <= this.#groundY) {
-                targetPosition.y       = this.#groundY;
-                this.#verticalVelocity = INPUT_NONE;
-                this.#isGrounded       = true;
-            }
+        if (isJumpPressed && movementState.isGrounded) {
+            movementState.verticalVelocity = this.#settings.jumpSpeed;
+            movementState.isGrounded       = false;
+        }
+
+        if (!movementState.isGrounded) {
+            this.#advanceVerticalMovement(deltaSeconds);
         }
     }
 
     /**
-     * Computes bobbing offsets and pitch for the current frame.
+     * Integrates gravity and lands the shared target when it reaches the ground.
      *
-     * @param {number} deltaSeconds - Time delta in seconds.
-     * @param {boolean} isMoving    - True when target is moving.
-     * @returns {CameraState}
+     * @param {number} deltaSeconds - Frame duration.
+     * @private
+     */
+    #advanceVerticalMovement(deltaSeconds) {
+        const movementState = this.#movementState;
+        const position      = this.#target.position;
+
+        movementState.verticalVelocity -= this.#settings.gravity * deltaSeconds;
+        position.y += movementState.verticalVelocity * deltaSeconds;
+
+        if (position.y <= this.#settings.groundY) {
+            position.y                     = this.#settings.groundY;
+            movementState.verticalVelocity = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE;
+            movementState.isGrounded       = true;
+        }
+    }
+
+    /**
+     * Computes camera bobbing for the current frame.
+     *
+     * @param {number} deltaSeconds - Frame duration.
+     * @param {boolean} isMoving    - True when the character moves.
+     * @returns {CameraState}       - Current camera angles and bobbing offsets.
      * @private
      */
     #computeCameraState(deltaSeconds, isMoving) {
-        if (typeof deltaSeconds !== 'number' || Number.isFinite(deltaSeconds) !== true) {
-            throw new TypeError(`\`${this.#controlsName}.#computeCameraState\` expects \`deltaSeconds\` as a finite number.`);
-        }
-
-        if (typeof isMoving !== 'boolean') {
-            throw new TypeError(`\`${this.#controlsName}.#computeCameraState\` expects \`isMoving\` as a boolean.`);
-        }
-
-        let bobbingOffset = INPUT_NONE;
-        let bobbingPitch  = INPUT_NONE;
-
-        if (this.#bobbingMode !== null && this.#camera.mode === this.#bobbingMode && isMoving) {
-            const isRunning = this.#actionStates.get(ACTIONS.RUN);
-            const frequency = isRunning ? this.#bobbingFrequencyRun : this.#bobbingFrequencyWalk;
-            const amplitude = isRunning ? this.#bobbingAmplitudeRun : this.#bobbingAmplitudeWalk;
-
-            this.#bobbingPhase  += frequency * deltaSeconds;
-            this.#bobbingOffset  = Math.sin(this.#bobbingPhase) * amplitude;
-            bobbingOffset        = this.#bobbingOffset;
-            bobbingPitch         = Math.sin(this.#bobbingPhase) * this.#bobbingPitchAmplitude;
-        } else {
-            this.#bobbingPhase  = INPUT_NONE;
-            this.#bobbingOffset = INPUT_NONE;
-        }
+        const { bobbingOffset, bobbingPitch } = this.#computeBobbing(deltaSeconds, isMoving);
 
         return {
             azimuthRadians : this.#azimuthRadians,
             polarRadians   : this.#polarRadians,
             bobbingOffset,
             bobbingPitch
+        };
+    }
+
+    /**
+     * Advances the bobbing phase only when the camera requests it.
+     *
+     * @param {number} deltaSeconds           - Frame duration.
+     * @param {boolean} isMoving              - Whether any movement is active.
+     * @returns {KeyboardControlsBobbingData} - Camera bobbing offsets.
+     * @private
+     */
+    #computeBobbing(deltaSeconds, isMoving) {
+        if (this.#bobbingMode === null || this.#camera.mode !== this.#bobbingMode || !isMoving) {
+            this.#bobbingPhase = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE;
+
+            return {
+                bobbingOffset : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE,
+                bobbingPitch  : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE
+            };
+        }
+
+        const isRunning = this.#isRunning;
+        const frequency = isRunning
+            ? this.#settings.bobbingFrequencyRun
+            : this.#settings.bobbingFrequencyWalk;
+
+        const amplitude = isRunning
+            ? this.#settings.bobbingAmplitudeRun
+            : this.#settings.bobbingAmplitudeWalk;
+
+        this.#bobbingPhase += frequency * deltaSeconds;
+        const bobbingSin = Math.sin(this.#bobbingPhase);
+
+        return {
+            bobbingOffset : bobbingSin * amplitude,
+            bobbingPitch  : bobbingSin * this.#settings.bobbingPitchAmplitudeRadians
         };
     }
 
@@ -1155,119 +1033,249 @@ export class KeyboardControls {
      * @private
      */
     #getActionValue(positiveAction, negativeAction) {
-        const positive = this.#actionStates.get(positiveAction) ? INPUT_FORWARD  : INPUT_NONE;
-        const negative = this.#actionStates.get(negativeAction) ? INPUT_BACKWARD : INPUT_NONE;
+        const positive = this.#actionStates.get(positiveAction)
+            ? KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.FORWARD_INPUT
+            : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE;
+
+        const negative = this.#actionStates.get(negativeAction)
+            ? KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.BACKWARD_INPUT
+            : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE;
+
         return positive + negative;
     }
 
     /**
+     * Begins a primary-button pointer drag.
+     *
      * @param {PointerEvent} event - Pointer event.
      * @private
      */
     #handlePointerDown(event) {
-        if (event === null || typeof event !== 'object') {
-            throw new TypeError(`\`${this.#controlsName}.#handlePointerDown\` expects \`event\` as an object.`);
-        }
+        this.#assertPointerEvent(event, KeyboardControlsConstants.KEYBOARD_CONTROLS_HANDLER_NAMES.POINTER_DOWN);
 
-        if (event.button !== ROTATE_POINTER_BUTTON) {
+        const primaryButton   = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.ROTATE_POINTER_BUTTON;
+        const isPrimaryButton = event.button === primaryButton;
+
+        if (!isPrimaryButton || this.#hasActivePointer()) {
             return;
         }
 
-        if (this.#capturedPointerId !== POINTER_ID_RESET_VALUE) {
+        if (!KeyboardControls.#hasValidPointerCoordinates(event)) {
             return;
         }
-
-        this.#capturedPointerId = event.pointerId;
-        this.#previousPointerX  = event.clientX;
-        this.#previousPointerY  = event.clientY;
 
         this.#element.setPointerCapture(event.pointerId);
+        this.#capturedPointerId = event.pointerId;
+        this.#rememberPointerPosition(event);
         event.preventDefault();
     }
 
     /**
+     * Applies pointer movement to yaw and pitch.
+     *
      * @param {PointerEvent} event - Pointer event.
      * @private
      */
     #handlePointerMove(event) {
-        if (event === null || typeof event !== 'object') {
-            throw new TypeError(`\`${this.#controlsName}.#handlePointerMove\` expects \`event\` as an object.`);
-        }
+        this.#assertPointerEvent(event, KeyboardControlsConstants.KEYBOARD_CONTROLS_HANDLER_NAMES.POINTER_MOVE);
 
-        if (event.pointerId !== this.#capturedPointerId) {
+        if (!this.#isCapturedPointer(event.pointerId)
+            || !KeyboardControls.#hasValidPointerCoordinates(event)) {
             return;
         }
 
         const deltaX = event.clientX - this.#previousPointerX;
         const deltaY = event.clientY - this.#previousPointerY;
-        this.#previousPointerX = event.clientX;
-        this.#previousPointerY = event.clientY;
-
-        const rotationStep    = ROTATION_RADIANS_PER_PIXEL * this.#rotationSpeed;
-        this.#azimuthRadians -= deltaX * rotationStep;
-        this.#polarRadians   -= deltaY * rotationStep;
-        this.#polarRadians    = KeyboardControls.#clamp(
-            this.#polarRadians,
-            this.#minPolarRadians,
-            this.#maxPolarRadians
-        );
-
+        this.#rememberPointerPosition(event);
+        this.#applyPointerRotation(deltaX, deltaY);
         event.preventDefault();
     }
 
     /**
+     * Ends a pointer drag for pointerup or pointercancel.
+     *
      * @param {PointerEvent} event - Pointer event.
      * @private
      */
-    #handlePointerUp(event) {
-        if (event === null || typeof event !== 'object') {
-            throw new TypeError(`\`${this.#controlsName}.#handlePointerUp\` expects \`event\` as an object.`);
-        }
+    #handlePointerEnd(event) {
+        this.#assertPointerEvent(event, KeyboardControlsConstants.KEYBOARD_CONTROLS_HANDLER_NAMES.POINTER_END);
 
-        if (event.pointerId !== this.#capturedPointerId) {
+        if (!this.#isCapturedPointer(event.pointerId)) {
             return;
         }
 
-        this.#capturedPointerId = POINTER_ID_RESET_VALUE;
+        this.#releasePointerCapture();
         event.preventDefault();
     }
 
     /**
+     * Validates the shape expected from the DOM event handler.
+     *
+     * @param {PointerEvent} event - Pointer event.
+     * @param {string} method      - Method name used in errors.
+     * @private
+     */
+    #assertPointerEvent(event, method) {
+        if (event === null || typeof event !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT) {
+            const message = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.POINTER_EVENT(
+                this.#controlsName,
+                method
+            );
+
+            throw new TypeError(message);
+        }
+    }
+
+    /**
+     * Checks that both pointer coordinates can be used for camera rotation.
+     *
+     * @param {PointerEvent} event - Pointer event.
+     * @returns {boolean}          - Whether both client coordinates are finite.
+     * @private
+     */
+    static #hasValidPointerCoordinates(event) {
+        return Number.isFinite(event.clientX) && Number.isFinite(event.clientY);
+    }
+
+    /**
+     * Stores pointer coordinates for calculating the next drag delta.
+     *
+     * @param {PointerEvent} event - Pointer event.
+     * @private
+     */
+    #rememberPointerPosition(event) {
+        this.#previousPointerX = event.clientX;
+        this.#previousPointerY = event.clientY;
+    }
+
+    /**
+     * Rotates the camera with the current pointer delta.
+     *
+     * @param {number} deltaX - Pointer movement along X.
+     * @param {number} deltaY - Pointer movement along Y.
+     * @private
+     */
+    #applyPointerRotation(deltaX, deltaY) {
+        const rotationStep     = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.ROTATION_RADIANS_PER_PIXEL * this.#settings.rotationSpeed;
+        const nextPolarRadians = this.#polarRadians - deltaY * rotationStep;
+
+        this.#azimuthRadians -= deltaX * rotationStep;
+        this.#polarRadians    = KeyboardControls.#clamp(
+            nextPolarRadians,
+            this.#settings.minPolarRadians,
+            this.#settings.maxPolarRadians
+        );
+    }
+
+    /**
+     * Checks whether the controls currently own a pointer drag.
+     *
+     * @returns {boolean} - True if any pointer drag is active.
+     * @private
+     */
+    #hasActivePointer() {
+        return this.#capturedPointerId !== KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.POINTER_ID_RESET;
+    }
+
+    /**
+     * Checks whether a pointer event belongs to the current drag.
+     *
+     * @param {number} pointerId - Candidate pointer identifier.
+     * @returns {boolean}        - True if the id matches the active pointer.
+     * @private
+     */
+    #isCapturedPointer(pointerId) {
+        return this.#hasActivePointer() && pointerId === this.#capturedPointerId;
+    }
+
+    /**
+     * Discards a pointer drag after the browser revokes pointer capture.
+     *
+     * @param {PointerEvent} event - Lost pointer capture event.
+     * @private
+     */
+    #handleLostPointerCapture(event) {
+        if (event.pointerId === this.#capturedPointerId) {
+            this.#capturedPointerId = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.POINTER_ID_RESET;
+        }
+    }
+
+    /**
+     * Releases pointer capture if the pointer is still owned by this element.
+     *
+     * @private
+     */
+    #releasePointerCapture() {
+        const pointerId         = this.#capturedPointerId;
+        this.#capturedPointerId = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.POINTER_ID_RESET;
+
+        if (pointerId === KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.POINTER_ID_RESET) {
+            return;
+        }
+
+        if (this.#element.hasPointerCapture(pointerId)) {
+            this.#element.releasePointerCapture(pointerId);
+        }
+    }
+
+    /**
+     * Processes a keyboard keydown event.
+     *
      * @param {KeyboardEvent} event - Keyboard event.
      * @private
      */
     #handleKeyDown(event) {
-        if (event === null || typeof event !== 'object') {
-            throw new TypeError(`\`${this.#controlsName}.#handleKeyDown\` expects \`event\` as an object.`);
-        }
-
-        const action = KeyboardControls.#mapEventToAction(event);
-
-        if (!action) {
-            return;
-        }
-
-        this.#actionStates.set(action, true);
-        event.preventDefault();
+        this.#handleKeyboardEvent(event, true, KeyboardControlsConstants.KEYBOARD_CONTROLS_HANDLER_NAMES.KEY_DOWN);
     }
 
     /**
+     * Processes a keyboard keyup event.
+     *
      * @param {KeyboardEvent} event - Keyboard event.
      * @private
      */
     #handleKeyUp(event) {
-        if (event === null || typeof event !== 'object') {
-            throw new TypeError(`\`${this.#controlsName}.#handleKeyUp\` expects \`event\` as an object.`);
+        this.#handleKeyboardEvent(event, false, KeyboardControlsConstants.KEYBOARD_CONTROLS_HANDLER_NAMES.KEY_UP);
+    }
+
+    /**
+     * Updates the action map while letting text editors and browser shortcuts work.
+     *
+     * @param {KeyboardEvent} event - Keyboard event.
+     * @param {boolean} isPressed   - Keydown if true, keyup otherwise.
+     * @param {string} handlerName  - Error context.
+     * @private
+     */
+    #handleKeyboardEvent(event, isPressed, handlerName) {
+        if (event === null || typeof event !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT) {
+            const message = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.KEY_EVENT(
+                this.#controlsName,
+                handlerName
+            );
+
+            throw new TypeError(message);
+        }
+
+        const isReservedInput = KeyboardControls.#isEditableTarget(event.target)
+            || event.ctrlKey
+            || event.metaKey
+            || event.altKey;
+
+        if (isPressed && isReservedInput) {
+            return;
         }
 
         const action = KeyboardControls.#mapEventToAction(event);
 
-        if (!action) {
+        if (action === null) {
             return;
         }
 
-        this.#actionStates.set(action, false);
-        event.preventDefault();
+        this.#actionStates.set(action, isPressed);
+
+        if (!isReservedInput) {
+            event.preventDefault();
+        }
     }
 
     /**
@@ -1278,15 +1286,15 @@ export class KeyboardControls {
      * @private
      */
     static #mapEventToAction(event) {
-        if (event === null || typeof event !== 'object') {
-            throw new TypeError('`KeyboardControls.#mapEventToAction` expects `event` as an object.');
+        if (typeof event.code === ECMASCRIPT_TYPEOF_RESULTS.STRING && event.code.length > MATH_COMMON_VALUES.ZERO) {
+            const mappedCode = KeyboardControls.#mapCodeToAction(event.code);
+
+            if (mappedCode !== null) {
+                return mappedCode;
+            }
         }
 
-        if (typeof event.code === 'string' && event.code.length > EMPTY_STRING_LENGTH) {
-            return KeyboardControls.#mapCodeToAction(event.code);
-        }
-
-        if (typeof event.key === 'string' && event.key.length > EMPTY_STRING_LENGTH) {
+        if (typeof event.key === ECMASCRIPT_TYPEOF_RESULTS.STRING && event.key.length > MATH_COMMON_VALUES.ZERO) {
             return KeyboardControls.#mapKeyToAction(event.key);
         }
 
@@ -1296,77 +1304,31 @@ export class KeyboardControls {
     /**
      * Maps `KeyboardEvent.key` values to actions.
      *
-     * @param {string} key      - `KeyboardEvent.key` value.
-     * @returns {string | null} - Action id or null, if not mapped.
+     * @param {string} key      - Keyboard event key.
+     * @returns {string | null} - Action or null for an unknown key.
      * @private
      */
     static #mapKeyToAction(key) {
-        if (typeof key !== 'string') {
-            throw new TypeError('`KeyboardControls.#mapKeyToAction` expects `key` as a string.');
-        }
-
-        switch (key.toLowerCase()) {
-            case KEY_VALUES.FORWARD:
-                return ACTIONS.FORWARD;
-
-            case KEY_VALUES.BACKWARD:
-                return ACTIONS.BACKWARD;
-
-            case KEY_VALUES.LEFT:
-                return ACTIONS.LEFT;
-
-            case KEY_VALUES.RIGHT:
-                return ACTIONS.RIGHT;
-
-            case KEY_VALUES.RUN:
-                return ACTIONS.RUN;
-
-            case KEY_VALUES.JUMP:
-            case KEY_VALUES.SPACEBAR:
-                return ACTIONS.JUMP;
-
-            default:
-                return null;
-        }
+        const actions       = KeyboardControlsConstants.KEYBOARD_CONTROLS_KEY_TO_ACTION;
+        const normalizedKey = key.toLowerCase();
+        return Object.hasOwn(actions, normalizedKey) ? actions[normalizedKey] : null;
     }
 
     /**
      * Maps `KeyboardEvent.code` values to actions.
      *
-     * @param {string} code - KeyboardEvent.code value.
-     * @returns {string | null}
+     * @param {string} code     - Physical key identifier.
+     * @returns {string | null} - Action or null for an unknown code.
      * @private
      */
     static #mapCodeToAction(code) {
-        if (typeof code !== 'string') {
-            throw new TypeError('`KeyboardControls.#mapCodeToAction` expects `code` as a string.');
-        }
-
-        switch (code) {
-            case KEY_CODES.FORWARD:
-                return ACTIONS.FORWARD;
-
-            case KEY_CODES.BACKWARD:
-                return ACTIONS.BACKWARD;
-
-            case KEY_CODES.LEFT:
-                return ACTIONS.LEFT;
-
-            case KEY_CODES.RIGHT:
-                return ACTIONS.RIGHT;
-
-            case KEY_CODES.RUN:
-                return ACTIONS.RUN;
-
-            case KEY_CODES.JUMP:
-                return ACTIONS.JUMP;
-
-            default:
-                return null;
-        }
+        const actions = KeyboardControlsConstants.KEYBOARD_CONTROLS_CODE_TO_ACTION;
+        return Object.hasOwn(actions, code) ? actions[code] : null;
     }
 
     /**
+     * Clamps a numeric value to an inclusive range.
+     *
      * @param {number} value - Value to clamp.
      * @param {number} min   - Inclusive lower bound.
      * @param {number} max   - Inclusive upper bound.
@@ -1378,46 +1340,54 @@ export class KeyboardControls {
     }
 
     /**
+     * Validates the movement shape received by a concrete controls class.
+     *
      * @param {unknown} movement - Candidate movement data.
-     * @param {string} context   - Error message context.
+     * @param {string} [context] - Error message context.
      * @returns {void}
-     * @throws {TypeError} When `movement` does not match {@link MovementData}.
+     * @throws {TypeError}       - When `movement` does not match {@link MovementData}.
      */
-    static assertMovementData(movement, context) {
-        if (movement === null || typeof movement !== 'object' || Array.isArray(movement)) {
-            throw new TypeError(`\`${context}\` expects \`movement\` as an object.`);
+    static assertMovementData(movement, context = 'KeyboardControls.assertMovementData') {
+        if (movement === null
+            || typeof movement !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT
+            || Array.isArray(movement)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.MOVEMENT_TYPE(context));
         }
 
-        if (typeof movement.moveX !== 'number' || typeof movement.moveZ !== 'number') {
-            throw new TypeError(`\`${context}\` expects \`movement.moveX\` and \`movement.moveZ\` as numbers.`);
+        if (!Number.isFinite(movement.moveX) || !Number.isFinite(movement.moveZ)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.MOVEMENT_COMPONENTS(context));
         }
 
-        if (typeof movement.isMoving !== 'boolean') {
-            throw new TypeError(`\`${context}\` expects \`movement.isMoving\` as a boolean.`);
+        if (typeof movement.isMoving !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.MOVEMENT_FLAG(context));
         }
 
-        if (typeof movement.speed !== 'number') {
-            throw new TypeError(`\`${context}\` expects \`movement.speed\` as a number.`);
+        if (!Number.isFinite(movement.speed)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.MOVEMENT_SPEED(context));
         }
     }
 
     /**
+     * Validates the camera state received by a concrete controls class.
+     *
      * @param {unknown} cameraState - Candidate camera state.
-     * @param {string} context      - Error message context.
+     * @param {string} [context]    - Error message context.
      * @returns {void}
-     * @throws {TypeError} When `cameraState` does not match {@link CameraState}.
+     * @throws {TypeError}          - When `cameraState` does not match {@link CameraState}.
      */
-    static assertCameraState(cameraState, context) {
-        if (cameraState === null || typeof cameraState !== 'object' || Array.isArray(cameraState)) {
-            throw new TypeError(`\`${context}\` expects \`cameraState\` as an object.`);
+    static assertCameraState(cameraState, context = 'KeyboardControls.assertCameraState') {
+        if (cameraState === null
+            || typeof cameraState !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT
+            || Array.isArray(cameraState)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.CAMERA_STATE_TYPE(context));
         }
 
-        if (typeof cameraState.azimuthRadians !== 'number' || typeof cameraState.polarRadians !== 'number') {
-            throw new TypeError(`\`${context}\` expects \`cameraState.azimuthRadians\` and \`cameraState.polarRadians\` as numbers.`);
+        if (!Number.isFinite(cameraState.azimuthRadians) || !Number.isFinite(cameraState.polarRadians)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.CAMERA_STATE_ANGLES(context));
         }
 
-        if (typeof cameraState.bobbingOffset !== 'number' || typeof cameraState.bobbingPitch !== 'number') {
-            throw new TypeError(`\`${context}\` expects \`cameraState.bobbingOffset\` and \`cameraState.bobbingPitch\` as numbers.`);
+        if (!Number.isFinite(cameraState.bobbingOffset) || !Number.isFinite(cameraState.bobbingPitch)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.CAMERA_STATE_BOBBING(context));
         }
     }
 }
