@@ -10,7 +10,7 @@ import { KeyboardControls }              from './keyboard-controls.js';
  * Options used by {@link FirstPersonControls}.
  *
  * @typedef {Object} FirstPersonControlsOptions
- * @property {number} [eyeHeight = 1.6]         - Eye height above the target.
+ * @property {number} [eyeHeight = 1.6]         - Eye height above the target. Must be finite and greater than zero.
  * @property {number} [polarRadians = 0]        - Initial pitch in radians.
  * @property {number} [minPolarRadians = -1.35] - Minimum pitch in radians.
  * @property {number} [maxPolarRadians = 1.35]  - Maximum pitch in radians.
@@ -58,8 +58,8 @@ export class FirstPersonControls extends KeyboardControls {
             maxPolarRadians = defaults.MAX_POLAR_RADIANS
         } = options;
 
-        if (typeof eyeHeight !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || eyeHeight <= MATH_COMMON_VALUES.ZERO) {
-            throw new RangeError(errors.POSITIVE(names.CONTROLS, names.EYE_HEIGHT));
+        if (typeof eyeHeight !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+            throw new TypeError(errors.NUMBER(names.CONTROLS, names.EYE_HEIGHT));
         }
 
         if (typeof polarRadians !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
@@ -70,6 +70,10 @@ export class FirstPersonControls extends KeyboardControls {
             typeof maxPolarRadians !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
             const message = errors.NUMBER_PAIR(names.CONTROLS, names.MIN_POLAR_RADIANS, names.MAX_POLAR_RADIANS);
             throw new TypeError(message);
+        }
+
+        if (!Number.isFinite(eyeHeight) || eyeHeight <= MATH_COMMON_VALUES.ZERO) {
+            throw new RangeError(errors.POSITIVE(names.CONTROLS, names.EYE_HEIGHT));
         }
 
         if (minPolarRadians > maxPolarRadians) {

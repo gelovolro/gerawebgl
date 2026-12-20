@@ -5,6 +5,7 @@ import { FirstPersonCamera }              from '../../../core/scene/first-person
 import { Object3D }                       from '../../../core/scene/object3d.js';
 import { withControlsEnvironment }        from '../../helpers/controls-test-fixtures.mjs';
 import { TestConstants }                  from '../../helpers/test-constants.js';
+import { MATH_NON_FINITE_VALUES }         from '../../test-constants/math.js';
 import * as KeyboardControlsTestConstants from '../../test-constants/keyboard-controls.js';
 import * as PersonControlsTestConstants   from '../../test-constants/person-controls.js';
 
@@ -21,6 +22,7 @@ class FirstPersonControlsTestFixtures {
 
     static PITCH_CASES = Object.freeze([
         Object.freeze({ options: undefined                , expected: this.DEFAULTS.POLAR_RADIANS }),
+        Object.freeze({ options: Object.freeze({})        , expected: this.DEFAULTS.POLAR_RADIANS }),
         Object.freeze({ options: this.OMITTED_FIELDS      , expected: this.DEFAULTS.POLAR_RADIANS }),
         Object.freeze({ options: this.PITCH.BELOW_MINIMUM , expected: this.DEFAULTS.MIN_POLAR_RADIANS }),
         Object.freeze({ options: this.PITCH.ABOVE_MAXIMUM , expected: this.DEFAULTS.MAX_POLAR_RADIANS }),
@@ -36,19 +38,25 @@ class FirstPersonControlsTestFixtures {
     });
 
     static VALIDATION_ERRORS = Object.freeze({
-        HEIGHT : '`FirstPersonControls` expects `eyeHeight` as a positive number.',
-        PITCH  : '`FirstPersonControls` expects `polarRadians` as a number.',
-        BOUNDS : '`FirstPersonControls` expects `minPolarRadians` and `maxPolarRadians` as numbers.',
-        RANGE  : '`FirstPersonControls` expects `minPolarRadians` to be <= `maxPolarRadians`.',
-        ANGLES : '`FirstPersonControls` expects `azimuthRadians` and `polarRadians` as numbers.'
+        HEIGHT_TYPE : '`FirstPersonControls` expects `eyeHeight` as a number.',
+        HEIGHT      : '`FirstPersonControls` expects `eyeHeight` as a positive number.',
+        PITCH       : '`FirstPersonControls` expects `polarRadians` as a number.',
+        BOUNDS      : '`FirstPersonControls` expects `minPolarRadians` and `maxPolarRadians` as numbers.',
+        RANGE       : '`FirstPersonControls` expects `minPolarRadians` to be <= `maxPolarRadians`.',
+        ANGLES      : '`FirstPersonControls` expects `azimuthRadians` and `polarRadians` as numbers.'
     });
 
-    static CUSTOM_EYE_HEIGHT = 2.5;
-    static EXPECTED_HEIGHT   = 2.75;
-    static EXPECTED_ROTATION = Object.freeze([0.75, Math.PI / 2, 0.25]);
-    static INFINITE_YAW      = Number.NEGATIVE_INFINITY;
-    static INVALID_YAW       = Number.NaN;
-    static INVALID_HEIGHT    = Object.freeze({ eyeHeight: Number.NaN });
+    static CUSTOM_EYE_HEIGHT     = 2.5;
+    static EXPECTED_HEIGHT       = 2.75;
+    static EXPECTED_ROTATION     = Object.freeze([0.75, Math.PI / 2, 0.25]);
+    static INFINITE_YAW          = Number.NEGATIVE_INFINITY;
+    static INVALID_YAW           = Number.NaN;
+    static INVALID_HEIGHT_TYPES  = Object.freeze([null, false, '1.6']);
+    static INVALID_HEIGHT_VALUES = Object.freeze([0, -0, -1, ...MATH_NON_FINITE_VALUES]);
+    static VALID_HEIGHTS         = Object.freeze([
+        Object.freeze({ groundY: 0, eyeHeight: Number.MIN_VALUE, expectedY: Number.MIN_VALUE }),
+        Object.freeze({ groundY: 2, eyeHeight: 1.75            , expectedY: 3.75 })
+    ]);
 }
 
 test("'FirstPersonControls' should use eye height and clamp pitch to the inclusive first-person bounds", () => {
@@ -88,11 +96,12 @@ test("'FirstPersonControls' should preserve eye height and pitch validation orde
         const camera         = new FirstPersonCamera();
         const target         = new Object3D();
         const element        = env.createElement();
-        const invalidHeights = PersonControlsTestConstants.PERSON_CONTROLS_TEST_VALUES.INVALID_POSITIVE;
         const pitchOptions   = FirstPersonControlsTestFixtures.INVALID_PITCH_OPTIONS;
         const errors         = FirstPersonControlsTestFixtures.VALIDATION_ERRORS;
         const expectedAction = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_DOM.DEFAULT_TOUCH_ACTION;
+        const zero           = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.ZERO;
         const heightError    = new RangeError(errors.HEIGHT);
+        const typeError      = new TypeError(errors.HEIGHT_TYPE);
         const pitchError     = new TypeError(errors.PITCH);
         const boundsError    = new TypeError(errors.BOUNDS);
         const rangeError     = new RangeError(errors.RANGE);
@@ -100,11 +109,18 @@ test("'FirstPersonControls' should preserve eye height and pitch validation orde
         const create         = (options) => new FirstPersonControls(camera, target, element, options);
 
         // Act & Assert
-        for (const eyeHeight of invalidHeights) {
+        for (const eyeHeight of FirstPersonControlsTestFixtures.INVALID_HEIGHT_TYPES) {
             const options = { eyeHeight, ...pitchOptions.INVALID_PITCH };
-            assert.throws(() => create(options), heightError);
+            assert.throws(() => create(options), typeError);
         }
 
+        for (const eyeHeight of FirstPersonControlsTestFixtures.INVALID_HEIGHT_VALUES) {
+            const options = { eyeHeight, ...pitchOptions.INVALID_PITCH };
+            assert.throws(() => create(options), pitchError);
+        }
+
+        assert.throws(() => create({ eyeHeight: zero, ...pitchOptions.INVALID_MINIMUM }), boundsError);
+        assert.throws(() => create({ eyeHeight: zero, ...pitchOptions.REVERSED_RANGE }), heightError);
         assert.throws(() => create(pitchOptions.INVALID_PITCH), pitchError);
         assert.throws(() => create(pitchOptions.INVALID_MINIMUM), boundsError);
         assert.throws(() => create(pitchOptions.INVALID_MAXIMUM), boundsError);
@@ -188,27 +204,75 @@ test("'FirstPersonControls.applyCameraTransform' should use custom eye height wi
     });
 });
 
-test("'FirstPersonControls' should leave camera rotation unchanged when NaN eye height prevents positioning", () => {
+test("'FirstPersonControls' should reject invalid eye heights before changing the camera or registering input", () => {
     withControlsEnvironment((env) => {
         // Arrange
-        const camera           = new FirstPersonCamera();
-        const target           = new Object3D();
-        const options          = FirstPersonControlsTestFixtures.INVALID_HEIGHT;
-        const values           = PersonControlsTestConstants.PERSON_CONTROLS_TEST_VALUES;
-        const expectedRotation = values.INITIAL_ROTATION;
-        const expectedError    = new TypeError(values.INVALID_VECTOR_Y);
-        const seconds          = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.ZERO_FRAME_SECONDS;
-        const controls         = new FirstPersonControls(camera, target, env.createElement(), options);
+        const dom              = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_DOM;
+        const expectedAction   = dom.CUSTOM_TOUCH_ACTION;
+        const expectedRotation = PersonControlsTestConstants.PERSON_CONTROLS_TEST_VALUES.INITIAL_ROTATION;
+        const events           = Object.values(KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS);
+        const errors           = FirstPersonControlsTestFixtures.VALIDATION_ERRORS;
+        const typeError        = new TypeError(errors.HEIGHT_TYPE);
+        const rangeError       = new RangeError(errors.HEIGHT);
+        const cases            = [
+            ...FirstPersonControlsTestFixtures.INVALID_HEIGHT_TYPES.map((eyeHeight)  => ({ eyeHeight, error: typeError  })),
+            ...FirstPersonControlsTestFixtures.INVALID_HEIGHT_VALUES.map((eyeHeight) => ({ eyeHeight, error: rangeError }))
+        ];
 
-        try {
-            // Act & Assert
+        for (const { eyeHeight, error } of cases) {
+            const camera  = new FirstPersonCamera();
+            const target  = new Object3D();
+            const element = env.createElement();
+            let controls  = null;
+
             camera.rotation.set(...expectedRotation);
-            assert.throws(() => controls.update(seconds), expectedError);
+            element.style.touchAction = expectedAction;
 
-            const actualRotation = [camera.rotation.x, camera.rotation.y, camera.rotation.z];
-            assert.deepEqual(actualRotation, expectedRotation);
-        } finally {
-            controls.dispose();
+            try {
+                // Act & Assert
+                assert.throws(() => controls = new FirstPersonControls(camera, target, element, { eyeHeight }), error);
+
+                const actualRotation = [camera.rotation.x, camera.rotation.y, camera.rotation.z];
+                assert.deepEqual(actualRotation, expectedRotation);
+                assert.equal(element.style.touchAction, expectedAction);
+
+                for (const event of events) {
+                    assert.equal(env.window.listenerCount(event), dom.NO_LISTENERS);
+                    assert.equal(element.listenerCount(event), dom.NO_LISTENERS);
+                }
+            } finally {
+                controls?.dispose();
+            }
+        }
+    });
+});
+
+test("'FirstPersonControls' should add a positive finite eye height to the target height", () => {
+    withControlsEnvironment((env) => {
+        // Arrange
+        const seconds = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.ZERO_FRAME_SECONDS;
+
+        for (const { groundY, eyeHeight, expectedY } of FirstPersonControlsTestFixtures.VALID_HEIGHTS) {
+            const camera  = new FirstPersonCamera();
+            const element = env.createElement();
+            const options = { groundY, eyeHeight };
+            let controls  = null;
+
+            const target = new Object3D();
+            target.position.y = groundY;
+
+            try {
+                // Act
+                controls = new FirstPersonControls(camera, target, element, options);
+                controls.update(seconds);
+
+                const actualY = camera.position.y;
+
+                // Assert
+                assert.equal(actualY, expectedY);
+            } finally {
+                controls?.dispose();
+            }
         }
     });
 });
