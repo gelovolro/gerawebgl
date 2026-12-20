@@ -1,3 +1,5 @@
+import { TestConstants } from '../helpers/test-constants.js';
+
 // Browser event names expected by controls tests
 export const KEYBOARD_CONTROLS_TEST_EVENTS = Object.freeze({
     KEY_DOWN             : 'keydown',
@@ -24,7 +26,7 @@ export const KEYBOARD_CONTROLS_TEST_KEYS = Object.freeze({
     UNKNOWN_CODE  : Object.freeze({ code: 'Unidentified', key: 'D' }),
     CONTRADICTORY : Object.freeze({ code: 'KeyA', key: 'd' }),
     LEGACY_JUMP   : Object.freeze({ code: undefined, key: 'Spacebar' }),
-    EMPTY         : Object.freeze({ code: '', key: '' })
+    EMPTY         : Object.freeze({ code: TestConstants.EMPTY_STRING_CHAR, key: TestConstants.EMPTY_STRING_CHAR })
 });
 
 // DOM and pointer values shared with the fake browser environment
@@ -40,6 +42,23 @@ export const KEYBOARD_CONTROLS_TEST_DOM = Object.freeze({
     PRIMARY_BUTTON        : 0,
     SECONDARY_BUTTON      : 2,
     NO_LISTENERS          : 0
+});
+
+// Frame inputs and observations shared by keyboard and person controls tests
+export const KEYBOARD_CONTROLS_TEST_VALUES = Object.freeze({
+    ZERO                    : 0,
+    FRAME_SECONDS           : 0.1,
+    ZERO_FRAME_SECONDS      : 0,
+    EXPECTED_LISTENER_COUNT : 1,
+    GETTER_READ_INCREMENT   : 1,
+    EPSILON                 : 1e-9,
+    INVALID_OPTIONS         : Object.freeze([null, Object.freeze([]), 'bad', 1, false])
+});
+
+// Expected target heights after the first two frames of a jump
+export const KEYBOARD_CONTROLS_TEST_JUMP = Object.freeze({
+    FIRST_HEIGHT  : 0.322,
+    SECOND_HEIGHT : 0.546
 });
 
 // Documented numeric defaults used as independent test expectations
@@ -80,7 +99,7 @@ export const KEYBOARD_CONTROLS_EXPECTED_OPTIONS = Object.freeze({
     bobbingPitchAmplitudeRadians : KEYBOARD_CONTROLS_EXPECTED_DEFAULTS.BOBBING_PITCH_AMPLITUDE_RADIANS
 });
 
-// Expected action lookup names and movement limits
+// Expected movement action names
 export const KEYBOARD_CONTROLS_EXPECTED_ACTIONS = Object.freeze({
     FORWARD  : 'forward',
     BACKWARD : 'backward',
@@ -90,6 +109,7 @@ export const KEYBOARD_CONTROLS_EXPECTED_ACTIONS = Object.freeze({
     JUMP     : 'jump'
 });
 
+// Expected pointer limits, movement factors and input tolerance
 export const KEYBOARD_CONTROLS_EXPECTED_VALUES = Object.freeze({
     ROTATION_RADIANS_PER_PIXEL : 0.005,
     ROTATE_POINTER_BUTTON      : 0,
@@ -101,6 +121,7 @@ export const KEYBOARD_CONTROLS_EXPECTED_VALUES = Object.freeze({
     INPUT_EPSILON              : 0.0001
 });
 
+// Key names used when the physical code is unavailable
 export const KEYBOARD_CONTROLS_TEST_FALLBACK_KEYS = Object.freeze({
     FORWARD  : 'w',
     BACKWARD : 's',
@@ -111,6 +132,7 @@ export const KEYBOARD_CONTROLS_TEST_FALLBACK_KEYS = Object.freeze({
     SPACEBAR : 'spacebar'
 });
 
+// Option names grouped by the lower bound accepted by the constructor
 export const KEYBOARD_CONTROLS_TEST_OPTION_FIELDS = Object.freeze({
     POSITIVE : Object.freeze([
         'rotationSpeed',

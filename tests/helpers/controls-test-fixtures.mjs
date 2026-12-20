@@ -1,4 +1,5 @@
-import { KEYBOARD_CONTROLS_TEST_DOM, KEYBOARD_CONTROLS_TEST_EVENTS } from '../test-constants/keyboard-controls.js';
+import assert                             from 'node:assert/strict';
+import * as KeyboardControlsTestConstants from '../test-constants/keyboard-controls.js';
 
 /**
  * Minimal synchronous 'EventTarget' used to exercise control event handlers.
@@ -47,7 +48,8 @@ class FakeControlsEventTarget {
     }
 
     listenerCount(type) {
-        return this.#listeners.get(type)?.size ?? KEYBOARD_CONTROLS_TEST_DOM.NO_LISTENERS;
+        const dom = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_DOM;
+        return this.#listeners.get(type)?.size ?? dom.NO_LISTENERS;
     }
 }
 
@@ -64,14 +66,13 @@ class FakeControlsElement extends FakeControlsEventTarget {
      */
     #capturedPointers = new Set();
 
-    style             = { touchAction: KEYBOARD_CONTROLS_TEST_DOM.DEFAULT_TOUCH_ACTION };
-    tagName           = KEYBOARD_CONTROLS_TEST_DOM.DEFAULT_TAG;
+    style             = { touchAction: KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_DOM.DEFAULT_TOUCH_ACTION };
+    tagName           = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_DOM.DEFAULT_TAG;
     isContentEditable = false;
     releasedPointers  = [];
 
     setPointerCapture(pointerId) {
-        if (!Number.isInteger(pointerId)
-            || pointerId < KEYBOARD_CONTROLS_TEST_DOM.MIN_POINTER_ID) {
+        if (!Number.isInteger(pointerId) || pointerId < KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_DOM.MIN_POINTER_ID) {
             throw new RangeError('Invalid pointer id.');
         }
 
@@ -93,8 +94,34 @@ class FakeControlsElement extends FakeControlsEventTarget {
 
     losePointerCapture(pointerId) {
         this.#capturedPointers.delete(pointerId);
-        this.dispatch(KEYBOARD_CONTROLS_TEST_EVENTS.LOST_POINTER_CAPTURE, { pointerId });
+        this.dispatch(KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS.LOST_POINTER_CAPTURE, { pointerId });
     }
+}
+
+/**
+ * Dispatches a keydown event with optional target or modifier overrides.
+ *
+ * @param {FakeControlsEventTarget} window - Window receiving the key event.
+ * @param {Object} input                   - Physical code and fallback key.
+ * @param {Object} [options]               - Additional event properties.
+ * @returns {Object}                       - Event after synchronous dispatch.
+ */
+export function press(window, input, options = {}) {
+    return window.dispatch(KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS.KEY_DOWN, {
+        ...input,
+        ...options
+    });
+}
+
+/**
+ * Checks the absolute error of a movement or camera component.
+ *
+ * @param {number} actual   - Observed component.
+ * @param {number} expected - Independent reference value.
+ */
+export function assertNear(actual, expected) {
+    const epsilon = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.EPSILON;
+    assert.ok(Math.abs(actual - expected) < epsilon, `Expected ${actual} to equal ${expected}.`);
 }
 
 export function withControlsEnvironment(callback) {

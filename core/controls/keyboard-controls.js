@@ -1,4 +1,5 @@
 import * as KeyboardControlsConstants from '../constants/keyboard-controls.js';
+import { KEYBOARD_CONTROLS_SYMBOLS }  from '../constants/keyboard-controls-symbols.js';
 import { ECMASCRIPT_TYPEOF_RESULTS }  from '../constants/ecmascript-types.js';
 import { MATH_COMMON_VALUES }         from '../constants/math.js';
 import { Camera }                     from '../scene/camera.js';
@@ -52,6 +53,17 @@ import { Object3D }                   from '../scene/object3d.js';
  * @property {Function} [cameraConstructor] - Expected camera constructor (defaults to Camera).
  * @property {string} [controlsName]        - Class name used in validation errors.
  * @property {number | null} [bobbingMode]  - Camera mode that enables bobbing, or null.
+ */
+
+/**
+ * Validation rules for direct rotation and camera transform calls.
+ * An omitted context preserves the default name of the corresponding static assertion.
+ *
+ * @typedef {Object} KeyboardControlsFrameValidation
+ * @property {string} [rotationContext]       - Error context for movement during rotation.
+ * @property {string} [transformContext]      - Error context for movement and camera state during positioning.
+ * @property {string} [cameraName]            - Stable camera name for person controls diagnostics.
+ * @property {function(*): boolean} isAzimuth - Test for the accepted yaw values.
  */
 
 /**
@@ -184,6 +196,14 @@ export class KeyboardControls {
     #bobbingMode;
 
     /**
+     * Error contexts and yaw validation shared by direct calls and frame updates.
+     *
+     * @type {KeyboardControlsFrameValidation}
+     * @private
+     */
+    #frameValidation;
+
+    /**
      * Immutable, validated movement and camera configuration.
      *
      * @type {KeyboardControlsOptions}
@@ -303,6 +323,12 @@ export class KeyboardControls {
         this.#controlsName      = controlsName;
         this.#cameraConstructor = cameraConstructor;
         this.#bobbingMode       = bobbingMode;
+
+        this.#frameValidation = new.target[KEYBOARD_CONTROLS_SYMBOLS.FRAME_VALIDATION] ?? Object.freeze({
+            rotationContext  : `${controlsName}.updateTargetRotation`,
+            transformContext : `${controlsName}.applyCameraTransform`,
+            isAzimuth        : Number.isFinite
+        });
 
         this.#configureOptions(options);
         this.#movementState = KeyboardControls.#acquireMovementState(target, this.#settings.groundY);
@@ -438,12 +464,24 @@ export class KeyboardControls {
             throw new TypeError(errors.TARGET_ROTATION_TYPE(this.#controlsName));
         }
 
-        KeyboardControls.assertMovementData(movement, `${this.#controlsName}.updateTargetRotation`);
+        KeyboardControls.assertMovementData(movement, this.#frameValidation.rotationContext);
 
-        if (!Number.isFinite(azimuthRadians)) {
+        if (!this.#frameValidation.isAzimuth(azimuthRadians)) {
             throw new TypeError(errors.TARGET_ROTATION_ANGLE(this.#controlsName));
         }
+
+        this[KEYBOARD_CONTROLS_SYMBOLS.APPLY_TARGET_ROTATION](target, movement, azimuthRadians);
     }
+
+    /**
+     * Leaves the target facing its current direction unless the view supplies a rotation (hook method pattern).
+     *
+     * @param {Object3D} target       - Controlled target.
+     * @param {MovementData} movement - Validated movement data.
+     * @param {number} azimuthRadians - Current yaw angle in radians.
+     * @protected
+     */
+    [KEYBOARD_CONTROLS_SYMBOLS.APPLY_TARGET_ROTATION]() { }
 
     /**
      * Applies camera transforms for the active camera type.
@@ -454,12 +492,14 @@ export class KeyboardControls {
      * @param {Object3D} target         - Controlled target.
      */
     applyCameraTransform(movement, cameraState, camera, target) {
-        const errors = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS;
-        KeyboardControls.assertMovementData(movement, `${this.#controlsName}.applyCameraTransform`);
-        KeyboardControls.assertCameraState(cameraState, `${this.#controlsName}.applyCameraTransform`);
+        const errors  = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS;
+        const context = this.#frameValidation.transformContext;
+        KeyboardControls.assertMovementData(movement, context);
+        KeyboardControls.assertCameraState(cameraState, context);
 
         if (!(camera instanceof this.#cameraConstructor)) {
-            const message = errors.TRANSFORM_CAMERA_TYPE(this.#controlsName, this.#cameraConstructor.name);
+            const cameraName = this.#frameValidation.cameraName ?? this.#cameraConstructor.name;
+            const message    = errors.TRANSFORM_CAMERA_TYPE(this.#controlsName, cameraName);
             throw new TypeError(message);
         }
 
@@ -467,7 +507,91 @@ export class KeyboardControls {
             throw new TypeError(errors.TRANSFORM_TARGET_TYPE(this.#controlsName));
         }
 
-        throw new Error(errors.ABSTRACT_TRANSFORM);
+        this[KEYBOARD_CONTROLS_SYMBOLS.APPLY_CAMERA_POSITION](cameraState, camera, target);
+
+        camera.rotation.set(
+            cameraState.polarRadians + cameraState.bobbingPitch,
+            cameraState.azimuthRadians,
+            MATH_COMMON_VALUES.ZERO
+        );
+    }
+
+    /**
+     * Positions the camera before its rotation is applied.
+     *
+     * @param {CameraState} cameraState - Validated angles and bobbing offsets.
+     * @param {Camera} camera           - Controlled camera.
+     * @param {Object3D} target         - Controlled target.
+     * @throws {Error}                  - When the view does not implement camera positioning.
+     * @abstract
+     * @protected
+     */
+    [KEYBOARD_CONTROLS_SYMBOLS.APPLY_CAMERA_POSITION]() {
+        throw new Error(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.ABSTRACT_TRANSFORM);
+    }
+
+    /**
+     * Checks scene arguments before reading view-specific options.
+     * The base constructor rechecks the supplied objects after any user-defined option getters have run.
+     *
+     * @param {Camera} camera                            - Controlled camera.
+     * @param {Object3D} target                          - Controlled target.
+     * @param {HTMLElement} element                      - Input element.
+     * @param {KeyboardControlsOptions} options          - User configuration.
+     * @param {KeyboardControlsConstructorConfig} config - Camera and controls settings.
+     * @param {string} cameraName                        - Camera type used in view-specific diagnostics.
+     * @throws {TypeError}                               - For invalid controller arguments.
+     * @protected
+     */
+    static assertPersonArguments(camera, target, element, options, config, cameraName) {
+        const { cameraConstructor, controlsName } = config;
+        KeyboardControls.#assertOptions(options, controlsName);
+        KeyboardControls.#assertSceneArguments(camera, target, element, cameraConstructor, controlsName, cameraName);
+    }
+
+    /**
+     * Checks the options container before reading the configuration or any numeric fields.
+     *
+     * @param {KeyboardControlsOptions} options - User configuration.
+     * @param {string} [controlsName]           - Person controller name for view-specific diagnostics.
+     * @private
+     */
+    static #assertOptions(options, controlsName) {
+        if (options === null || typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(options)) {
+            const errors  = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS;
+            const message = controlsName === undefined ? errors.OPTIONS_TYPE : errors.PERSON_OPTIONS_TYPE(controlsName);
+            throw new TypeError(message);
+        }
+    }
+
+    /**
+     * Validates the controlled objects in the order used by all keyboard controllers.
+     *
+     * @param {Camera} camera              - Controlled camera.
+     * @param {Object3D} target            - Controlled target.
+     * @param {HTMLElement} element        - Input element.
+     * @param {Function} cameraConstructor - Expected camera constructor.
+     * @param {string} controlsName        - Error context.
+     * @param {string} [cameraName]        - Camera name for the initial person controls check.
+     * @private
+     */
+    static #assertSceneArguments(camera, target, element, cameraConstructor, controlsName, cameraName) {
+        if (!(camera instanceof cameraConstructor)) {
+            const message = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.CAMERA_TYPE(
+                controlsName,
+                cameraName ?? cameraConstructor.name
+            );
+
+            throw new TypeError(message);
+        }
+
+        if (!(target instanceof Object3D)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.TARGET_TYPE(controlsName));
+        }
+
+        if (!(element instanceof HTMLElement)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.ELEMENT_TYPE(controlsName));
+        }
     }
 
     /**
@@ -482,11 +606,7 @@ export class KeyboardControls {
      * @private
      */
     static #validateConstructorArguments(camera, target, element, options, config) {
-        if (options === null
-            || typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT
-            || Array.isArray(options)) {
-            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.OPTIONS_TYPE);
-        }
+        KeyboardControls.#assertOptions(options);
 
         const {
             cameraConstructor = Camera,
@@ -498,27 +618,11 @@ export class KeyboardControls {
             throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.CAMERA_CONSTRUCTOR_TYPE);
         }
 
-        if (typeof controlsName !== ECMASCRIPT_TYPEOF_RESULTS.STRING
-            || controlsName.length === MATH_COMMON_VALUES.ZERO) {
+        if (typeof controlsName !== ECMASCRIPT_TYPEOF_RESULTS.STRING || controlsName.length === MATH_COMMON_VALUES.ZERO) {
             throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.CONTROLS_NAME_TYPE);
         }
 
-        if (!(camera instanceof cameraConstructor)) {
-            const message = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.CAMERA_TYPE(
-                controlsName,
-                cameraConstructor.name
-            );
-
-            throw new TypeError(message);
-        }
-
-        if (!(target instanceof Object3D)) {
-            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.TARGET_TYPE(controlsName));
-        }
-
-        if (!(element instanceof HTMLElement)) {
-            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.ELEMENT_TYPE(controlsName));
-        }
+        KeyboardControls.#assertSceneArguments(camera, target, element, cameraConstructor, controlsName);
 
         if (bobbingMode !== null && !Number.isInteger(bobbingMode)) {
             throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.BOBBING_MODE_TYPE);
@@ -571,13 +675,11 @@ export class KeyboardControls {
             throw new TypeError(errors.NUMBER(controlsName, 'groundY'));
         }
 
-        if (!Number.isFinite(options.azimuthRadians)
-            || !Number.isFinite(options.polarRadians)) {
+        if (!Number.isFinite(options.azimuthRadians) || !Number.isFinite(options.polarRadians)) {
             throw new TypeError(errors.NUMBER_PAIR(controlsName, 'azimuthRadians', 'polarRadians'));
         }
 
-        if (!Number.isFinite(options.minPolarRadians)
-            || !Number.isFinite(options.maxPolarRadians)) {
+        if (!Number.isFinite(options.minPolarRadians) || !Number.isFinite(options.maxPolarRadians)) {
             throw new TypeError(errors.NUMBER_PAIR(controlsName, 'minPolarRadians', 'maxPolarRadians'));
         }
 
@@ -1376,9 +1478,7 @@ export class KeyboardControls {
      * @throws {TypeError}          - When `cameraState` does not match {@link CameraState}.
      */
     static assertCameraState(cameraState, context = 'KeyboardControls.assertCameraState') {
-        if (cameraState === null
-            || typeof cameraState !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT
-            || Array.isArray(cameraState)) {
+        if (cameraState === null || typeof cameraState !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(cameraState)) {
             throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.CAMERA_STATE_TYPE(context));
         }
 

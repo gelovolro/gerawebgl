@@ -1,7 +1,15 @@
-import { MATH_COMMON_VALUES } from './math.js';
+import { ECMASCRIPT_TYPEOF_RESULTS } from './ecmascript-types.js';
+import { MATH_COMMON_VALUES }        from './math.js';
 
 // Private defaults for controls constructor configuration
 export const KEYBOARD_CONTROLS_CONFIG = Object.freeze({ DEFAULT_NAME : 'KeyboardControls' });
+
+// Person controls use the default contexts of the static assertions and accept numeric yaw
+export const PERSON_CONTROLS_FRAME_VALIDATION = Object.freeze({
+    rotationContext  : undefined,
+    transformContext : undefined,
+    isAzimuth        : (value) => typeof value === ECMASCRIPT_TYPEOF_RESULTS.NUMBER
+});
 
 // Numeric options grouped by their allowed lower bounds
 export const KEYBOARD_CONTROLS_OPTION_FIELDS = Object.freeze({
@@ -69,8 +77,7 @@ export const KEYBOARD_CONTROLS_DEFAULTS = Object.freeze({
     BOBBING_PITCH_AMPLITUDE_RADIANS : 0.02
 });
 
-// Public option names mapped to the corresponding constructor defaults.
-// Keep keys in 'camelCase', so the controller can resolve options without duplicating the list.
+// Public 'camelCase' option names mapped to their constructor defaults
 export const KEYBOARD_CONTROLS_OPTION_DEFAULTS = Object.freeze({
     groundY                      : KEYBOARD_CONTROLS_DEFAULTS.GROUND_Y,
     azimuthRadians               : KEYBOARD_CONTROLS_DEFAULTS.AZIMUTH_RADIANS,
@@ -132,7 +139,7 @@ export const KEYBOARD_CONTROLS_KEY_VALUES = Object.freeze({
     SPACEBAR : 'spacebar'
 });
 
-// Maps DOM keyboard identifiers to movement actions
+// Movement actions indexed by physical keyboard code
 export const KEYBOARD_CONTROLS_CODE_TO_ACTION = Object.freeze({
     [KEYBOARD_CONTROLS_KEY_CODES.FORWARD]  : KEYBOARD_CONTROLS_ACTIONS.FORWARD,
     [KEYBOARD_CONTROLS_KEY_CODES.BACKWARD] : KEYBOARD_CONTROLS_ACTIONS.BACKWARD,
@@ -142,6 +149,7 @@ export const KEYBOARD_CONTROLS_CODE_TO_ACTION = Object.freeze({
     [KEYBOARD_CONTROLS_KEY_CODES.JUMP]     : KEYBOARD_CONTROLS_ACTIONS.JUMP
 });
 
+// Movement actions indexed by fallback key name
 export const KEYBOARD_CONTROLS_KEY_TO_ACTION = Object.freeze({
     [KEYBOARD_CONTROLS_KEY_VALUES.FORWARD]  : KEYBOARD_CONTROLS_ACTIONS.FORWARD,
     [KEYBOARD_CONTROLS_KEY_VALUES.BACKWARD] : KEYBOARD_CONTROLS_ACTIONS.BACKWARD,
@@ -180,6 +188,7 @@ export const KEYBOARD_CONTROLS_ERRORS = Object.freeze({
     CONTROLS_NAME_TYPE      : '`KeyboardControls` expects `controlsName` as a non-empty string.',
     BOBBING_MODE_TYPE       : '`KeyboardControls` expects `bobbingMode` as an integer or null.',
     ABSTRACT_TRANSFORM      : '`KeyboardControls.applyCameraTransform` must be implemented in a derived class.',
+    PERSON_OPTIONS_TYPE     : (name) => `\`${name}\` expects \`options\` as a plain object.`,
     CAMERA_TYPE             : (name, cameraType) => `\`${name}\` expects \`camera\` as a \`${cameraType}\` instance.`,
     TARGET_TYPE             : (name) => `\`${name}\` expects \`target\` as an \`Object3D\` instance.`,
     ELEMENT_TYPE            : (name) => `\`${name}\` expects \`element\` as an \`HTMLElement\`.`,

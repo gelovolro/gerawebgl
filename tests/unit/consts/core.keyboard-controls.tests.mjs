@@ -2,6 +2,7 @@ import test                               from 'node:test';
 import assert                             from 'node:assert/strict';
 import * as KeyboardControlsConstants     from '../../../core/constants/keyboard-controls.js';
 import * as KeyboardControlsTestConstants from '../../test-constants/keyboard-controls.js';
+import { MATH_NON_FINITE_VALUES }         from '../../test-constants/math.js';
 
 class KeyboardControlsConstantsFixtures {
     static EXPECTED_FROZEN                 = true;
@@ -278,4 +279,32 @@ test("'KeyboardControls' lookup tables should match the complete independent key
     assert.deepEqual(actualKeys, expectedKeys);
     assert.deepEqual(actualCodeLookup, expectedCodeLookup);
     assert.deepEqual(actualKeyLookup, expectedKeyLookup);
+});
+
+test("'KeyboardControls' should preserve the person controls validation contract", () => {
+    // Arrange
+    const name                 = 'FirstPersonControls';
+    const expectedOptionsError = '`FirstPersonControls` expects `options` as a plain object.';
+    const expectedContext      = undefined;
+    const expectedFrozen       = true;
+    const values               = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
+    const accepted             = [values.ZERO, ...MATH_NON_FINITE_VALUES];
+    const rejected             = [null, undefined, false, '0'];
+    const expectedAccepted     = true;
+    const expectedRejected     = false;
+
+    // Act
+    const rules          = KeyboardControlsConstants.PERSON_CONTROLS_FRAME_VALIDATION;
+    const optionsError   = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.PERSON_OPTIONS_TYPE(name);
+    const isFrozen       = Object.isFrozen(rules);
+    const acceptsNumbers = accepted.every((value) => rules.isAzimuth(value));
+    const acceptsOthers  = rejected.some((value) => rules.isAzimuth(value));
+
+    // Assert
+    assert.equal(isFrozen, expectedFrozen);
+    assert.equal(rules.rotationContext, expectedContext);
+    assert.equal(rules.transformContext, expectedContext);
+    assert.equal(acceptsNumbers, expectedAccepted);
+    assert.equal(acceptsOthers, expectedRejected);
+    assert.equal(optionsError, expectedOptionsError);
 });

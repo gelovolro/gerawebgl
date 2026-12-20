@@ -1,61 +1,10 @@
-import { Object3D }          from '../scene/object3d.js';
-import { ThirdPersonCamera } from '../scene/third-person-camera.js';
-import { KeyboardControls }  from './keyboard-controls.js';
-
-/**
- * Default camera follow distance.
- *
- * @type {number}
- */
-const DEFAULT_DISTANCE = 6.0;
-
-/**
- * Default camera look-at height offset from the target.
- *
- * @type {number}
- */
-const DEFAULT_TARGET_HEIGHT = 1.4;
-
-/**
- * Default camera roll in radians.
- *
- * @type {number}
- */
-const DEFAULT_CAMERA_ROLL_RADIANS = 0.0;
-
-/**
- * Lower bound for positive-only checks (must be `> 0`).
- *
- * @type {number}
- */
-const MINIMUM_POSITIVE_VALUE = 0;
-
-/**
- * Default controls class name.
- *
- * @type {string}
- */
-const DEFAULT_CONTROLS_NAME = 'ThirdPersonControls';
-
-/**
- * Per-frame movement intent derived from input.
- *
- * @typedef {Object} MovementData
- * @property {number} moveX
- * @property {number} moveZ
- * @property {boolean} isMoving
- * @property {number} speed
- */
-
-/**
- * Derived camera state computed for the current frame.
- *
- * @typedef {Object} CameraState
- * @property {number} azimuthRadians
- * @property {number} polarRadians
- * @property {number} bobbingOffset
- * @property {number} bobbingPitch
- */
+import * as ThirdPersonControlsConstants from '../constants/third-person-controls.js';
+import * as KeyboardControlsConstants    from '../constants/keyboard-controls.js';
+import { KEYBOARD_CONTROLS_SYMBOLS }     from '../constants/keyboard-controls-symbols.js';
+import { ECMASCRIPT_TYPEOF_RESULTS }     from '../constants/ecmascript-types.js';
+import { MATH_COMMON_VALUES }            from '../constants/math.js';
+import { ThirdPersonCamera }             from '../scene/third-person-camera.js';
+import { KeyboardControls }              from './keyboard-controls.js';
 
 /**
  * Options used by {@link ThirdPersonControls}.
@@ -87,95 +36,79 @@ export class ThirdPersonControls extends KeyboardControls {
     #targetHeight;
 
     /**
+     * Creates controls for the third-person view.
+     *
      * @param {ThirdPersonCamera} camera                                       - Controlled third-person camera.
      * @param {Object3D} target                                                - Target object, that the camera follows.
      * @param {HTMLElement} element                                            - DOM element, that receives pointer input.
      * @param {(KeyboardControlsOptions|ThirdPersonControlsOptions)} [options] - Optional controls configuration.
+     * @throws {TypeError}                                                     - For invalid inputs or option types.
+     * @throws {RangeError}                                                    - For invalid option ranges.
      */
     constructor(camera, target, element, options = {}) {
-        if (options === null || typeof options !== 'object' || Array.isArray(options)) {
-            throw new TypeError('`ThirdPersonControls` expects `options` as a plain object.');
-        }
+        const defaults = ThirdPersonControlsConstants.THIRD_PERSON_CONTROLS_DEFAULTS;
+        const names    = ThirdPersonControlsConstants.THIRD_PERSON_CONTROLS_NAMES;
+        const errors   = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS;
+        const config   = {
+            cameraConstructor : ThirdPersonCamera,
+            controlsName      : names.CONTROLS,
+            bobbingMode       : ThirdPersonCamera.Modes.BOBBING
+        };
 
-        if (!(camera instanceof ThirdPersonCamera)) {
-            throw new TypeError('`ThirdPersonControls` expects `camera` as a `ThirdPersonCamera` instance.');
-        }
-
-        if (!(target instanceof Object3D)) {
-            throw new TypeError('`ThirdPersonControls` expects `target` as an `Object3D` instance.');
-        }
-
-        if (!(element instanceof HTMLElement)) {
-            throw new TypeError('`ThirdPersonControls` expects `element` as an `HTMLElement`.');
-        }
+        KeyboardControls.assertPersonArguments(camera, target, element, options, config, names.CAMERA);
 
         const {
-            distance     = DEFAULT_DISTANCE,
-            targetHeight = DEFAULT_TARGET_HEIGHT
+            distance     = defaults.DISTANCE,
+            targetHeight = defaults.TARGET_HEIGHT
         } = options;
 
-        if (typeof distance !== 'number' || distance <= MINIMUM_POSITIVE_VALUE) {
-            throw new RangeError('`ThirdPersonControls` expects `distance` as a positive number.');
+        if (typeof distance !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || distance <= MATH_COMMON_VALUES.ZERO) {
+            throw new RangeError(errors.POSITIVE(names.CONTROLS, names.DISTANCE));
         }
 
-        if (typeof targetHeight !== 'number') {
-            throw new TypeError('`ThirdPersonControls` expects `targetHeight` as a number.');
+        if (typeof targetHeight !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+            throw new TypeError(errors.NUMBER(names.CONTROLS, names.TARGET_HEIGHT));
         }
 
-        super(camera, target, element, options, {
-            cameraConstructor : ThirdPersonCamera,
-            controlsName      : DEFAULT_CONTROLS_NAME,
-            bobbingMode       : ThirdPersonCamera.Modes.BOBBING
-        });
-
+        super(camera, target, element, options, config);
         this.#distance     = distance;
         this.#targetHeight = targetHeight;
     }
 
     /**
-     * @override
-     * @param {Object3D} target       - Controlled target.
-     * @param {MovementData} movement - Movement data.
-     * @param {number} azimuthRadians - Current yaw angle in radians.
+     * Validation rules for direct calls on person controls.
+     *
+     * @returns {KeyboardControlsFrameValidation} - Shared contexts and yaw check.
+     * @protected
      */
-    updateTargetRotation(target, movement, azimuthRadians) {
-        if (!(target instanceof Object3D)) {
-            throw new TypeError('`ThirdPersonControls.updateTargetRotation` expects `target` as an `Object3D` instance.');
-        }
-
-        KeyboardControls.assertMovementData(movement);
-
-        if (typeof azimuthRadians !== 'number') {
-            throw new TypeError('`ThirdPersonControls.updateTargetRotation` expects `azimuthRadians` as a number.');
-        }
-
-        if (!movement.isMoving) {
-            return;
-        }
-
-        const rotationY   = Math.atan2(movement.moveX, movement.moveZ);
-        target.rotation.y = rotationY;
+    static get [KEYBOARD_CONTROLS_SYMBOLS.FRAME_VALIDATION]() {
+        return ThirdPersonControlsConstants.THIRD_PERSON_CONTROLS_FRAME_VALIDATION;
     }
 
     /**
+     * Faces the direction of travel while preserving the previous yaw at rest.
+     *
+     * @param {Object3D} target       - Controlled target.
+     * @param {MovementData} movement - Validated movement data.
+     * @protected
      * @override
-     * @param {MovementData} movement    - Movement data.
-     * @param {CameraState} cameraState  - Derived camera state.
+     */
+    [KEYBOARD_CONTROLS_SYMBOLS.APPLY_TARGET_ROTATION](target, movement) {
+        if (movement.isMoving) {
+            target.rotation.y = Math.atan2(movement.moveX, movement.moveZ);
+        }
+    }
+
+    /**
+     * Orbits the camera around the target at the configured height and distance.
+     *
+     * @param {CameraState} cameraState  - Validated angles and bobbing offsets.
      * @param {ThirdPersonCamera} camera - Controlled camera.
      * @param {Object3D} target          - Controlled target.
+     * @protected
+     * @override
      */
-    applyCameraTransform(movement, cameraState, camera, target) {
-        KeyboardControls.assertMovementData(movement);
-        KeyboardControls.assertCameraState(cameraState);
-
-        if (!(camera instanceof ThirdPersonCamera)) {
-            throw new TypeError('`ThirdPersonControls.applyCameraTransform` expects `camera` as a `ThirdPersonCamera` instance.');
-        }
-
-        if (!(target instanceof Object3D)) {
-            throw new TypeError('`ThirdPersonControls.applyCameraTransform` expects `target` as an `Object3D` instance.');
-        }
-
+    [KEYBOARD_CONTROLS_SYMBOLS.APPLY_CAMERA_POSITION](cameraState, camera, target) {
         const targetPosition = target.position;
         const targetX        = targetPosition.x;
         const targetY        = targetPosition.y + this.#targetHeight;
@@ -189,12 +122,6 @@ export class ThirdPersonControls extends KeyboardControls {
         const cameraX = targetX + (sinAzimuth * cosPolar * this.#distance);
         const cameraY = targetY - (sinPolar * this.#distance) + cameraState.bobbingOffset;
         const cameraZ = targetZ + (cosAzimuth * cosPolar * this.#distance);
-
         camera.position.set(cameraX, cameraY, cameraZ);
-        camera.rotation.set(
-            cameraState.polarRadians + cameraState.bobbingPitch,
-            cameraState.azimuthRadians,
-            DEFAULT_CAMERA_ROLL_RADIANS
-        );
     }
 }

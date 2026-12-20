@@ -1,74 +1,19 @@
-import { Object3D }          from '../scene/object3d.js';
-import { FirstPersonCamera } from '../scene/first-person-camera.js';
-import { KeyboardControls }  from './keyboard-controls.js';
-
-/**
- * Default eye height above the target for first-person camera.
- *
- * @type {number}
- */
-const DEFAULT_EYE_HEIGHT = 1.6;
-
-/**
- * Default camera polar (pitch) in radians for first-person view.
- *
- * @type {number}
- */
-const DEFAULT_FIRST_PERSON_POLAR_RADIANS = 0.0;
-
-/**
- * Default minimum pitch angle in radians for first-person view.
- *
- * @type {number}
- */
-const DEFAULT_FIRST_PERSON_MIN_POLAR_RADIANS = -1.35;
-
-/**
- * Default maximum pitch angle in radians for first-person view.
- *
- * @type {number}
- */
-const DEFAULT_FIRST_PERSON_MAX_POLAR_RADIANS = 1.35;
-
-/**
- * Default camera roll in radians.
- *
- * @type {number}
- */
-const DEFAULT_CAMERA_ROLL_RADIANS = 0.0;
-
-/**
- * Default controls class name.
- *
- * @type {string}
- */
-const DEFAULT_CONTROLS_NAME = 'FirstPersonControls';
-
-/**
- * Per-frame movement intent derived from input.
- *
- * @typedef {Object} MovementData
- * @property {number} moveX
- * @property {number} moveZ
- * @property {boolean} isMoving
- * @property {number} speed
- */
-
-/**
- * Derived camera state computed for the current frame.
- *
- * @typedef {Object} CameraState
- * @property {number} azimuthRadians
- * @property {number} polarRadians
- * @property {number} bobbingOffset
- * @property {number} bobbingPitch
- */
+import * as FirstPersonControlsConstants from '../constants/first-person-controls.js';
+import * as KeyboardControlsConstants    from '../constants/keyboard-controls.js';
+import { KEYBOARD_CONTROLS_SYMBOLS }     from '../constants/keyboard-controls-symbols.js';
+import { ECMASCRIPT_TYPEOF_RESULTS }     from '../constants/ecmascript-types.js';
+import { MATH_COMMON_VALUES }            from '../constants/math.js';
+import { FirstPersonCamera }             from '../scene/first-person-camera.js';
+import { KeyboardControls }              from './keyboard-controls.js';
 
 /**
  * Options used by {@link FirstPersonControls}.
  *
  * @typedef {Object} FirstPersonControlsOptions
- * @property {number} [eyeHeight = 1.6] - Eye height above the target.
+ * @property {number} [eyeHeight = 1.6]         - Eye height above the target.
+ * @property {number} [polarRadians = 0]        - Initial pitch in radians.
+ * @property {number} [minPolarRadians = -1.35] - Minimum pitch in radians.
+ * @property {number} [maxPolarRadians = 1.35]  - Maximum pitch in radians.
  */
 
 /**
@@ -85,49 +30,50 @@ export class FirstPersonControls extends KeyboardControls {
     #eyeHeight;
 
     /**
+     * Creates controls for the first-person view.
+     *
      * @param {FirstPersonCamera} camera                                       - Controlled first-person camera.
      * @param {Object3D} target                                                - Target object, that the camera follows.
      * @param {HTMLElement} element                                            - DOM element, that receives pointer input.
      * @param {(KeyboardControlsOptions|FirstPersonControlsOptions)} [options] - Optional controls configuration.
+     * @throws {TypeError}                                                     - For invalid inputs or option types.
+     * @throws {RangeError}                                                    - For invalid option ranges.
      */
     constructor(camera, target, element, options = {}) {
-        if (options === null || typeof options !== 'object' || Array.isArray(options)) {
-            throw new TypeError('`FirstPersonControls` expects `options` as a plain object.');
-        }
+        const defaults = FirstPersonControlsConstants.FIRST_PERSON_CONTROLS_DEFAULTS;
+        const names    = FirstPersonControlsConstants.FIRST_PERSON_CONTROLS_NAMES;
+        const errors   = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS;
+        const config   = {
+            cameraConstructor : FirstPersonCamera,
+            controlsName      : names.CONTROLS,
+            bobbingMode       : FirstPersonCamera.Modes.BOBBING
+        };
 
-        if (!(camera instanceof FirstPersonCamera)) {
-            throw new TypeError('`FirstPersonControls` expects `camera` as a `FirstPersonCamera` instance.');
-        }
-
-        if (!(target instanceof Object3D)) {
-            throw new TypeError('`FirstPersonControls` expects `target` as an `Object3D` instance.');
-        }
-
-        if (!(element instanceof HTMLElement)) {
-            throw new TypeError('`FirstPersonControls` expects `element` as an `HTMLElement`.');
-        }
+        KeyboardControls.assertPersonArguments(camera, target, element, options, config, names.CAMERA);
 
         const {
-            eyeHeight       = DEFAULT_EYE_HEIGHT,
-            polarRadians    = DEFAULT_FIRST_PERSON_POLAR_RADIANS,
-            minPolarRadians = DEFAULT_FIRST_PERSON_MIN_POLAR_RADIANS,
-            maxPolarRadians = DEFAULT_FIRST_PERSON_MAX_POLAR_RADIANS
+            eyeHeight       = defaults.EYE_HEIGHT,
+            polarRadians    = defaults.POLAR_RADIANS,
+            minPolarRadians = defaults.MIN_POLAR_RADIANS,
+            maxPolarRadians = defaults.MAX_POLAR_RADIANS
         } = options;
 
-        if (typeof eyeHeight !== 'number' || eyeHeight <= 0) {
-            throw new RangeError('`FirstPersonControls` expects `eyeHeight` as a positive number.');
+        if (typeof eyeHeight !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || eyeHeight <= MATH_COMMON_VALUES.ZERO) {
+            throw new RangeError(errors.POSITIVE(names.CONTROLS, names.EYE_HEIGHT));
         }
 
-        if (typeof polarRadians !== 'number') {
-            throw new TypeError('`FirstPersonControls` expects `polarRadians` as a number.');
+        if (typeof polarRadians !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+            throw new TypeError(errors.NUMBER(names.CONTROLS, names.POLAR_RADIANS));
         }
 
-        if (typeof minPolarRadians !== 'number' || typeof maxPolarRadians !== 'number') {
-            throw new TypeError('`FirstPersonControls` expects `minPolarRadians` and `maxPolarRadians` as numbers.');
+        if (typeof minPolarRadians !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER ||
+            typeof maxPolarRadians !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+            const message = errors.NUMBER_PAIR(names.CONTROLS, names.MIN_POLAR_RADIANS, names.MAX_POLAR_RADIANS);
+            throw new TypeError(message);
         }
 
         if (minPolarRadians > maxPolarRadians) {
-            throw new RangeError('`FirstPersonControls` expects `minPolarRadians` to be <= `maxPolarRadians`.');
+            throw new RangeError(errors.POLAR_RANGE(names.CONTROLS));
         }
 
         super(camera, target, element, {
@@ -135,66 +81,50 @@ export class FirstPersonControls extends KeyboardControls {
             polarRadians,
             minPolarRadians,
             maxPolarRadians
-        }, {
-            cameraConstructor : FirstPersonCamera,
-            controlsName      : DEFAULT_CONTROLS_NAME,
-            bobbingMode       : FirstPersonCamera.Modes.BOBBING
-        });
+        }, config);
 
         this.#eyeHeight = eyeHeight;
     }
 
     /**
-     * @override
-     * @param {Object3D} target       - Controlled target.
-     * @param {MovementData} movement - Movement data.
-     * @param {number} azimuthRadians - Current yaw angle in radians.
+     * Validation rules for direct calls on person controls.
+     *
+     * @returns {KeyboardControlsFrameValidation} - Shared contexts and yaw check.
+     * @protected
      */
-    updateTargetRotation(target, movement, azimuthRadians) {
-        if (!(target instanceof Object3D)) {
-            throw new TypeError('`FirstPersonControls.updateTargetRotation` expects `target` as an `Object3D` instance.');
-        }
+    static get [KEYBOARD_CONTROLS_SYMBOLS.FRAME_VALIDATION]() {
+        return FirstPersonControlsConstants.FIRST_PERSON_CONTROLS_FRAME_VALIDATION;
+    }
 
-        KeyboardControls.assertMovementData(movement);
-
-        if (typeof azimuthRadians !== 'number') {
-            throw new TypeError('`FirstPersonControls.updateTargetRotation` expects `azimuthRadians` as a number.');
-        }
-
+    /**
+     * Faces the camera yaw even when the target is standing still.
+     *
+     * @param {Object3D} target       - Controlled target.
+     * @param {MovementData} movement - Validated movement data.
+     * @param {number} azimuthRadians - Current yaw angle in radians.
+     * @protected
+     * @override
+     */
+    [KEYBOARD_CONTROLS_SYMBOLS.APPLY_TARGET_ROTATION](target, movement, azimuthRadians) {
         target.rotation.y = azimuthRadians;
     }
 
     /**
-     * @override
-     * @param {MovementData} movement    - Movement data.
-     * @param {CameraState} cameraState  - Derived camera state.
+     * Places the camera at eye level with the current vertical bobbing offset.
+     *
+     * @param {CameraState} cameraState  - Validated angles and bobbing offsets.
      * @param {FirstPersonCamera} camera - Controlled camera.
      * @param {Object3D} target          - Controlled target.
+     * @protected
+     * @override
      */
-    applyCameraTransform(movement, cameraState, camera, target) {
-        KeyboardControls.assertMovementData(movement);
-        KeyboardControls.assertCameraState(cameraState);
-
-        if (!(camera instanceof FirstPersonCamera)) {
-            throw new TypeError('`FirstPersonControls.applyCameraTransform` expects `camera` as a `FirstPersonCamera` instance.');
-        }
-
-        if (!(target instanceof Object3D)) {
-            throw new TypeError('`FirstPersonControls.applyCameraTransform` expects `target` as an `Object3D` instance.');
-        }
-
+    [KEYBOARD_CONTROLS_SYMBOLS.APPLY_CAMERA_POSITION](cameraState, camera, target) {
         const targetPosition = target.position;
 
         camera.position.set(
             targetPosition.x,
             targetPosition.y + this.#eyeHeight + cameraState.bobbingOffset,
             targetPosition.z
-        );
-
-        camera.rotation.set(
-            cameraState.polarRadians + cameraState.bobbingPitch,
-            cameraState.azimuthRadians,
-            DEFAULT_CAMERA_ROLL_RADIANS
         );
     }
 }
