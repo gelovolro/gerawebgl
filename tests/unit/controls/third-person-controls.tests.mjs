@@ -36,11 +36,16 @@ class ThirdPersonControlsTestFixtures {
         expectedZ : 5.636236277084273
     });
 
-    static INVALID_OPTIONS = Object.freeze({ targetHeight: null, groundY: null });
+    static INVALID_TYPES     = Object.freeze([null, false, '1']);
+    static INVALID_DISTANCES = Object.freeze([0, -0, -1, ...MATH_NON_FINITE_VALUES]);
+    static INVALID_OPTIONS   = Object.freeze({ targetHeight: null, groundY: null });
+    static INVALID_RANGES    = Object.freeze({ targetHeight: Number.NaN, groundY: null });
 
     static VALIDATION_ERRORS = Object.freeze({
-        DISTANCE : '`ThirdPersonControls` expects `distance` as a positive number.',
-        HEIGHT   : '`ThirdPersonControls` expects `targetHeight` as a number.'
+        DISTANCE_TYPE : '`ThirdPersonControls` expects `distance` as a number.',
+        HEIGHT_TYPE   : '`ThirdPersonControls` expects `targetHeight` as a number.',
+        DISTANCE      : '`ThirdPersonControls` expects `distance` as a positive number.',
+        HEIGHT        : '`ThirdPersonControls` expects `targetHeight` as a finite number.'
     });
 
     static MOVEMENT = Object.freeze({
@@ -65,19 +70,10 @@ class ThirdPersonControlsTestFixtures {
         expectedPitch : 0.6485987755982988
     });
 
-    static INVALID_ORBITS = Object.freeze([
-        Object.freeze({
-            options : Object.freeze({ distance: Number.NaN }),
-            message : PersonControlsTestConstants.PERSON_CONTROLS_TEST_VALUES.INVALID_VECTOR_X
-        }),
-        Object.freeze({
-            options : Object.freeze({ distance: Number.POSITIVE_INFINITY }),
-            message : PersonControlsTestConstants.PERSON_CONTROLS_TEST_VALUES.INVALID_VECTOR_X
-        }),
-        Object.freeze({
-            options : Object.freeze({ targetHeight: Number.NaN }),
-            message : PersonControlsTestConstants.PERSON_CONTROLS_TEST_VALUES.INVALID_VECTOR_Y
-        })
+    static VALID_ORBITS = Object.freeze([
+        Object.freeze({ distance: Number.MIN_VALUE, targetHeight: 0   , expectedX: Number.MIN_VALUE, expectedY: 0.25  }),
+        Object.freeze({ distance: 2.5             , targetHeight: -1  , expectedX: 2.5             , expectedY: -0.75 }),
+        Object.freeze({ distance: 4               , targetHeight: 1.5 , expectedX: 4               , expectedY: 1.75  })
     ]);
 }
 
@@ -140,27 +136,37 @@ test("'ThirdPersonControls' should resolve the default orbit with omitted and un
     });
 });
 
-test("'ThirdPersonControls' should reject distance before target height and shared movement options", () => {
+test("'ThirdPersonControls' should validate orbit types before ranges and orbit ranges before shared movement options", () => {
     withControlsEnvironment((env) => {
         // Arrange
-        const camera           = new ThirdPersonCamera();
-        const target           = new Object3D();
-        const element          = env.createElement();
-        const invalidDistances = PersonControlsTestConstants.PERSON_CONTROLS_TEST_VALUES.INVALID_POSITIVE;
-        const invalidOptions   = ThirdPersonControlsTestFixtures.INVALID_OPTIONS;
-        const errors           = ThirdPersonControlsTestFixtures.VALIDATION_ERRORS;
-        const distanceError    = new RangeError(errors.DISTANCE);
-        const heightError      = new TypeError(errors.HEIGHT);
-        const expectedAction   = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_DOM.DEFAULT_TOUCH_ACTION;
-        const create           = (options) => new ThirdPersonControls(camera, target, element, options);
+        const camera         = new ThirdPersonCamera();
+        const target         = new Object3D();
+        const element        = env.createElement();
+        const invalidTypes   = ThirdPersonControlsTestFixtures.INVALID_OPTIONS;
+        const invalidRanges  = ThirdPersonControlsTestFixtures.INVALID_RANGES;
+        const errors         = ThirdPersonControlsTestFixtures.VALIDATION_ERRORS;
+        const distanceType   = new TypeError(errors.DISTANCE_TYPE);
+        const heightType     = new TypeError(errors.HEIGHT_TYPE);
+        const distanceError  = new RangeError(errors.DISTANCE);
+        const heightError    = new RangeError(errors.HEIGHT);
+        const expectedAction = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_DOM.DEFAULT_TOUCH_ACTION;
+        const create         = (options) => new ThirdPersonControls(camera, target, element, options);
 
         // Act & Assert
-        for (const distance of invalidDistances) {
-            const options = { distance, ...invalidOptions };
-            assert.throws(() => create(options), distanceError);
+        for (const distance of ThirdPersonControlsTestFixtures.INVALID_TYPES) {
+            const options = { distance, ...invalidTypes };
+            assert.throws(() => create(options), distanceType);
         }
 
-        assert.throws(() => create(invalidOptions), heightError);
+        for (const distance of ThirdPersonControlsTestFixtures.INVALID_DISTANCES) {
+            const typeOptions  = { distance, ...invalidTypes };
+            const rangeOptions = { distance, ...invalidRanges };
+            assert.throws(() => create(typeOptions), heightType);
+            assert.throws(() => create(rangeOptions), distanceError);
+        }
+
+        assert.throws(() => create(invalidTypes), heightType);
+        assert.throws(() => create(invalidRanges), heightError);
 
         const actualAction = element.style.touchAction;
         assert.equal(actualAction, expectedAction);
@@ -228,29 +234,83 @@ test("'ThirdPersonControls.applyCameraTransform' should orbit a lowered target a
     });
 });
 
-test("'ThirdPersonControls' should defer invalid orbit coordinates to the camera position vector", () => {
+test("'ThirdPersonControls' should reject invalid orbit options before changing the camera or registering input", () => {
     withControlsEnvironment((env) => {
         // Arrange
-        const cases            = ThirdPersonControlsTestFixtures.INVALID_ORBITS;
-        const seconds          = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.ZERO_FRAME_SECONDS;
+        const dom              = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_DOM;
+        const expectedAction   = dom.CUSTOM_TOUCH_ACTION;
         const expectedRotation = PersonControlsTestConstants.PERSON_CONTROLS_TEST_VALUES.INITIAL_ROTATION;
+        const events           = Object.values(KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS);
+        const errors           = ThirdPersonControlsTestFixtures.VALIDATION_ERRORS;
+        const distanceType     = new TypeError(errors.DISTANCE_TYPE);
+        const heightType       = new TypeError(errors.HEIGHT_TYPE);
+        const distanceError    = new RangeError(errors.DISTANCE);
+        const heightError      = new RangeError(errors.HEIGHT);
+        const invalidTypes     = ThirdPersonControlsTestFixtures.INVALID_TYPES;
+        const invalidDistances = ThirdPersonControlsTestFixtures.INVALID_DISTANCES;
+        const invalidHeights   = MATH_NON_FINITE_VALUES;
 
-        for (const { options, message } of cases) {
-            const camera   = new ThirdPersonCamera();
-            const target   = new Object3D();
-            const error    = new TypeError(message);
-            const controls = new ThirdPersonControls(camera, target, env.createElement(), options);
+        const cases = [
+            ...invalidTypes.map((distance)       => ({ options: { distance }    , error: distanceType  })),
+            ...invalidTypes.map((targetHeight)   => ({ options: { targetHeight }, error: heightType    })),
+            ...invalidDistances.map((distance)   => ({ options: { distance }    , error: distanceError })),
+            ...invalidHeights.map((targetHeight) => ({ options: { targetHeight }, error: heightError   }))
+        ];
+
+        for (const { options, error } of cases) {
+            const camera  = new ThirdPersonCamera();
+            const target  = new Object3D();
+            const element = env.createElement();
+            let controls  = null;
+
+            camera.rotation.set(...expectedRotation);
+            element.style.touchAction = expectedAction;
 
             try {
-                camera.rotation.set(...expectedRotation);
-
                 // Act & Assert
-                assert.throws(() => controls.update(seconds), error);
-                const actualRotation = [camera.rotation.x, camera.rotation.y, camera.rotation.z];
+                assert.throws(() => controls = new ThirdPersonControls(camera, target, element, options), error);
 
+                const actualRotation = [camera.rotation.x, camera.rotation.y, camera.rotation.z];
                 assert.deepEqual(actualRotation, expectedRotation);
+                assert.equal(element.style.touchAction, expectedAction);
+
+                for (const event of events) {
+                    assert.equal(env.window.listenerCount(event), dom.NO_LISTENERS);
+                    assert.equal(element.listenerCount(event), dom.NO_LISTENERS);
+                }
             } finally {
-                controls.dispose();
+                controls?.dispose();
+            }
+        }
+    });
+});
+
+test("'ThirdPersonControls' should accept positive finite distances and signed finite target heights", () => {
+    withControlsEnvironment((env) => {
+        // Arrange
+        const movement = PersonControlsTestConstants.PERSON_CONTROLS_IDLE_MOVEMENT;
+        const state    = PersonControlsTestConstants.PERSON_CONTROLS_CAMERA_STATE;
+        const cases    = ThirdPersonControlsTestFixtures.VALID_ORBITS;
+
+        for (const { distance, targetHeight, expectedX, expectedY } of cases) {
+            const camera  = new ThirdPersonCamera();
+            const target  = new Object3D();
+            const element = env.createElement();
+            const options = { distance, targetHeight };
+            let controls  = null;
+
+            try {
+                // Act
+                controls = new ThirdPersonControls(camera, target, element, options);
+                controls.applyCameraTransform(movement, state, camera, target);
+
+                const { x, y } = camera.position;
+
+                // Assert
+                assert.equal(x, expectedX);
+                assert.equal(y, expectedY);
+            } finally {
+                controls?.dispose();
             }
         }
     });

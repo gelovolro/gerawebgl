@@ -126,14 +126,18 @@ test("'KeyboardControls' error message factories should produce valid contextual
     const errors                = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS;
     const className             = 'KeyboardControls';
     const cameraName            = 'Camera';
+    const field                 = 'targetHeight';
+    const expectedFiniteError   = '`KeyboardControls` expects `targetHeight` as a finite number.';
     const expectedCameraError   = '`KeyboardControls` expects `camera` as a `Camera` instance.';
     const expectedDisposalError = '`KeyboardControls` has been disposed.';
 
     // Act
+    const actualFiniteError   = errors.FINITE(className, field);
     const actualCameraError   = errors.CAMERA_TYPE(className, cameraName);
     const actualDisposalError = errors.DISPOSED(className);
 
     // Assert
+    assert.equal(actualFiniteError, expectedFiniteError);
     assert.equal(actualCameraError, expectedCameraError);
     assert.equal(actualDisposalError, expectedDisposalError);
 });

@@ -10,8 +10,8 @@ import { KeyboardControls }              from './keyboard-controls.js';
  * Options used by {@link ThirdPersonControls}.
  *
  * @typedef {Object} ThirdPersonControlsOptions
- * @property {number} [distance = 6.0]     - Camera follow distance.
- * @property {number} [targetHeight = 1.4] - Look-at height offset from the target.
+ * @property {number} [distance = 6.0]     - Camera follow distance. Must be finite and greater than zero.
+ * @property {number} [targetHeight = 1.4] - Look-at height offset from the target. Must be finite.
  */
 
 /**
@@ -62,12 +62,20 @@ export class ThirdPersonControls extends KeyboardControls {
             targetHeight = defaults.TARGET_HEIGHT
         } = options;
 
-        if (typeof distance !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || distance <= MATH_COMMON_VALUES.ZERO) {
-            throw new RangeError(errors.POSITIVE(names.CONTROLS, names.DISTANCE));
+        if (typeof distance !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+            throw new TypeError(errors.NUMBER(names.CONTROLS, names.DISTANCE));
         }
 
         if (typeof targetHeight !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
             throw new TypeError(errors.NUMBER(names.CONTROLS, names.TARGET_HEIGHT));
+        }
+
+        if (!Number.isFinite(distance) || distance <= MATH_COMMON_VALUES.ZERO) {
+            throw new RangeError(errors.POSITIVE(names.CONTROLS, names.DISTANCE));
+        }
+
+        if (!Number.isFinite(targetHeight)) {
+            throw new RangeError(errors.FINITE(names.CONTROLS, names.TARGET_HEIGHT));
         }
 
         super(camera, target, element, options, config);

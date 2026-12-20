@@ -194,6 +194,7 @@ export const KEYBOARD_CONTROLS_ERRORS = Object.freeze({
     ELEMENT_TYPE            : (name) => `\`${name}\` expects \`element\` as an \`HTMLElement\`.`,
     NUMBER_PAIR             : (name, first, second) => `\`${name}\` expects \`${first}\` and \`${second}\` as numbers.`,
     NUMBER                  : (name, field) => `\`${name}\` expects \`${field}\` as a number.`,
+    FINITE                  : (name, field) => `\`${name}\` expects \`${field}\` as a finite number.`,
     POSITIVE                : (name, field) => `\`${name}\` expects \`${field}\` as a positive number.`,
     NON_NEGATIVE            : (name, field) => `\`${name}\` expects \`${field}\` as a non-negative number.`,
     POLAR_RANGE             : (name) => `\`${name}\` expects \`minPolarRadians\` to be <= \`maxPolarRadians\`.`,
