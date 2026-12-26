@@ -1,13 +1,14 @@
-import test                                           from 'node:test';
-import assert                                         from 'node:assert/strict';
-import { FirstPersonControls }                        from '../../../core/controls/first-person-controls.js';
-import { ThirdPersonControls }                        from '../../../core/controls/third-person-controls.js';
-import { FirstPersonCamera }                          from '../../../core/scene/first-person-camera.js';
-import { ThirdPersonCamera }                          from '../../../core/scene/third-person-camera.js';
-import { Object3D }                                   from '../../../core/scene/object3d.js';
-import { assertNear, press, withControlsEnvironment } from '../../helpers/controls-test-fixtures.mjs';
-import * as KeyboardControlsTestConstants             from '../../test-constants/keyboard-controls.js';
-import * as PersonControlsTestConstants               from '../../test-constants/person-controls.js';
+import test                               from 'node:test';
+import assert                             from 'node:assert/strict';
+import { FirstPersonControls }            from '../../../core/controls/first-person-controls.js';
+import { ThirdPersonControls }            from '../../../core/controls/third-person-controls.js';
+import { FirstPersonCamera }              from '../../../core/scene/first-person-camera.js';
+import { ThirdPersonCamera }              from '../../../core/scene/third-person-camera.js';
+import { Object3D }                       from '../../../core/scene/object3d.js';
+import { ControlsTestFixtures }           from '../../helpers/controls-test-fixtures.mjs';
+import { TestAssertions }                 from '../../helpers/test-assertions.mjs';
+import * as KeyboardControlsTestConstants from '../../test-constants/keyboard-controls.js';
+import * as PersonControlsTestConstants   from '../../test-constants/person-controls.js';
 
 class PersonControlsTestFixtures {
     static FRAME_VALIDATION_RESULT  = true;
@@ -155,10 +156,11 @@ class PersonControlsTestFixtures {
     }
 
     static assertVector(actual, expected) {
+        const epsilon = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.EPSILON;
         assert.equal(actual.length, expected.length);
 
         for (const [index, value] of expected.entries()) {
-            assertNear(actual[index], value);
+            TestAssertions.assertNear(actual[index], value, epsilon);
         }
     }
 
@@ -172,8 +174,9 @@ for (const view of PersonControlsTestFixtures.VIEWS) {
     const { Controls, Camera, OtherCamera, name, cameraName } = view;
 
     test(`'${name}.update' should leave same-named target and camera helpers to the subclass`, () => {
-        withControlsEnvironment((env) => {
+        ControlsTestFixtures.withEnvironment(env => {
             // Arrange
+            const epsilon     = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.EPSILON;
             const camera      = new Camera();
             const target      = new Object3D();
             const options     = PersonControlsTestFixtures.VIEW_OPTIONS;
@@ -193,8 +196,8 @@ for (const view of PersonControlsTestFixtures.VIEWS) {
                 const actualY   = camera.position.y;
 
                 // Assert
-                assertNear(actualYaw, expectedYaw);
-                assertNear(actualY, expectedY);
+                TestAssertions.assertNear(actualYaw, expectedYaw, epsilon);
+                TestAssertions.assertNear(actualY, expectedY, epsilon);
             } finally {
                 controls.dispose();
             }
@@ -202,7 +205,7 @@ for (const view of PersonControlsTestFixtures.VIEWS) {
     });
 
     test(`'${name}' should never read a subclass frameValidation property`, () => {
-        withControlsEnvironment((env) => {
+        ControlsTestFixtures.withEnvironment(env => {
             // Arrange
             const camera        = new Camera();
             const target        = new Object3D();
@@ -234,7 +237,7 @@ for (const view of PersonControlsTestFixtures.VIEWS) {
     });
 
     test(`'${name}' should retain the original camera diagnostics when constructor names change`, () => {
-        withControlsEnvironment((env) => {
+        ControlsTestFixtures.withEnvironment(env => {
             // Arrange
             const property       = PersonControlsTestFixtures.NAME_PROPERTY;
             const original       = Object.getOwnPropertyDescriptor(Camera, property);
@@ -267,7 +270,7 @@ for (const view of PersonControlsTestFixtures.VIEWS) {
     });
 
     test(`'${name}.update' should respect both method overrides in derived controls`, () => {
-        withControlsEnvironment((env) => {
+        ControlsTestFixtures.withEnvironment(env => {
             // Arrange
             const targetStep    = PersonControlsTestFixtures.TARGET_STEP;
             const cameraStep    = PersonControlsTestFixtures.CAMERA_STEP;
@@ -295,8 +298,9 @@ for (const view of PersonControlsTestFixtures.VIEWS) {
     });
 
     test(`'${name}.update' should apply the idle view and then move right in camera space`, () => {
-        withControlsEnvironment((env) => {
+        ControlsTestFixtures.withEnvironment(env => {
             // Arrange
+            const epsilon          = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.EPSILON;
             const camera           = new Camera({ mode: Camera.Modes.NORMAL });
             const target           = new Object3D();
             const options          = PersonControlsTestFixtures.VIEW_OPTIONS;
@@ -314,7 +318,7 @@ for (const view of PersonControlsTestFixtures.VIEWS) {
                 const idleRotation = PersonControlsTestFixtures.components(camera.rotation);
                 const idleYaw      = target.rotation.y;
 
-                press(env.window, KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS.RIGHT);
+                ControlsTestFixtures.press(env.window, KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS.RIGHT);
                 controls.update(frameSeconds);
 
                 const walkingPosition = PersonControlsTestFixtures.components(camera.position);
@@ -325,11 +329,11 @@ for (const view of PersonControlsTestFixtures.VIEWS) {
                 // Assert
                 PersonControlsTestFixtures.assertVector(idlePosition, view.idlePosition);
                 PersonControlsTestFixtures.assertVector(idleRotation, expectedRotation);
-                assertNear(idleYaw, view.idleYaw);
+                TestAssertions.assertNear(idleYaw, view.idleYaw, epsilon);
 
                 PersonControlsTestFixtures.assertVector(walkingPosition, view.walkingPosition);
                 PersonControlsTestFixtures.assertVector(walkingRotation, expectedRotation);
-                assertNear(walkingYaw, view.walkingYaw);
+                TestAssertions.assertNear(walkingYaw, view.walkingYaw, epsilon);
 
                 PersonControlsTestFixtures.assertVector(actualTarget, expectedTarget);
             } finally {
@@ -339,7 +343,7 @@ for (const view of PersonControlsTestFixtures.VIEWS) {
     });
 
     test(`'${name}.applyCameraTransform' should position the supplied camera before setting its rotation once`, () => {
-        withControlsEnvironment((env) => {
+        ControlsTestFixtures.withEnvironment(env => {
             // Arrange
             const camera           = new Camera();
             const target           = new Object3D();
@@ -387,8 +391,9 @@ for (const view of PersonControlsTestFixtures.VIEWS) {
     });
 
     test(`'${name}.update' should advance bobbing from walking to running and follow the replacement scene`, () => {
-        withControlsEnvironment((env) => {
+        ControlsTestFixtures.withEnvironment(env => {
             // Arrange
+            const epsilon             = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.EPSILON;
             const camera              = new Camera({ mode: Camera.Modes.BOBBING });
             const target              = new Object3D();
             const nextCamera          = new Camera({ mode: Camera.Modes.NORMAL });
@@ -405,14 +410,14 @@ for (const view of PersonControlsTestFixtures.VIEWS) {
 
             try {
                 // Act
-                press(env.window, KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS.RIGHT);
+                ControlsTestFixtures.press(env.window, KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS.RIGHT);
                 controls.update(seconds);
 
                 const walkZ      = target.position.z;
                 const walkHeight = camera.position.y;
                 const walkPitch  = camera.rotation.x;
 
-                press(env.window, KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS.RUN);
+                ControlsTestFixtures.press(env.window, KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS.RUN);
                 controls.update(seconds);
 
                 const runZ      = target.position.z;
@@ -430,20 +435,20 @@ for (const view of PersonControlsTestFixtures.VIEWS) {
                 const nextPitch  = nextCamera.rotation.x;
 
                 // Assert
-                assertNear(walkZ, expectedWalkZ);
-                assertNear(walkHeight, view.walkingHeight);
-                assertNear(walkPitch, expectedWalkPitch);
+                TestAssertions.assertNear(walkZ, expectedWalkZ, epsilon);
+                TestAssertions.assertNear(walkHeight, view.walkingHeight, epsilon);
+                TestAssertions.assertNear(walkPitch, expectedWalkPitch, epsilon);
 
-                assertNear(runZ, expectedRunZ);
-                assertNear(runHeight, view.runningHeight);
-                assertNear(runPitch, expectedRunPitch);
+                TestAssertions.assertNear(runZ, expectedRunZ, epsilon);
+                TestAssertions.assertNear(runHeight, view.runningHeight, epsilon);
+                TestAssertions.assertNear(runPitch, expectedRunPitch, epsilon);
 
-                assertNear(oldZ, expectedRunZ);
-                assertNear(oldHeight, view.runningHeight);
+                TestAssertions.assertNear(oldZ, expectedRunZ, epsilon);
+                TestAssertions.assertNear(oldHeight, view.runningHeight, epsilon);
 
-                assertNear(nextZ, expectedNextZ);
-                assertNear(nextHeight, view.replacementHeight);
-                assertNear(nextPitch, expectedNormalPitch);
+                TestAssertions.assertNear(nextZ, expectedNextZ, epsilon);
+                TestAssertions.assertNear(nextHeight, view.replacementHeight, epsilon);
+                TestAssertions.assertNear(nextPitch, expectedNormalPitch, epsilon);
             } finally {
                 controls.dispose();
             }
@@ -451,7 +456,7 @@ for (const view of PersonControlsTestFixtures.VIEWS) {
     });
 
     test(`'${name}' should validate constructor arguments in order before claiming the input element`, () => {
-        withControlsEnvironment((env) => {
+        ControlsTestFixtures.withEnvironment(env => {
             // Arrange
             const camera         = new Camera();
             const otherCamera    = new OtherCamera();
@@ -490,7 +495,7 @@ for (const view of PersonControlsTestFixtures.VIEWS) {
     });
 
     test(`'${name}' should retain method and static validation contexts for invalid direct calls`, () => {
-        withControlsEnvironment((env) => {
+        ControlsTestFixtures.withEnvironment(env => {
             // Arrange
             const target           = new Object3D();
             const camera           = new Camera();
@@ -531,8 +536,9 @@ for (const view of PersonControlsTestFixtures.VIEWS) {
 }
 
 test("'KeyboardControls' should preserve a jump across views and release shared input on the last disposal", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
+        const epsilon          = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.EPSILON;
         const target           = new Object3D();
         const values           = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const jump             = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_JUMP;
@@ -559,7 +565,7 @@ test("'KeyboardControls' should preserve a jump across views and release shared 
 
             // Act
             third.setEnabled(disabled);
-            press(env.window, KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS.JUMP);
+            ControlsTestFixtures.press(env.window, KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS.JUMP);
             first.update(seconds);
 
             const firstY = target.position.y;
@@ -580,8 +586,8 @@ test("'KeyboardControls' should preserve a jump across views and release shared 
             const finalCounts = PersonControlsTestFixtures.listenerCounts(env.window, element);
 
             // Assert
-            assertNear(firstY, expectedFirstY);
-            assertNear(thirdY, expectedThirdY);
+            TestAssertions.assertNear(firstY, expectedFirstY, epsilon);
+            TestAssertions.assertNear(thirdY, expectedThirdY, epsilon);
 
             assert.equal(activeAction, expectedClaim);
             assert.deepEqual(activeCounts, expectedActive);

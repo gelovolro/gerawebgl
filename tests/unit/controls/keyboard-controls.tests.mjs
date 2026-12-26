@@ -1,12 +1,13 @@
-import test                                           from 'node:test';
-import assert                                         from 'node:assert/strict';
-import { KeyboardControls }                           from '../../../core/controls/keyboard-controls.js';
-import { Camera }                                     from '../../../core/scene/camera.js';
-import { Object3D }                                   from '../../../core/scene/object3d.js';
-import { assertNear, press, withControlsEnvironment } from '../../helpers/controls-test-fixtures.mjs';
-import { TestConstants }                              from '../../helpers/test-constants.js';
-import * as MathTestConstants                         from '../../test-constants/math.js';
-import * as KeyboardControlsTestConstants             from '../../test-constants/keyboard-controls.js';
+import test                               from 'node:test';
+import assert                             from 'node:assert/strict';
+import { KeyboardControls }               from '../../../core/controls/keyboard-controls.js';
+import { Camera }                         from '../../../core/scene/camera.js';
+import { Object3D }                       from '../../../core/scene/object3d.js';
+import { ControlsTestFixtures }           from '../../helpers/controls-test-fixtures.mjs';
+import { TestAssertions }                 from '../../helpers/test-assertions.mjs';
+import { TestConstants }                  from '../../helpers/test-constants.js';
+import * as MathTestConstants             from '../../test-constants/math.js';
+import * as KeyboardControlsTestConstants from '../../test-constants/keyboard-controls.js';
 
 class TestKeyboardControls extends KeyboardControls {
     lastMovement    = null;
@@ -288,13 +289,6 @@ class KeyboardControlsTestFixtures {
         return { camera, target, element, controls };
     }
 
-    static release(window, input, options = {}) {
-        return window.dispatch(KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS.KEY_UP, {
-            ...input,
-            ...options
-        });
-    }
-
     static startPointerDrag(element, properties = this.POINTER_DOWN) {
         const events = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS;
         return element.dispatch(events.POINTER_DOWN, properties);
@@ -302,7 +296,7 @@ class KeyboardControlsTestFixtures {
 }
 
 test("'KeyboardControls' constructor should attach input listeners and preserve public options defaults", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values                = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const expectedListenerCount = values.EXPECTED_LISTENER_COUNT;
@@ -327,7 +321,7 @@ test("'KeyboardControls' constructor should attach input listeners and preserve 
 });
 
 test("'KeyboardControls' constructor should reject invalid camera, target, element and options types", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         class OtherCamera extends Camera {}
         const camera         = new Camera();
@@ -359,7 +353,7 @@ test("'KeyboardControls' constructor should reject invalid camera, target, eleme
 });
 
 test("'KeyboardControls' should reject non-finite values for every numeric option", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const camera  = new Camera();
         const target  = new Object3D();
@@ -381,12 +375,13 @@ test("'KeyboardControls' should reject non-finite values for every numeric optio
 });
 
 test("'KeyboardControls' should use defaults for explicit undefined options and ignore unknown keys", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
+        const epsilon           = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.EPSILON;
         const values            = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const keys              = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
         const defaults          = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_EXPECTED_OPTIONS;
-        const options           = Object.fromEntries(Object.keys(defaults).map((name) => [name, undefined]));
+        const options           = Object.fromEntries(Object.keys(defaults).map(name => [name, undefined]));
         const frameLength       = KeyboardControlsTestFixtures.WALK_SECONDS;
         const expectedPositionZ = KeyboardControlsTestFixtures.EXPECTED_DEFAULT_WALK_Z;
         let getterReads         = KeyboardControlsTestFixtures.ZERO;
@@ -412,12 +407,12 @@ test("'KeyboardControls' should use defaults for explicit undefined options and 
         const { controls, target } = KeyboardControlsTestFixtures.createControls(env, options);
 
         try {
-            press(env.window, keys.FORWARD);
+            ControlsTestFixtures.press(env.window, keys.FORWARD);
             controls.update(frameLength);
             const actualPositionZ = target.position.z;
 
             // Assert
-            assertNear(actualPositionZ, expectedPositionZ);
+            TestAssertions.assertNear(actualPositionZ, expectedPositionZ, epsilon);
             assert.equal(getterReads, KeyboardControlsTestFixtures.EXPECTED_GETTER_READS);
         } finally {
             controls.dispose();
@@ -426,7 +421,7 @@ test("'KeyboardControls' should use defaults for explicit undefined options and 
 });
 
 test("'KeyboardControls' should reject explicit null options rather than using defaults", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const fields = Object.keys(KeyboardControlsTestConstants.KEYBOARD_CONTROLS_EXPECTED_OPTIONS);
 
@@ -443,7 +438,7 @@ test("'KeyboardControls' should reject explicit null options rather than using d
 });
 
 test("'KeyboardControls' should validate numeric ranges and preserve exact validation messages", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const camera             = new Camera();
         const target             = new Object3D();
@@ -481,7 +476,7 @@ test("'KeyboardControls' should validate numeric ranges and preserve exact valid
 });
 
 test("'KeyboardControls' should accept zero bobbing mode and valid zero-valued options", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values           = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const keys             = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
@@ -497,7 +492,7 @@ test("'KeyboardControls' should accept zero bobbing mode and valid zero-valued o
         const controls = new TestKeyboardControls(camera, target, element, options, config);
 
         try {
-            press(env.window, keys.FORWARD);
+            ControlsTestFixtures.press(env.window, keys.FORWARD);
             controls.update(values.FRAME_SECONDS);
 
             // Assert
@@ -511,27 +506,28 @@ test("'KeyboardControls' should accept zero bobbing mode and valid zero-valued o
 });
 
 test("'KeyboardControls' should normalize diagonal movement and keep opposing keys balanced", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
+        const epsilon              = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.EPSILON;
         const keys                 = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
         const { controls, target } = KeyboardControlsTestFixtures.createControls(env);
         const expectedDistance     = KeyboardControlsTestFixtures.EXPECTED_DIAGONAL_DISTANCE;
 
         try {
             // Act
-            press(env.window, keys.FORWARD);
-            press(env.window, keys.RIGHT);
+            ControlsTestFixtures.press(env.window, keys.FORWARD);
+            ControlsTestFixtures.press(env.window, keys.RIGHT);
             controls.update(KeyboardControlsTestFixtures.WALK_SECONDS);
 
             const distance = Math.hypot(target.position.x, target.position.z);
             const moving   = controls.lastMovement.isMoving;
 
-            press(env.window, keys.BACKWARD);
-            press(env.window, keys.LEFT);
+            ControlsTestFixtures.press(env.window, keys.BACKWARD);
+            ControlsTestFixtures.press(env.window, keys.LEFT);
             controls.update(KeyboardControlsTestFixtures.WALK_SECONDS);
 
             // Assert
-            assertNear(distance, expectedDistance);
+            TestAssertions.assertNear(distance, expectedDistance, epsilon);
             assert.equal(moving, true);
             assert.equal(controls.lastMovement.isMoving, false);
             assert.equal(controls.lastMovement.moveX, KeyboardControlsTestFixtures.ZERO);
@@ -543,22 +539,22 @@ test("'KeyboardControls' should normalize diagonal movement and keep opposing ke
 });
 
 test("'KeyboardControls' should apply walking, running and release movement correctly", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const keys = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
         const { controls, target } = KeyboardControlsTestFixtures.createControls(env);
 
         try {
             // Act
-            const down = press(env.window, keys.FORWARD);
+            const down = ControlsTestFixtures.press(env.window, keys.FORWARD);
             controls.update(KeyboardControlsTestFixtures.WALK_SECONDS);
 
             const walkZ = target.position.z;
-            press(env.window, keys.RUN);
+            ControlsTestFixtures.press(env.window, keys.RUN);
             controls.update(KeyboardControlsTestFixtures.WALK_SECONDS);
 
             const runZ = target.position.z - walkZ;
-            const up   = KeyboardControlsTestFixtures.release(env.window, keys.FORWARD);
+            const up   = ControlsTestFixtures.release(env.window, keys.FORWARD);
             controls.update(KeyboardControlsTestFixtures.WALK_SECONDS);
 
             // Assert
@@ -574,7 +570,7 @@ test("'KeyboardControls' should apply walking, running and release movement corr
 });
 
 test("'KeyboardControls' should map keyboard event key when code is missing or unknown", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values       = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const keys         = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
@@ -582,13 +578,13 @@ test("'KeyboardControls' should map keyboard event key when code is missing or u
 
         try {
             // Act
-            const missingCode = press(env.window, keys.MISSING_CODE);
+            const missingCode = ControlsTestFixtures.press(env.window, keys.MISSING_CODE);
             controls.update(values.FRAME_SECONDS);
 
             const movingWithMissingCode = controls.lastMovement.isMoving;
-            KeyboardControlsTestFixtures.release(env.window, keys.MISSING_CODE);
+            ControlsTestFixtures.release(env.window, keys.MISSING_CODE);
 
-            const unknownCode = press(env.window, keys.UNKNOWN_CODE);
+            const unknownCode = ControlsTestFixtures.press(env.window, keys.UNKNOWN_CODE);
             controls.update(values.FRAME_SECONDS);
 
             // Assert
@@ -604,7 +600,7 @@ test("'KeyboardControls' should map keyboard event key when code is missing or u
 });
 
 test("'KeyboardControls' should map keyboard event code before contradictory key value", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values       = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const keys         = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
@@ -612,7 +608,7 @@ test("'KeyboardControls' should map keyboard event code before contradictory key
 
         try {
             // Act
-            press(env.window, keys.CONTRADICTORY);
+            ControlsTestFixtures.press(env.window, keys.CONTRADICTORY);
             controls.update(values.FRAME_SECONDS);
 
             // Assert
@@ -624,24 +620,25 @@ test("'KeyboardControls' should map keyboard event code before contradictory key
 });
 
 test("'KeyboardControls' should support old spacebar key names and ignore unknown keys", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
+        const epsilon              = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.EPSILON;
         const values               = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const keys                 = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
         const { controls, target } = KeyboardControlsTestFixtures.createControls(env);
 
         try {
             // Act
-            const unknown    = press(env.window, keys.UNKNOWN);
-            const incomplete = press(env.window, keys.EMPTY);
-            const legacy     = press(env.window, keys.LEGACY_JUMP);
+            const unknown    = ControlsTestFixtures.press(env.window, keys.UNKNOWN);
+            const incomplete = ControlsTestFixtures.press(env.window, keys.EMPTY);
+            const legacy     = ControlsTestFixtures.press(env.window, keys.LEGACY_JUMP);
             controls.update(values.FRAME_SECONDS);
 
             // Assert
             assert.equal(unknown.defaultPrevented, false);
             assert.equal(incomplete.defaultPrevented, false);
             assert.equal(legacy.defaultPrevented, true);
-            assertNear(target.position.y, KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_JUMP.FIRST_HEIGHT);
+            TestAssertions.assertNear(target.position.y, KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_JUMP.FIRST_HEIGHT, epsilon);
         } finally {
             controls.dispose();
         }
@@ -649,7 +646,7 @@ test("'KeyboardControls' should support old spacebar key names and ignore unknow
 });
 
 test("'KeyboardControls' should not intercept keys inside editable inputs", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const keys                 = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
         const { controls, target } = KeyboardControlsTestFixtures.createControls(env);
@@ -660,8 +657,8 @@ test("'KeyboardControls' should not intercept keys inside editable inputs", () =
                 const editable   = env.createElement();
                 editable.tagName = tagName;
 
-                const down = press(env.window, keys.FORWARD, { target: editable });
-                const up   = KeyboardControlsTestFixtures.release(env.window, keys.FORWARD, { target: editable });
+                const down = ControlsTestFixtures.press(env.window, keys.FORWARD, { target: editable });
+                const up   = ControlsTestFixtures.release(env.window, keys.FORWARD, { target: editable });
                 assert.equal(down.defaultPrevented, false);
                 assert.equal(up.defaultPrevented, false);
             }
@@ -669,7 +666,7 @@ test("'KeyboardControls' should not intercept keys inside editable inputs", () =
             const contentEditable             = env.createElement();
             contentEditable.isContentEditable = true;
 
-            const contentEvent = press(env.window, keys.JUMP, { target: contentEditable });
+            const contentEvent = ControlsTestFixtures.press(env.window, keys.JUMP, { target: contentEditable });
             controls.update(KeyboardControlsTestFixtures.WALK_SECONDS);
 
             assert.equal(contentEvent.defaultPrevented, false);
@@ -682,7 +679,7 @@ test("'KeyboardControls' should not intercept keys inside editable inputs", () =
 });
 
 test("'KeyboardControls' should release held movement when focus moves into an input", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values       = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const keys         = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
@@ -693,9 +690,9 @@ test("'KeyboardControls' should release held movement when focus moves into an i
 
         try {
             // Act
-            press(env.window, keys.FORWARD);
+            ControlsTestFixtures.press(env.window, keys.FORWARD);
 
-            const keyup = KeyboardControlsTestFixtures.release(
+            const keyup = ControlsTestFixtures.release(
                 env.window,
                 keys.FORWARD,
                 { target: input }
@@ -713,7 +710,7 @@ test("'KeyboardControls' should release held movement when focus moves into an i
 });
 
 test("'KeyboardControls' should preserve browser shortcuts with Ctrl, Meta and Alt", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values       = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const keys         = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
@@ -722,8 +719,8 @@ test("'KeyboardControls' should preserve browser shortcuts with Ctrl, Meta and A
         // Act & Assert
         try {
             for (const modifier of KeyboardControlsTestFixtures.MODIFIER_KEYS) {
-                const down = press(env.window, keys.FORWARD, { [modifier]: true });
-                const up   = KeyboardControlsTestFixtures.release(env.window, keys.FORWARD, { [modifier]: true });
+                const down = ControlsTestFixtures.press(env.window, keys.FORWARD, { [modifier]: true });
+                const up   = ControlsTestFixtures.release(env.window, keys.FORWARD, { [modifier]: true });
                 assert.equal(down.defaultPrevented, false);
                 assert.equal(up.defaultPrevented, false);
             }
@@ -737,10 +734,11 @@ test("'KeyboardControls' should preserve browser shortcuts with Ctrl, Meta and A
 });
 
 test("'KeyboardControls' should handle all pointer directions and clamp polar angle", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
-        const values = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
-        const events = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS;
+        const epsilon = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.EPSILON;
+        const values  = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
+        const events  = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS;
 
         const { controls, element } = KeyboardControlsTestFixtures.createControls(
             env,
@@ -770,7 +768,7 @@ test("'KeyboardControls' should handle all pointer directions and clamp polar an
 
             // Assert
             assert.equal(firstPolar, KeyboardControlsTestFixtures.MINIMUM_POINTER_POLAR);
-            assertNear(firstAzimuth, KeyboardControlsTestFixtures.EXPECTED_POINTER_AZIMUTH);
+            TestAssertions.assertNear(firstAzimuth, KeyboardControlsTestFixtures.EXPECTED_POINTER_AZIMUTH, epsilon);
             assert.equal(down.defaultPrevented, true);
             assert.equal(first.defaultPrevented, true);
             assert.equal(secondPolar, KeyboardControlsTestFixtures.POINTER_POLAR_LIMIT);
@@ -781,7 +779,7 @@ test("'KeyboardControls' should handle all pointer directions and clamp polar an
 });
 
 test("'KeyboardControls' should ignore non-primary pointer and unrelated pointer events", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const events                = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS;
         const dom                   = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_DOM;
@@ -830,7 +828,7 @@ test("'KeyboardControls' should ignore non-primary pointer and unrelated pointer
 });
 
 test("'KeyboardControls' should release pointer capture on pointerup, pointercancel and lostpointercapture", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const { controls, element } = KeyboardControlsTestFixtures.createControls(env);
 
@@ -855,7 +853,7 @@ test("'KeyboardControls' should release pointer capture on pointerup, pointercan
 });
 
 test("'KeyboardControls' should release pointer capture on disable and window blur", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values                = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const events                = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS;
@@ -892,7 +890,7 @@ test("'KeyboardControls' should release pointer capture on disable and window bl
 });
 
 test("'KeyboardControls' should ignore invalid pointer coordinates and recover after failed pointerdown", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const events                = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS;
         const { controls, element } = KeyboardControlsTestFixtures.createControls(env);
@@ -931,7 +929,7 @@ test("'KeyboardControls' should ignore invalid pointer coordinates and recover a
 });
 
 test("'KeyboardControls' should ignore unrelated lostpointercapture and release active capture on disposal", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const events                = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS;
         const dom                   = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_DOM;
@@ -961,7 +959,7 @@ test("'KeyboardControls' should ignore unrelated lostpointercapture and release 
 });
 
 test("'KeyboardControls' should reset key state on blur and when disabled", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values       = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const keys         = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
@@ -970,12 +968,12 @@ test("'KeyboardControls' should reset key state on blur and when disabled", () =
 
         try {
             // Act
-            press(env.window, keys.FORWARD);
+            ControlsTestFixtures.press(env.window, keys.FORWARD);
             env.window.dispatch(events.WINDOW_BLUR);
             controls.update(values.FRAME_SECONDS);
 
             const movingAfterBlur = controls.lastMovement.isMoving;
-            press(env.window, keys.FORWARD);
+            ControlsTestFixtures.press(env.window, keys.FORWARD);
             controls.setEnabled(false);
             controls.update(values.FRAME_SECONDS);
 
@@ -989,8 +987,9 @@ test("'KeyboardControls' should reset key state on blur and when disabled", () =
 });
 
 test("'KeyboardControls' should preserve the same target physics across active controllers", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
+        const epsilon = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.EPSILON;
         const values  = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const keys    = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
         const target  = new Object3D();
@@ -1003,7 +1002,7 @@ test("'KeyboardControls' should preserve the same target physics across active c
 
             // Act
             second.setEnabled(false);
-            press(env.window, keys.JUMP);
+            ControlsTestFixtures.press(env.window, keys.JUMP);
             first.update(values.FRAME_SECONDS);
 
             const initialHeight = target.position.y;
@@ -1024,7 +1023,7 @@ test("'KeyboardControls' should preserve the same target physics across active c
             // Assert
             assert.equal(initialHeight > KeyboardControlsTestFixtures.GROUND_HEIGHT, true);
             assert.equal(heightAfterSwitch > initialHeight, true);
-            assertNear(target.position.y, KeyboardControlsTestFixtures.GROUND_HEIGHT);
+            TestAssertions.assertNear(target.position.y, KeyboardControlsTestFixtures.GROUND_HEIGHT, epsilon);
         } finally {
             first.dispose();
             second?.dispose();
@@ -1033,7 +1032,7 @@ test("'KeyboardControls' should preserve the same target physics across active c
 });
 
 test("'KeyboardControls' should start falling from an initially elevated target", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values      = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const target      = new Object3D();
@@ -1054,7 +1053,7 @@ test("'KeyboardControls' should start falling from an initially elevated target"
 });
 
 test("'KeyboardControls' should preserve shared motion state when one controller is disposed", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const keys   = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
@@ -1067,7 +1066,7 @@ test("'KeyboardControls' should preserve shared motion state when one controller
 
             // Act
             first.setEnabled(false);
-            press(env.window, keys.JUMP);
+            ControlsTestFixtures.press(env.window, keys.JUMP);
             second.update(values.FRAME_SECONDS);
 
             const height = target.position.y;
@@ -1086,7 +1085,7 @@ test("'KeyboardControls' should preserve shared motion state when one controller
 });
 
 test("'KeyboardControls' should create a separate physics state when its target changes", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values       = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const keys         = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
@@ -1097,9 +1096,9 @@ test("'KeyboardControls' should create a separate physics state when its target 
 
         try {
             // Act
-            press(env.window, keys.JUMP);
+            ControlsTestFixtures.press(env.window, keys.JUMP);
             controls.update(values.FRAME_SECONDS);
-            KeyboardControlsTestFixtures.release(env.window, keys.JUMP);
+            ControlsTestFixtures.release(env.window, keys.JUMP);
 
             controls.setTarget(next);
             controls.update(values.FRAME_SECONDS);
@@ -1117,7 +1116,7 @@ test("'KeyboardControls' should create a separate physics state when its target 
 });
 
 test("'KeyboardControls' should restore touch-action after the last controller is disposed", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const dom     = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_DOM;
         const element = env.createElement();
@@ -1150,7 +1149,7 @@ test("'KeyboardControls' should restore touch-action after the last controller i
 });
 
 test("'KeyboardControls' should make dispose idempotent and prevent reuse after disposal", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values                                = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const dom                                   = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_DOM;
@@ -1170,7 +1169,7 @@ test("'KeyboardControls' should make dispose idempotent and prevent reuse after 
 });
 
 test("'KeyboardControls' should validate update delta and accept a zero frame", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values       = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const { controls } = KeyboardControlsTestFixtures.createControls(env);
@@ -1192,7 +1191,7 @@ test("'KeyboardControls' should validate update delta and accept a zero frame", 
 });
 
 test("'KeyboardControls' should reject a movement delta that overflows to infinity", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const { controls } = KeyboardControlsTestFixtures.createControls(env);
 
@@ -1206,7 +1205,7 @@ test("'KeyboardControls' should reject a movement delta that overflows to infini
 });
 
 test("'KeyboardControls' should validate enabled flag and preserve unchanged state", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values       = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const events       = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS;
@@ -1233,7 +1232,7 @@ test("'KeyboardControls' should validate enabled flag and preserve unchanged sta
 });
 
 test("'KeyboardControls' should validate setCamera and setTarget and forward replacements to the subclass", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values       = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const { controls } = KeyboardControlsTestFixtures.createControls(env);
@@ -1260,7 +1259,7 @@ test("'KeyboardControls' should validate setCamera and setTarget and forward rep
 });
 
 test("'KeyboardControls' should validate base target rotation and abstract camera transform", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values   = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const camera   = new Camera();
@@ -1350,7 +1349,7 @@ test("'KeyboardControls' should preserve meaningful errors when called by derive
 });
 
 test("'KeyboardControls' should reject malformed input events", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const events                = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS;
         const { controls, element } = KeyboardControlsTestFixtures.createControls(env);
@@ -1372,7 +1371,7 @@ test("'KeyboardControls' should reject malformed input events", () => {
 });
 
 test("'KeyboardControls' should exercise every keyboard action without depending on layout", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values       = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const { controls } = KeyboardControlsTestFixtures.createControls(env);
@@ -1381,8 +1380,8 @@ test("'KeyboardControls' should exercise every keyboard action without depending
         try {
             // Act & Assert
             for (const input of cases) {
-                const down = press(env.window, input);
-                const up   = KeyboardControlsTestFixtures.release(env.window, input);
+                const down = ControlsTestFixtures.press(env.window, input);
+                const up   = ControlsTestFixtures.release(env.window, input);
                 assert.equal(down.defaultPrevented, true);
                 assert.equal(up.defaultPrevented, true);
             }
@@ -1396,7 +1395,7 @@ test("'KeyboardControls' should exercise every keyboard action without depending
 });
 
 test("'KeyboardControls' should exercise all fallback key values", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const { controls } = KeyboardControlsTestFixtures.createControls(env);
 
@@ -1404,8 +1403,8 @@ test("'KeyboardControls' should exercise all fallback key values", () => {
             for (const key of KeyboardControlsTestFixtures.FALLBACK_KEYS) {
                 // Act
                 const input = { key };
-                const down  = press(env.window, input);
-                const up    = KeyboardControlsTestFixtures.release(env.window, input);
+                const down  = ControlsTestFixtures.press(env.window, input);
+                const up    = ControlsTestFixtures.release(env.window, input);
 
                 // Assert
                 assert.equal(down.defaultPrevented, true);
@@ -1418,8 +1417,9 @@ test("'KeyboardControls' should exercise all fallback key values", () => {
 });
 
 test("'KeyboardControls' should update camera bobbing with walking and running frequencies", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
+        const epsilon = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.EPSILON;
         const keys    = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
         const element = env.createElement();
         const target  = new Object3D();
@@ -1436,29 +1436,29 @@ test("'KeyboardControls' should update camera bobbing with walking and running f
 
         try {
             // Act
-            press(env.window, keys.FORWARD);
+            ControlsTestFixtures.press(env.window, keys.FORWARD);
             controls.update(KeyboardControlsTestFixtures.BOBBING_FRAME_SECONDS);
 
             const walkOffset = controls.lastCameraState.bobbingOffset;
             const walkPitch  = controls.lastCameraState.bobbingPitch;
-            press(env.window, keys.RUN);
+            ControlsTestFixtures.press(env.window, keys.RUN);
             controls.update(KeyboardControlsTestFixtures.BOBBING_FRAME_SECONDS);
 
             const runOffset = controls.lastCameraState.bobbingOffset;
-            KeyboardControlsTestFixtures.release(env.window, keys.FORWARD);
+            ControlsTestFixtures.release(env.window, keys.FORWARD);
             controls.update(KeyboardControlsTestFixtures.BOBBING_FRAME_SECONDS);
 
             const idleOffset = controls.lastCameraState.bobbingOffset;
-            press(env.window, keys.FORWARD);
+            ControlsTestFixtures.press(env.window, keys.FORWARD);
             camera.mode = KeyboardControlsTestFixtures.INACTIVE_BOBBING_MODE;
             controls.update(KeyboardControlsTestFixtures.BOBBING_FRAME_SECONDS);
 
             const inactivePitch = controls.lastCameraState.bobbingPitch;
 
             // Assert
-            assertNear(walkOffset, KeyboardControlsTestFixtures.EXPECTED_WALK_BOBBING_OFFSET);
-            assertNear(walkPitch, KeyboardControlsTestFixtures.EXPECTED_WALK_BOBBING_PITCH);
-            assertNear(runOffset, KeyboardControlsTestFixtures.EXPECTED_RUN_BOBBING_OFFSET);
+            TestAssertions.assertNear(walkOffset, KeyboardControlsTestFixtures.EXPECTED_WALK_BOBBING_OFFSET, epsilon);
+            TestAssertions.assertNear(walkPitch, KeyboardControlsTestFixtures.EXPECTED_WALK_BOBBING_PITCH, epsilon);
+            TestAssertions.assertNear(runOffset, KeyboardControlsTestFixtures.EXPECTED_RUN_BOBBING_OFFSET, epsilon);
             assert.equal(idleOffset, KeyboardControlsTestFixtures.ZERO);
             assert.equal(inactivePitch, KeyboardControlsTestFixtures.ZERO);
         } finally {
@@ -1468,7 +1468,7 @@ test("'KeyboardControls' should update camera bobbing with walking and running f
 });
 
 test("'KeyboardControls' should accept key events without an event target and ignore unknown keyup", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values       = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const keys         = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
@@ -1476,8 +1476,8 @@ test("'KeyboardControls' should accept key events without an event target and ig
 
         try {
             // Act
-            const down      = press(env.window, keys.FORWARD, { target: null });
-            const unknownUp = KeyboardControlsTestFixtures.release(env.window, keys.UNKNOWN);
+            const down      = ControlsTestFixtures.press(env.window, keys.FORWARD, { target: null });
+            const unknownUp = ControlsTestFixtures.release(env.window, keys.UNKNOWN);
             controls.update(values.FRAME_SECONDS);
 
             // Assert
@@ -1491,7 +1491,7 @@ test("'KeyboardControls' should accept key events without an event target and ig
 });
 
 test("'KeyboardControls' should resume gravity after an external change in target height", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values                      = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const { controls, target }        = KeyboardControlsTestFixtures.createControls(env);
@@ -1514,7 +1514,7 @@ test("'KeyboardControls' should resume gravity after an external change in targe
 });
 
 test("'KeyboardControls' should suppress the canvas context menu while enabled", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const events                = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS;
         const { controls, element } = KeyboardControlsTestFixtures.createControls(env);
@@ -1535,17 +1535,18 @@ test("'KeyboardControls' should suppress the canvas context menu while enabled",
 });
 
 test("'KeyboardControls' should discard shared movement state when the last controller is disposed", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
+        const target         = new Object3D();
+        const epsilon        = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.EPSILON;
         const values         = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const keys           = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
         const expectedHeight = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_JUMP.FIRST_HEIGHT;
-        const target         = new Object3D();
         const first          = KeyboardControlsTestFixtures.createControls(env, {}, {}, target).controls;
 
         // Act
         try {
-            press(env.window, keys.JUMP);
+            ControlsTestFixtures.press(env.window, keys.JUMP);
             first.update(values.FRAME_SECONDS);
         } finally {
             first.dispose();
@@ -1555,12 +1556,12 @@ test("'KeyboardControls' should discard shared movement state when the last cont
         const second = KeyboardControlsTestFixtures.createControls(env, {}, {}, target).controls;
 
         try {
-            press(env.window, keys.JUMP);
+            ControlsTestFixtures.press(env.window, keys.JUMP);
             second.update(values.FRAME_SECONDS);
             const actualHeight = target.position.y;
 
             // Assert
-            assertNear(actualHeight, expectedHeight);
+            TestAssertions.assertNear(actualHeight, expectedHeight, epsilon);
         } finally {
             second.dispose();
         }
@@ -1568,32 +1569,35 @@ test("'KeyboardControls' should discard shared movement state when the last cont
 });
 
 test("'KeyboardControls' should enable bobbing when the configured camera mode is zero", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
-        const keys     = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
-        const element  = env.createElement();
-        const options  = KeyboardControlsTestFixtures.BOBBING_OPTIONS;
-        const config   = { bobbingMode: KeyboardControlsTestFixtures.ZERO_BOBBING_MODE };
-        const target   = new Object3D();
-        const camera   = new Camera();
-        camera.mode    = KeyboardControlsTestFixtures.ZERO_BOBBING_MODE;
+        const epsilon = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.EPSILON;
+        const keys    = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
+        const element = env.createElement();
+        const options = KeyboardControlsTestFixtures.BOBBING_OPTIONS;
+        const config  = { bobbingMode: KeyboardControlsTestFixtures.ZERO_BOBBING_MODE };
+        const target  = new Object3D();
+        const camera  = new Camera();
+        camera.mode   = KeyboardControlsTestFixtures.ZERO_BOBBING_MODE;
 
         const controls = new TestKeyboardControls(camera, target, element, options, config);
 
         try {
             // Act
-            press(env.window, keys.FORWARD);
+            ControlsTestFixtures.press(env.window, keys.FORWARD);
             controls.update(KeyboardControlsTestFixtures.BOBBING_FRAME_SECONDS);
 
             // Assert
-            assertNear(
+            TestAssertions.assertNear(
                 controls.lastCameraState.bobbingOffset,
-                KeyboardControlsTestFixtures.EXPECTED_WALK_BOBBING_OFFSET
+                KeyboardControlsTestFixtures.EXPECTED_WALK_BOBBING_OFFSET,
+                epsilon
             );
 
-            assertNear(
+            TestAssertions.assertNear(
                 controls.lastCameraState.bobbingPitch,
-                KeyboardControlsTestFixtures.EXPECTED_WALK_BOBBING_PITCH
+                KeyboardControlsTestFixtures.EXPECTED_WALK_BOBBING_PITCH,
+                epsilon
             );
         } finally {
             controls.dispose();
@@ -1602,8 +1606,9 @@ test("'KeyboardControls' should enable bobbing when the configured camera mode i
 });
 
 test("'KeyboardControls' should copy configuration values without mutating caller options", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
+        const epsilon          = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.EPSILON;
         const keys             = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
         const expectedOptions  = KeyboardControlsTestFixtures.CAMERA_OPTIONS;
         const options          = Object.assign(Object.create(null), expectedOptions);
@@ -1616,12 +1621,13 @@ test("'KeyboardControls' should copy configuration values without mutating calle
         try {
             const optionsAfterConstruction = { ...options };
             options.moveSpeed = replacementSpeed;
-            press(env.window, keys.FORWARD);
+
+            ControlsTestFixtures.press(env.window, keys.FORWARD);
             controls.update(KeyboardControlsTestFixtures.WALK_SECONDS);
 
             // Assert
             assert.deepEqual(optionsAfterConstruction, expectedOptions);
-            assertNear(target.position.z, expectedDistance);
+            TestAssertions.assertNear(target.position.z, expectedDistance, epsilon);
             assert.equal(options.moveSpeed, replacementSpeed);
         } finally {
             controls.dispose();
@@ -1630,7 +1636,7 @@ test("'KeyboardControls' should copy configuration values without mutating calle
 });
 
 test("'KeyboardControls' should leave the target and camera unchanged without a positioning implementation", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const camera           = new Camera();
         const target           = new Object3D();
@@ -1665,7 +1671,7 @@ test("'KeyboardControls' should leave the target and camera unchanged without a 
 });
 
 test("'KeyboardControls' should keep base validation order and contexts with a custom controls name", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const invalidValue           = null;
         const camera                 = new Camera();
@@ -1709,7 +1715,7 @@ test("'KeyboardControls' should keep base validation order and contexts with a c
 });
 
 test("'KeyboardControls.update' should call both overrides in order when they delegate to the base methods", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const values        = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
         const expectedSteps = KeyboardControlsTestFixtures.EXPECTED_STEPS;

@@ -1,4 +1,3 @@
-import assert                             from 'node:assert/strict';
 import * as KeyboardControlsTestConstants from '../test-constants/keyboard-controls.js';
 
 /**
@@ -99,55 +98,71 @@ class FakeControlsElement extends FakeControlsEventTarget {
 }
 
 /**
- * Dispatches a keydown event with optional target or modifier overrides.
- *
- * @param {FakeControlsEventTarget} window - Window receiving the key event.
- * @param {Object} input                   - Physical code and fallback key.
- * @param {Object} [options]               - Additional event properties.
- * @returns {Object}                       - Event after synchronous dispatch.
+ * Provides isolated browser globals and keyboard input for controls tests.
  */
-export function press(window, input, options = {}) {
-    return window.dispatch(KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS.KEY_DOWN, {
-        ...input,
-        ...options
-    });
-}
+export class ControlsTestFixtures {
 
-/**
- * Checks the absolute error of a movement or camera component.
- *
- * @param {number} actual   - Observed component.
- * @param {number} expected - Independent reference value.
- */
-export function assertNear(actual, expected) {
-    const epsilon = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.EPSILON;
-    assert.ok(Math.abs(actual - expected) < epsilon, `Expected ${actual} to equal ${expected}.`);
-}
+    /**
+     * Runs a synchronous callback with temporary browser globals and restores them on exit.
+     *
+     * @param {Function} callback - Receives the window, element constructor and element factory.
+     * @returns {*}               - Result returned by the callback.
+     */
+    static withEnvironment(callback) {
+        const previousWindow      = globalThis.window;
+        const previousHTMLElement = globalThis.HTMLElement;
+        const window              = new FakeControlsEventTarget();
+        globalThis.window         = window;
+        globalThis.HTMLElement    = FakeControlsElement;
 
-export function withControlsEnvironment(callback) {
-    const previousWindow      = globalThis.window;
-    const previousHTMLElement = globalThis.HTMLElement;
-    const window              = new FakeControlsEventTarget();
-    globalThis.window         = window;
-    globalThis.HTMLElement    = FakeControlsElement;
+        try {
+            return callback({
+                window,
+                HTMLElement   : FakeControlsElement,
+                createElement : () => new FakeControlsElement()
+            });
+        } finally {
+            if (previousWindow === undefined) {
+                delete globalThis.window;
+            } else {
+                globalThis.window = previousWindow;
+            }
 
-    try {
-        return callback({
-            window,
-            HTMLElement   : FakeControlsElement,
-            createElement : () => new FakeControlsElement()
+            if (previousHTMLElement === undefined) {
+                delete globalThis.HTMLElement;
+            } else {
+                globalThis.HTMLElement = previousHTMLElement;
+            }
+        }
+    }
+
+    /**
+     * Dispatches a keydown event with optional target or modifier overrides.
+     *
+     * @param {FakeControlsEventTarget} window - Window receiving the key event.
+     * @param {Object} input                   - Physical code and fallback key.
+     * @param {Object} [options]               - Additional event properties.
+     * @returns {Object}                       - Event after synchronous dispatch.
+     */
+    static press(window, input, options = {}) {
+        return window.dispatch(KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS.KEY_DOWN, {
+            ...input,
+            ...options
         });
-    } finally {
-        if (previousWindow === undefined) {
-            delete globalThis.window;
-        } else {
-            globalThis.window = previousWindow;
-        }
+    }
 
-        if (previousHTMLElement === undefined) {
-            delete globalThis.HTMLElement;
-        } else {
-            globalThis.HTMLElement = previousHTMLElement;
-        }
+    /**
+     * Dispatches a keyup event with optional target or modifier overrides.
+     *
+     * @param {FakeControlsEventTarget} window - Window receiving the key event.
+     * @param {Object} input                   - Physical code and fallback key.
+     * @param {Object} [options]               - Additional event properties.
+     * @returns {Object}                       - Event after synchronous dispatch.
+     */
+    static release(window, input, options = {}) {
+        return window.dispatch(KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS.KEY_UP, {
+            ...input,
+            ...options
+        });
     }
 }

@@ -3,7 +3,7 @@ import assert                             from 'node:assert/strict';
 import { FirstPersonControls }            from '../../../core/controls/first-person-controls.js';
 import { FirstPersonCamera }              from '../../../core/scene/first-person-camera.js';
 import { Object3D }                       from '../../../core/scene/object3d.js';
-import { withControlsEnvironment }        from '../../helpers/controls-test-fixtures.mjs';
+import { ControlsTestFixtures }           from '../../helpers/controls-test-fixtures.mjs';
 import { TestConstants }                  from '../../helpers/test-constants.js';
 import { MATH_NON_FINITE_VALUES }         from '../../test-constants/math.js';
 import * as KeyboardControlsTestConstants from '../../test-constants/keyboard-controls.js';
@@ -60,7 +60,7 @@ class FirstPersonControlsTestFixtures {
 }
 
 test("'FirstPersonControls' should use eye height and clamp pitch to the inclusive first-person bounds", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const cases          = FirstPersonControlsTestFixtures.PITCH_CASES;
         const expectedHeight = FirstPersonControlsTestFixtures.DEFAULTS.EYE_HEIGHT;
@@ -91,7 +91,7 @@ test("'FirstPersonControls' should use eye height and clamp pitch to the inclusi
 });
 
 test("'FirstPersonControls' should preserve eye height and pitch validation order before registering input", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const camera         = new FirstPersonCamera();
         const target         = new Object3D();
@@ -133,7 +133,7 @@ test("'FirstPersonControls' should preserve eye height and pitch validation orde
 });
 
 test("'FirstPersonControls.updateTargetRotation' should set only yaw on the supplied idle target", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const target   = new Object3D();
         const movement = PersonControlsTestConstants.PERSON_CONTROLS_IDLE_MOVEMENT;
@@ -156,7 +156,7 @@ test("'FirstPersonControls.updateTargetRotation' should set only yaw on the supp
 });
 
 test("'FirstPersonControls.updateTargetRotation' should delegate non-finite numeric yaw to the target vector", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const target        = new Object3D();
         const movement      = PersonControlsTestConstants.PERSON_CONTROLS_IDLE_MOVEMENT;
@@ -182,7 +182,7 @@ test("'FirstPersonControls.updateTargetRotation' should delegate non-finite nume
 });
 
 test("'FirstPersonControls.applyCameraTransform' should use custom eye height with a null-prototype options object", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const camera         = new FirstPersonCamera();
         const target         = new Object3D();
@@ -205,7 +205,7 @@ test("'FirstPersonControls.applyCameraTransform' should use custom eye height wi
 });
 
 test("'FirstPersonControls' should reject invalid eye heights before changing the camera or registering input", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const dom              = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_DOM;
         const expectedAction   = dom.CUSTOM_TOUCH_ACTION;
@@ -248,7 +248,7 @@ test("'FirstPersonControls' should reject invalid eye heights before changing th
 });
 
 test("'FirstPersonControls' should add a positive finite eye height to the target height", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const seconds = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.ZERO_FRAME_SECONDS;
 

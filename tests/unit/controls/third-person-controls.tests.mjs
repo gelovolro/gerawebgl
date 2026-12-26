@@ -3,7 +3,7 @@ import assert                             from 'node:assert/strict';
 import { ThirdPersonControls }            from '../../../core/controls/third-person-controls.js';
 import { ThirdPersonCamera }              from '../../../core/scene/third-person-camera.js';
 import { Object3D }                       from '../../../core/scene/object3d.js';
-import { withControlsEnvironment }        from '../../helpers/controls-test-fixtures.mjs';
+import { ControlsTestFixtures }           from '../../helpers/controls-test-fixtures.mjs';
 import { TestConstants }                  from '../../helpers/test-constants.js';
 import { MATH_NON_FINITE_VALUES }         from '../../test-constants/math.js';
 import * as KeyboardControlsTestConstants from '../../test-constants/keyboard-controls.js';
@@ -78,7 +78,7 @@ class ThirdPersonControlsTestFixtures {
 }
 
 test("'ThirdPersonControls' should inherit the initial pitch and inclusive bounds from keyboard controls", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const cases   = ThirdPersonControlsTestFixtures.PITCH_CASES;
         const seconds = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.ZERO_FRAME_SECONDS;
@@ -106,7 +106,7 @@ test("'ThirdPersonControls' should inherit the initial pitch and inclusive bound
 });
 
 test("'ThirdPersonControls' should resolve the default orbit with omitted and undefined fields", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const orbit   = ThirdPersonControlsTestFixtures.DEFAULT_ORBIT;
         const seconds = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.ZERO_FRAME_SECONDS;
@@ -137,7 +137,7 @@ test("'ThirdPersonControls' should resolve the default orbit with omitted and un
 });
 
 test("'ThirdPersonControls' should validate orbit types before ranges and orbit ranges before shared movement options", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const camera         = new ThirdPersonCamera();
         const target         = new Object3D();
@@ -174,7 +174,7 @@ test("'ThirdPersonControls' should validate orbit types before ranges and orbit 
 });
 
 test("'ThirdPersonControls.updateTargetRotation' should keep idle yaw and face the signed movement direction", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const target      = new Object3D();
         const idle        = PersonControlsTestConstants.PERSON_CONTROLS_IDLE_MOVEMENT;
@@ -207,7 +207,7 @@ test("'ThirdPersonControls.updateTargetRotation' should keep idle yaw and face t
 });
 
 test("'ThirdPersonControls.applyCameraTransform' should orbit a lowered target at a custom distance and pitch", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const camera   = new ThirdPersonCamera();
         const target   = new Object3D();
@@ -235,7 +235,7 @@ test("'ThirdPersonControls.applyCameraTransform' should orbit a lowered target a
 });
 
 test("'ThirdPersonControls' should reject invalid orbit options before changing the camera or registering input", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const dom              = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_DOM;
         const expectedAction   = dom.CUSTOM_TOUCH_ACTION;
@@ -286,7 +286,7 @@ test("'ThirdPersonControls' should reject invalid orbit options before changing 
 });
 
 test("'ThirdPersonControls' should accept positive finite distances and signed finite target heights", () => {
-    withControlsEnvironment((env) => {
+    ControlsTestFixtures.withEnvironment(env => {
         // Arrange
         const movement = PersonControlsTestConstants.PERSON_CONTROLS_IDLE_MOVEMENT;
         const state    = PersonControlsTestConstants.PERSON_CONTROLS_CAMERA_STATE;
