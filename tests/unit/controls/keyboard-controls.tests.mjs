@@ -302,6 +302,22 @@ class KeyboardControlsTestFixtures {
         return { camera, target, element, controls };
     }
 
+    static failNextRegistration(target, event) {
+        const original = target.addEventListener;
+        const failure  = new Error(event);
+
+        target.addEventListener = (type, handler) => {
+            if (type === event) {
+                target.addEventListener = original;
+                throw failure;
+            }
+
+            original.call(target, type, handler);
+        };
+
+        return failure;
+    }
+
     static startPointerDrag(element, properties = this.POINTER_DOWN) {
         const events = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS;
         return element.dispatch(events.POINTER_DOWN, properties);
@@ -1266,6 +1282,100 @@ test("'KeyboardControls' should create a separate physics state when its target 
         // Assert
         assert.equal(previous.position.y > KeyboardControlsTestFixtures.GROUND_HEIGHT, true);
         assert.equal(nextHeight, KeyboardControlsTestFixtures.GROUND_HEIGHT);
+    });
+});
+
+test("'KeyboardControls' should release listeners and touch-action when construction fails", () => {
+    ControlsTestFixtures.withEnvironment(env => {
+        // Arrange
+        const events  = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS;
+        const dom     = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_DOM;
+        const camera  = new Camera();
+        const target  = new Object3D();
+        const failure = KeyboardControlsTestFixtures.failNextRegistration(env.window, events.WINDOW_BLUR);
+        const element = env.createElement();
+        element.style.touchAction = dom.CUSTOM_TOUCH_ACTION;
+
+        // Act & Assert
+        assert.throws(() => new KeyboardControls(camera, target, element), error => error === failure);
+
+        for (const event of Object.values(events)) {
+            assert.equal(element.listenerCount(event), dom.NO_LISTENERS);
+            assert.equal(env.window.listenerCount(event), dom.NO_LISTENERS);
+        }
+
+        assert.equal(element.style.touchAction, dom.CUSTOM_TOUCH_ACTION);
+    });
+});
+
+test("'KeyboardControls' should allow another enable attempt after a failed registration", () => {
+    ControlsTestFixtures.withEnvironment(env => {
+        // Arrange
+        const events                = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS;
+        const dom                   = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_DOM;
+        const expectedListenerCount = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.EXPECTED_LISTENER_COUNT;
+        const { controls, element } = KeyboardControlsTestFixtures.createControls(env);
+
+        try {
+            controls.setEnabled(false);
+            const failure = KeyboardControlsTestFixtures.failNextRegistration(element, events.CONTEXT_MENU);
+
+            // Act & Assert
+            assert.throws(() => controls.setEnabled(true), error => error === failure);
+            assert.equal(element.listenerCount(events.POINTER_DOWN), dom.NO_LISTENERS);
+            assert.equal(env.window.listenerCount(events.KEY_DOWN), dom.NO_LISTENERS);
+            assert.equal(element.style.touchAction, dom.DISABLED_TOUCH_ACTION);
+
+            controls.setEnabled(true);
+            assert.equal(element.listenerCount(events.POINTER_DOWN), expectedListenerCount);
+            assert.equal(env.window.listenerCount(events.WINDOW_BLUR), expectedListenerCount);
+        } finally {
+            controls.dispose();
+        }
+    });
+});
+
+test("'KeyboardControls' should preserve the active controller when a second registration fails", () => {
+    ControlsTestFixtures.withEnvironment(env => {
+        // Arrange
+        const events   = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS;
+        const dom      = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_DOM;
+        const values   = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
+        const keys     = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
+        const expected = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_JUMP.FIRST_HEIGHT;
+        const target   = new Object3D();
+        const camera   = new Camera();
+        const element  = env.createElement();
+        element.style.touchAction = dom.CUSTOM_TOUCH_ACTION;
+
+        const first = new TestKeyboardControls(camera, target, element);
+
+        try {
+            const failure = KeyboardControlsTestFixtures.failNextRegistration(env.window, events.POINTER_MOVE);
+
+            // Act & Assert
+            assert.throws(() => new TestKeyboardControls(camera, target, element), error => error === failure);
+            assert.equal(element.listenerCount(events.POINTER_DOWN), values.EXPECTED_LISTENER_COUNT);
+            assert.equal(element.style.touchAction, dom.DISABLED_TOUCH_ACTION);
+
+            ControlsTestFixtures.press(env.window, keys.JUMP);
+            first.update(values.FRAME_SECONDS);
+            TestAssertions.assertNear(target.position.y, expected, values.EPSILON);
+        } finally {
+            first.dispose();
+        }
+
+        assert.equal(element.style.touchAction, dom.CUSTOM_TOUCH_ACTION);
+
+        target.position.y = KeyboardControlsTestFixtures.GROUND_HEIGHT;
+        const next = new TestKeyboardControls(camera, target, element);
+
+        try {
+            next.update(values.FRAME_SECONDS);
+            assert.equal(target.position.y, KeyboardControlsTestFixtures.GROUND_HEIGHT);
+        } finally {
+            next.dispose();
+        }
     });
 });
 

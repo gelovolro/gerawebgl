@@ -344,7 +344,13 @@ export class KeyboardControls {
 
         this.#resetInputStates();
         this.#initializeEventHandlers();
-        this.#addEventListeners();
+
+        try {
+            this.#addEventListeners();
+        } catch (error) {
+            this.#releaseSharedResources();
+            throw error;
+        }
     }
 
     /**
@@ -387,13 +393,13 @@ export class KeyboardControls {
             return;
         }
 
-        this.#isEnabled = enabled;
-
         if (enabled) {
             this.#addEventListeners();
+            this.#isEnabled = true;
             return;
         }
 
+        this.#isEnabled = false;
         this.#releasePointerCapture();
         this.#removeEventListeners();
         this.#resetInputStates();
@@ -451,9 +457,7 @@ export class KeyboardControls {
         this.#releasePointerCapture();
         this.#removeEventListeners();
         this.#resetInputStates();
-
-        KeyboardControls.#releaseMovementState(this.#target);
-        KeyboardControls.#releaseTouchAction(this.#element);
+        this.#releaseSharedResources();
         this.#isEnabled  = false;
         this.#isDisposed = true;
     }
@@ -886,12 +890,27 @@ export class KeyboardControls {
     }
 
     /**
-     * Adds input event listeners.
+     * Releases this controller's claims on the target and the input element.
+     *
+     * @private
+     */
+    #releaseSharedResources() {
+        KeyboardControls.#releaseMovementState(this.#target);
+        KeyboardControls.#releaseTouchAction(this.#element);
+    }
+
+    /**
+     * Removes partially registered handlers if input registration fails.
      *
      * @private
      */
     #addEventListeners() {
-        this.#updateEventListeners(KeyboardControlsConstants.KEYBOARD_CONTROLS_LISTENER_METHODS.ADD);
+        try {
+            this.#updateEventListeners(KeyboardControlsConstants.KEYBOARD_CONTROLS_LISTENER_METHODS.ADD);
+        } catch (error) {
+            this.#removeEventListeners();
+            throw error;
+        }
     }
 
     /**
