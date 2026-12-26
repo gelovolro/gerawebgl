@@ -9,7 +9,7 @@ import { Object3D }                   from '../scene/object3d.js';
  * Options used by {@link KeyboardControls}.
  *
  * @typedef {Object} KeyboardControlsOptions
- * @property {number} [groundY = 0.0]                       - Ground height for jumping and landing.
+ * @property {number} [groundY = 0.0]                       - Minimum target height applied during update before jumping.
  * @property {number} [azimuthRadians = 0]                  - Initial yaw angle in radians.
  * @property {number} [polarRadians = -0.35]                - Initial pitch angle in radians.
  * @property {number} [minPolarRadians = -1.25]             - Minimum pitch angle in radians.
@@ -1034,16 +1034,22 @@ export class KeyboardControls {
     }
 
     /**
-     * Starts a jump or advances falling motion for the shared target.
+     * Aligns a grounded target with the floor before jumping or applying gravity.
      *
      * @param {number} deltaSeconds - Frame duration.
      * @private
      */
     #applyVerticalMovement(deltaSeconds) {
         const movementState = this.#movementState;
+        const position      = this.#target.position;
+        const groundY       = this.#settings.groundY;
 
-        if (movementState.isGrounded && this.#target.position.y > this.#settings.groundY) {
-            movementState.isGrounded = false;
+        if (movementState.isGrounded) {
+            if (position.y < groundY) {
+                position.y = groundY;
+            } else if (position.y > groundY) {
+                movementState.isGrounded = false;
+            }
         }
 
         const isJumpPressed = this.#actionStates.get(KeyboardControlsConstants.KEYBOARD_CONTROLS_ACTIONS.JUMP);

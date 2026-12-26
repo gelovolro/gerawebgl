@@ -24,10 +24,12 @@ class PersonControlsTestFixtures {
     static YAW_OFFSET               = 0.25;
     static HEIGHT_OFFSET            = 0.5;
     static RIGHT_FRAME_SECONDS      = 1 / 60;
+    static RAISED_GROUND            = Object.freeze({ groundY: 2 });
     static EXPECTED_VIEW_ROTATION   = Object.freeze([0, Math.PI / 2, 0]);
     static EXPECTED_WALKING_TARGET  = Object.freeze([0, 0, -0.05]);
     static DIRECT_ORIGIN            = Object.freeze([1, 2, 3]);
     static EXPECTED_DIRECT_ROTATION = Object.freeze([0.125, Math.PI / 2, 0]);
+    static EXPECTED_JUMP_Y          = 2.322;
     static EXPECTED_WALK_Z          = -0.3;
     static EXPECTED_RUN_Z           = -0.84;
     static EXPECTED_NEXT_Z          = -0.54;
@@ -172,6 +174,62 @@ class PersonControlsTestFixtures {
 
 for (const view of PersonControlsTestFixtures.VIEWS) {
     const { Controls, Camera, OtherCamera, name, cameraName } = view;
+
+    test(`'${name}.update' should lift a target below ground on the first zero-length frame`, () => {
+        ControlsTestFixtures.withEnvironment(env => {
+            // Arrange
+            const element  = env.createElement();
+            const camera   = new Camera();
+            const target   = new Object3D();
+            const options  = PersonControlsTestFixtures.RAISED_GROUND;
+            const seconds  = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES.ZERO_FRAME_SECONDS;
+            const initialY = target.position.y;
+            let controls   = null;
+
+            try {
+                // Act
+                controls = new Controls(camera, target, element, options);
+
+                const beforeUpdate = target.position.y;
+                controls.update(seconds);
+
+                const actualY = target.position.y;
+
+                // Assert
+                assert.equal(beforeUpdate, initialY);
+                assert.equal(actualY, options.groundY);
+            } finally {
+                controls?.dispose();
+            }
+        });
+    });
+
+    test(`'${name}.update' should jump from ground level when the target starts below it`, () => {
+        ControlsTestFixtures.withEnvironment(env => {
+            // Arrange
+            const element   = env.createElement();
+            const camera    = new Camera();
+            const target    = new Object3D();
+            const options   = PersonControlsTestFixtures.RAISED_GROUND;
+            const values    = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
+            const keys      = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
+            const expectedY = PersonControlsTestFixtures.EXPECTED_JUMP_Y;
+            const controls  = new Controls(camera, target, element, options);
+
+            try {
+                // Act
+                ControlsTestFixtures.press(env.window, keys.JUMP);
+                controls.update(values.FRAME_SECONDS);
+
+                const actualY = target.position.y;
+
+                // Assert
+                TestAssertions.assertNear(actualY, expectedY, values.EPSILON);
+            } finally {
+                controls.dispose();
+            }
+        });
+    });
 
     test(`'${name}.update' should leave same-named target and camera helpers to the subclass`, () => {
         ControlsTestFixtures.withEnvironment(env => {
