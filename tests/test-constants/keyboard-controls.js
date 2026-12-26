@@ -20,6 +20,7 @@ export const KEYBOARD_CONTROLS_TEST_KEYS = Object.freeze({
     LEFT          : Object.freeze({ code: 'KeyA', key: 'a' }),
     RIGHT         : Object.freeze({ code: 'KeyD', key: 'd' }),
     RUN           : Object.freeze({ code: 'ShiftLeft', key: 'Shift' }),
+    RUN_RIGHT     : Object.freeze({ code: 'ShiftRight', key: 'Shift' }),
     JUMP          : Object.freeze({ code: 'Space', key: ' ' }),
     UNKNOWN       : Object.freeze({ code: 'KeyQ', key: 'q' }),
     MISSING_CODE  : Object.freeze({ code: undefined, key: 'w' }),

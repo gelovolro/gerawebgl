@@ -56,18 +56,26 @@ class ThirdPersonControlsTestFixtures {
     });
 
     static EXPECTED_YAW = -0.6435011087932844;
+    static INITIAL_YAW  = 0.7;
+
+    static DIRECTIONS = Object.freeze([
+        Object.freeze({ input: KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS.FORWARD  , yaw: Math.PI }),
+        Object.freeze({ input: KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS.BACKWARD , yaw: 0 }),
+        Object.freeze({ input: KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS.LEFT     , yaw: -Math.PI / 2 }),
+        Object.freeze({ input: KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS.RIGHT    , yaw: Math.PI / 2 })
+    ]);
 
     static CUSTOM_ORBIT = Object.freeze({
+        expectedX     : 3,
+        expectedY     : -2.75,
+        expectedZ     : Math.sqrt(3),
+        expectedPitch : 0.6485987755982988,
         options       : Object.freeze({ distance: 4, targetHeight: -1 }),
         state         : Object.freeze({
             ...PersonControlsTestConstants.PERSON_CONTROLS_CAMERA_STATE,
             azimuthRadians : Math.PI / 3,
             polarRadians   : Math.PI / 6
-        }),
-        expectedX     : 3,
-        expectedY     : -2.75,
-        expectedZ     : Math.sqrt(3),
-        expectedPitch : 0.6485987755982988
+        })
     });
 
     static VALID_ORBITS = Object.freeze([
@@ -172,6 +180,43 @@ test("'ThirdPersonControls' should validate orbit types before ranges and orbit 
         assert.equal(actualAction, expectedAction);
     });
 });
+
+for (const { input, yaw } of ThirdPersonControlsTestFixtures.DIRECTIONS) {
+    test(`'ThirdPersonControls.update' should preserve yaw on a zero frame and then face ${input.code} movement`, () => {
+        ControlsTestFixtures.withEnvironment(env => {
+            // Arrange
+            const values     = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
+            const initialYaw = ThirdPersonControlsTestFixtures.INITIAL_YAW;
+            const orbit      = ThirdPersonControlsTestFixtures.DEFAULT_ORBIT;
+            const epsilon    = TestConstants.DEFAULT_EPSILON_VALUE;
+            const camera     = new ThirdPersonCamera();
+
+            const target = new Object3D();
+            target.rotation.y = initialYaw;
+
+            const controls = new ThirdPersonControls(camera, target, env.createElement());
+
+            try {
+                // Act
+                ControlsTestFixtures.press(env.window, input);
+                controls.update(values.ZERO_FRAME_SECONDS);
+
+                const pausedYaw = target.rotation.y;
+                const cameraZ   = camera.position.z;
+                controls.update(values.FRAME_SECONDS);
+
+                const movingYaw = target.rotation.y;
+
+                // Assert
+                assert.equal(pausedYaw, initialYaw);
+                assert.ok(Math.abs(cameraZ - orbit.expectedZ) < epsilon);
+                assert.equal(movingYaw, yaw);
+            } finally {
+                controls.dispose();
+            }
+        });
+    });
+}
 
 test("'ThirdPersonControls.updateTargetRotation' should keep idle yaw and face the signed movement direction", () => {
     ControlsTestFixtures.withEnvironment(env => {

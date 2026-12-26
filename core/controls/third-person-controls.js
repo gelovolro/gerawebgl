@@ -102,8 +102,10 @@ export class ThirdPersonControls extends KeyboardControls {
      * @override
      */
     [KEYBOARD_CONTROLS_SYMBOLS.APPLY_TARGET_ROTATION](target, movement) {
-        if (movement.isMoving) {
-            target.rotation.y = Math.atan2(movement.moveX, movement.moveZ);
+        const { moveX, moveZ, isMoving } = movement;
+
+        if (isMoving && (moveX !== MATH_COMMON_VALUES.ZERO || moveZ !== MATH_COMMON_VALUES.ZERO)) {
+            target.rotation.y = Math.atan2(moveX, moveZ);
         }
     }
 

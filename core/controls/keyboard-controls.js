@@ -244,12 +244,20 @@ export class KeyboardControls {
     #bobbingPhase = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE;
 
     /**
-     * Whether each movement, run and jump action is pressed.
+     * Whether each directional or jump action is pressed.
      *
      * @type {Map<string, boolean>}
      * @private
      */
     #actionStates = new Map();
+
+    /**
+     * Physical 'Shift' keys held for running, with a single fallback for key-only events.
+     *
+     * @type {Set<string>}
+     * @private
+     */
+    #pressedRunKeys = new Set();
 
     /**
      * Identifier of the currently captured pointer, or the reset value.
@@ -864,7 +872,7 @@ export class KeyboardControls {
      * @private
      */
     get #isRunning() {
-        return this.#actionStates.get(KeyboardControlsConstants.KEYBOARD_CONTROLS_ACTIONS.RUN) === true;
+        return this.#pressedRunKeys.size > MATH_COMMON_VALUES.ZERO;
     }
 
     /**
@@ -873,9 +881,8 @@ export class KeyboardControls {
      * @private
      */
     #resetInputStates() {
-        for (const action of Object.values(KeyboardControlsConstants.KEYBOARD_CONTROLS_ACTIONS)) {
-            this.#actionStates.set(action, false);
-        }
+        this.#actionStates.clear();
+        this.#pressedRunKeys.clear();
     }
 
     /**
@@ -1373,10 +1380,34 @@ export class KeyboardControls {
             return;
         }
 
-        this.#actionStates.set(action, isPressed);
+        action === KeyboardControlsConstants.KEYBOARD_CONTROLS_ACTIONS.RUN
+            ? this.#updateRunKeys(event.code, isPressed)
+            : this.#actionStates.set(action, isPressed);
 
         if (!isReservedInput) {
             event.preventDefault();
+        }
+    }
+
+    /**
+     * Tracks each Shift key once. An unidentified release clears the run state.
+     *
+     * @param {string | undefined} code - Physical key code when available.
+     * @param {boolean} isPressed       - 'true' for keydown, 'false' for keyup.
+     * @private
+     */
+    #updateRunKeys(code, isPressed) {
+        const codes      = KeyboardControlsConstants.KEYBOARD_CONTROLS_KEY_CODES;
+        const fallback   = KeyboardControlsConstants.KEYBOARD_CONTROLS_KEY_VALUES.RUN;
+        const isPhysical = code === codes.RUN || code === codes.RUN_RIGHT;
+
+        if (isPressed) {
+            this.#pressedRunKeys.add(isPhysical ? code : fallback);
+        } else if (isPhysical) {
+            this.#pressedRunKeys.delete(code);
+            this.#pressedRunKeys.delete(fallback);
+        } else {
+            this.#pressedRunKeys.clear();
         }
     }
 

@@ -168,6 +168,19 @@ class KeyboardControlsTestFixtures {
         KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS.KEY_UP
     ]);
 
+    static REPEATED_KEY  = Object.freeze({ repeat: true });
+    static FALLBACK_RUN  = Object.freeze({ key: KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS.RUN.key });
+    static SHIFT_RELEASE = Object.freeze([
+        Object.freeze({
+            released : KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS.RUN,
+            held     : KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS.RUN_RIGHT
+        }),
+        Object.freeze({
+            released : KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS.RUN_RIGHT,
+            held     : KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS.RUN
+        })
+    ]);
+
     static KEY_CASES = Object.freeze([
         KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS.FORWARD,
         KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS.BACKWARD,
@@ -563,6 +576,147 @@ test("'KeyboardControls' should apply walking, running and release movement corr
             assert.equal(runZ, KeyboardControlsTestFixtures.EXPECTED_RUN);
             assert.equal(up.defaultPrevented, true);
             assert.equal(controls.lastMovement.isMoving, false);
+        } finally {
+            controls.dispose();
+        }
+    });
+});
+
+for (const { released, held } of KeyboardControlsTestFixtures.SHIFT_RELEASE) {
+    test(`'KeyboardControls' should keep running after releasing ${released.code} while ${held.code} is held`, () => {
+        ControlsTestFixtures.withEnvironment(env => {
+            // Arrange
+            const keys         = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
+            const repeat       = KeyboardControlsTestFixtures.REPEATED_KEY;
+            const seconds      = KeyboardControlsTestFixtures.WALK_SECONDS;
+            const expectedRun  = KeyboardControlsTestFixtures.EXPECTED_RUN;
+            const expectedWalk = KeyboardControlsTestFixtures.EXPECTED_WALK;
+            const { controls } = KeyboardControlsTestFixtures.createControls(env);
+
+            try {
+                // Act
+                ControlsTestFixtures.press(env.window, keys.FORWARD);
+                ControlsTestFixtures.press(env.window, held);
+                ControlsTestFixtures.press(env.window, held, repeat);
+                ControlsTestFixtures.press(env.window, released);
+                ControlsTestFixtures.release(env.window, released);
+                controls.update(seconds);
+
+                const runningZ = controls.lastMovement.moveZ;
+
+                ControlsTestFixtures.release(env.window, held);
+                controls.update(seconds);
+
+                const walkingZ = controls.lastMovement.moveZ;
+
+                // Assert
+                assert.equal(runningZ, expectedRun);
+                assert.equal(walkingZ, expectedWalk);
+            } finally {
+                controls.dispose();
+            }
+        });
+    });
+}
+
+test("'KeyboardControls' should clear both 'Shift' keys on blur and disable", () => {
+    ControlsTestFixtures.withEnvironment(env => {
+        // Arrange
+        const keys         = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
+        const events       = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_EVENTS;
+        const seconds      = KeyboardControlsTestFixtures.WALK_SECONDS;
+        const expectedWalk = KeyboardControlsTestFixtures.EXPECTED_WALK;
+        const { controls } = KeyboardControlsTestFixtures.createControls(env);
+
+        try {
+            // Act
+            ControlsTestFixtures.press(env.window, keys.RUN);
+            ControlsTestFixtures.press(env.window, keys.RUN_RIGHT);
+            env.window.dispatch(events.WINDOW_BLUR);
+
+            ControlsTestFixtures.press(env.window, keys.FORWARD);
+            controls.update(seconds);
+            const afterBlur = controls.lastMovement.moveZ;
+
+            ControlsTestFixtures.press(env.window, keys.RUN);
+            ControlsTestFixtures.press(env.window, keys.RUN_RIGHT);
+            controls.setEnabled(false);
+            controls.setEnabled(true);
+
+            ControlsTestFixtures.press(env.window, keys.FORWARD);
+            controls.update(seconds);
+            const afterEnable = controls.lastMovement.moveZ;
+
+            // Assert
+            assert.equal(afterBlur, expectedWalk);
+            assert.equal(afterEnable, expectedWalk);
+        } finally {
+            controls.dispose();
+        }
+    });
+});
+
+test("'KeyboardControls' should stop running when only one 'Shift' event has a physical code", () => {
+    ControlsTestFixtures.withEnvironment(env => {
+        // Arrange
+        const keys         = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
+        const fallback     = KeyboardControlsTestFixtures.FALLBACK_RUN;
+        const physical     = { code: keys.RUN_RIGHT.code };
+        const seconds      = KeyboardControlsTestFixtures.WALK_SECONDS;
+        const expectedWalk = KeyboardControlsTestFixtures.EXPECTED_WALK;
+        const expectedRun  = KeyboardControlsTestFixtures.EXPECTED_RUN;
+        const { controls } = KeyboardControlsTestFixtures.createControls(env);
+
+        try {
+            // Act
+            ControlsTestFixtures.press(env.window, keys.FORWARD);
+            ControlsTestFixtures.press(env.window, physical);
+            controls.update(seconds);
+            const runningZ = controls.lastMovement.moveZ;
+
+            ControlsTestFixtures.release(env.window, fallback);
+            controls.update(seconds);
+            const afterFallback = controls.lastMovement.moveZ;
+
+            ControlsTestFixtures.press(env.window, fallback);
+            ControlsTestFixtures.release(env.window, physical);
+            controls.update(seconds);
+            const afterPhysical = controls.lastMovement.moveZ;
+
+            // Assert
+            assert.equal(runningZ, expectedRun);
+            assert.equal(afterFallback, expectedWalk);
+            assert.equal(afterPhysical, expectedWalk);
+        } finally {
+            controls.dispose();
+        }
+    });
+});
+
+test("'KeyboardControls' should start and stop running with a 'Shift' key without a physical code", () => {
+    ControlsTestFixtures.withEnvironment(env => {
+        // Arrange
+        const keys         = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_KEYS;
+        const shift        = KeyboardControlsTestFixtures.FALLBACK_RUN;
+        const seconds      = KeyboardControlsTestFixtures.WALK_SECONDS;
+        const expectedRun  = KeyboardControlsTestFixtures.EXPECTED_RUN;
+        const expectedWalk = KeyboardControlsTestFixtures.EXPECTED_WALK;
+        const { controls } = KeyboardControlsTestFixtures.createControls(env);
+
+        try {
+            // Act
+            ControlsTestFixtures.press(env.window, keys.FORWARD);
+            ControlsTestFixtures.press(env.window, shift);
+            controls.update(seconds);
+            const runningZ = controls.lastMovement.moveZ;
+
+            ControlsTestFixtures.release(env.window, shift);
+            controls.update(seconds);
+            const walkingZ = controls.lastMovement.moveZ;
+
+            // Assert
+            assert.equal(runningZ, expectedRun);
+            assert.equal(walkingZ, expectedWalk);
         } finally {
             controls.dispose();
         }

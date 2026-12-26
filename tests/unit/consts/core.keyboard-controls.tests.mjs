@@ -268,7 +268,9 @@ test("'KeyboardControls' lookup tables should match the complete independent key
     );
     /* eslint-enable indent */
 
-    expectedKeyLookup[expectedKeys.SPACEBAR] = expectedActions.JUMP;
+    expectedCodes.RUN_RIGHT                     = testKeys.RUN_RIGHT.code;
+    expectedCodeLookup[expectedCodes.RUN_RIGHT] = expectedActions.RUN;
+    expectedKeyLookup[expectedKeys.SPACEBAR]    = expectedActions.JUMP;
 
     // Act
     const actualActions    = KeyboardControlsConstants.KEYBOARD_CONTROLS_ACTIONS;
