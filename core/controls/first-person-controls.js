@@ -104,12 +104,13 @@ export class FirstPersonControls extends KeyboardControls {
      * Faces the camera yaw even when the target is standing still.
      *
      * @param {Object3D} target       - Controlled target.
-     * @param {MovementData} movement - Validated movement data.
+     * @param {MovementData} movement - Unused in the first-person view.
      * @param {number} azimuthRadians - Current yaw angle in radians.
      * @protected
      * @override
      */
     [KEYBOARD_CONTROLS_SYMBOLS.APPLY_TARGET_ROTATION](target, movement, azimuthRadians) {
+        void movement;
         target.rotation.y = azimuthRadians;
     }
 
