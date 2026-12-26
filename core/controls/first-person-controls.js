@@ -80,12 +80,16 @@ export class FirstPersonControls extends KeyboardControls {
             throw new RangeError(errors.POLAR_RANGE(names.CONTROLS));
         }
 
-        super(camera, target, element, {
-            ...options,
-            polarRadians,
-            minPolarRadians,
-            maxPolarRadians
-        }, config);
+        const fields = KeyboardControlsConstants.KEYBOARD_CONTROLS_OPTION_DEFAULTS;
+        const keyboardOptions = { polarRadians, minPolarRadians, maxPolarRadians };
+
+        for (const field of Object.keys(options)) {
+            if (Object.hasOwn(fields, field) && !Object.hasOwn(keyboardOptions, field)) {
+                keyboardOptions[field] = options[field];
+            }
+        }
+
+        super(camera, target, element, keyboardOptions, config);
 
         this.#eyeHeight = eyeHeight;
     }

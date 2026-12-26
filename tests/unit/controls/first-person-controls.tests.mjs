@@ -13,6 +13,14 @@ class FirstPersonControlsTestFixtures {
     static PITCH    = PersonControlsTestConstants.PERSON_CONTROLS_TEST_PITCH;
     static DEFAULTS = PersonControlsTestConstants.FIRST_PERSON_CONTROLS_EXPECTED_DEFAULTS;
 
+    static ACCESSOR_OPTIONS = Object.freeze({
+        eyeHeight       : 2,
+        polarRadians    : 0.25,
+        minPolarRadians : -0.5,
+        maxPolarRadians : 0.5,
+        moveSpeed       : 4
+    });
+
     static OMITTED_FIELDS = Object.freeze({
         eyeHeight       : undefined,
         polarRadians    : undefined,
@@ -58,6 +66,70 @@ class FirstPersonControlsTestFixtures {
         Object.freeze({ groundY: 2, eyeHeight: 1.75            , expectedY: 3.75 })
     ]);
 }
+
+test("'FirstPersonControls' should read each view and movement option once", () => {
+    ControlsTestFixtures.withEnvironment(env => {
+        // Arrange
+        const element  = env.createElement();
+        const camera   = new FirstPersonCamera();
+        const target   = new Object3D();
+        const fields   = FirstPersonControlsTestFixtures.ACCESSOR_OPTIONS;
+        const expected = Object.keys(fields).sort();
+        const options  = Object.create(null);
+        const reads    = [];
+        let controls   = null;
+
+        for (const [field, value] of Object.entries(fields)) {
+            Object.defineProperty(options, field, {
+                enumerable : true,
+
+                get() {
+                    reads.push(field);
+                    return value;
+                }
+            });
+        }
+
+        try {
+            // Act
+            controls = new FirstPersonControls(camera, target, element, options);
+
+            // Assert
+            assert.deepEqual(reads.sort(), expected);
+        } finally {
+            controls?.dispose();
+        }
+    });
+});
+
+test("'FirstPersonControls' should ignore getters for unknown options", () => {
+    ControlsTestFixtures.withEnvironment(env => {
+        // Arrange
+        const element = env.createElement();
+        const camera  = new FirstPersonCamera();
+        const target  = new Object3D();
+        const values  = KeyboardControlsTestConstants.KEYBOARD_CONTROLS_TEST_VALUES;
+        let reads     = values.ZERO;
+        let controls  = null;
+
+        const options = {
+            get unrelated() {
+                reads += values.GETTER_READ_INCREMENT;
+                return undefined;
+            }
+        };
+
+        try {
+            // Act
+            controls = new FirstPersonControls(camera, target, element, options);
+
+            // Assert
+            assert.equal(reads, values.ZERO);
+        } finally {
+            controls?.dispose();
+        }
+    });
+});
 
 test("'FirstPersonControls' should use eye height and clamp pitch to the inclusive first-person bounds", () => {
     ControlsTestFixtures.withEnvironment(env => {
