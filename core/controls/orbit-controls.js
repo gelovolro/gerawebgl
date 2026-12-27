@@ -4,6 +4,7 @@ import { ECMASCRIPT_TYPEOF_RESULTS } from '../constants/ecmascript-types.js';
 import { MATH_COMMON_VALUES }        from '../constants/math.js';
 import { Camera }                    from '../scene/camera.js';
 import { Vector3 }                   from '../math/vector3.js';
+import { TouchActionClaims }         from './touch-action-claims.js';
 
 /**
  * Orbit controller, that rotates a camera around a target point.
@@ -133,6 +134,14 @@ export class OrbitControls {
     #isDirty = true;
 
     /**
+     * Prevents repeated disposal from releasing another controller's claim.
+     *
+     * @type {boolean}
+     * @private
+     */
+    #isDisposed = false;
+
+    /**
      * Captured pointer id used during dragging.
      *
      * @type {number}
@@ -207,7 +216,7 @@ export class OrbitControls {
     /**
      * @param {Camera}      camera                         - Controlled camera instance.
      * @param {HTMLElement} element                        - DOM element that receives input (usually the canvas).
-     * @param {Object}      [options]                      - Orbit options (plain object).
+     * @param {Object}      [options]                      - Orbit options (plain object). All numeric options must be finite.
      * @param {number}      [options.targetX=0]            - Orbit target X component.
      * @param {number}      [options.targetY=0]            - Orbit target Y component.
      * @param {number}      [options.targetZ=0]            - Orbit target Z component.
@@ -220,6 +229,8 @@ export class OrbitControls {
      * @param {number}      [options.maxPolarRadians=1.5]  - Maximum pitch angle in radians.
      * @param {number}      [options.rotationSpeed=1.0]    - Rotation speed multiplier.
      * @param {number}      [options.zoomSpeed=1.0]        - Zoom speed multiplier.
+     * @throws {TypeError}  For invalid arguments or coordinate types.
+     * @throws {RangeError} For non-finite numbers, invalid bounds or invalid speeds.
      */
     constructor(camera, element, options = {}) {
         const defaults = OrbitControlsConstants.ORBIT_CONTROLS_DEFAULTS;
@@ -264,6 +275,14 @@ export class OrbitControls {
             throw new TypeError(errors.DISTANCE_TYPE);
         }
 
+        if (!Number.isFinite(targetX) || !Number.isFinite(targetY) || !Number.isFinite(targetZ)) {
+            throw new RangeError(errors.TARGET_FINITE);
+        }
+
+        if (!Number.isFinite(distance) || !Number.isFinite(minDistance) || !Number.isFinite(maxDistance)) {
+            throw new RangeError(errors.DISTANCE_FINITE);
+        }
+
         if (distance    <= MATH_COMMON_VALUES.ZERO ||
             minDistance <= MATH_COMMON_VALUES.ZERO ||
             maxDistance <= MATH_COMMON_VALUES.ZERO) {
@@ -281,15 +300,20 @@ export class OrbitControls {
             throw new TypeError(errors.ANGLE_TYPE);
         }
 
+        if (!Number.isFinite(azimuthRadians) || !Number.isFinite(polarRadians) ||
+            !Number.isFinite(minPolarRadians) || !Number.isFinite(maxPolarRadians)) {
+            throw new RangeError(errors.ANGLE_FINITE);
+        }
+
         if (minPolarRadians > maxPolarRadians) {
             throw new RangeError(errors.POLAR_RANGE);
         }
 
-        if (typeof rotationSpeed !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || rotationSpeed <= MATH_COMMON_VALUES.ZERO) {
+        if (!Number.isFinite(rotationSpeed) || rotationSpeed <= MATH_COMMON_VALUES.ZERO) {
             throw new RangeError(errors.ROTATION_SPEED);
         }
 
-        if (typeof zoomSpeed !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || zoomSpeed <= MATH_COMMON_VALUES.ZERO) {
+        if (!Number.isFinite(zoomSpeed) || zoomSpeed <= MATH_COMMON_VALUES.ZERO) {
             throw new RangeError(errors.ZOOM_SPEED);
         }
 
@@ -306,10 +330,6 @@ export class OrbitControls {
         this.#distance        = OrbitControls.#clamp(distance, minDistance, maxDistance);
         this.#polarRadians    = OrbitControls.#clamp(polarRadians, minPolarRadians, maxPolarRadians);
 
-        const events                    = OrbitControlsConstants.ORBIT_CONTROLS_EVENTS;
-        const wheelOptions              = OrbitControlsConstants.ORBIT_CONTROLS_WHEEL_OPTIONS;
-        this.#element.style.touchAction = ControlsConstants.CONTROLS_DOM.TOUCH_ACTION_NONE;
-
         this.#onPointerDown = (event) => this.#handlePointerDown(event);
         this.#onPointerMove = (event) => this.#handlePointerMove(event);
         this.#onPointerEnd  = (event) => this.#handlePointerEnd(event);
@@ -317,14 +337,14 @@ export class OrbitControls {
         this.#onContextMenu = (event) => event.preventDefault();
         this.#onWindowBlur  = ()      => this.#releasePointerCapture();
 
-        window.addEventListener(events.POINTER_MOVE                , this.#onPointerMove);
-        window.addEventListener(events.POINTER_UP                  , this.#onPointerEnd);
-        window.addEventListener(events.POINTER_CANCEL              , this.#onPointerEnd);
-        window.addEventListener(events.WINDOW_BLUR                 , this.#onWindowBlur);
-        this.#element.addEventListener(events.POINTER_DOWN         , this.#onPointerDown);
-        this.#element.addEventListener(events.LOST_POINTER_CAPTURE , this.#onPointerEnd);
-        this.#element.addEventListener(events.WHEEL                , this.#onWheel, wheelOptions);
-        this.#element.addEventListener(events.CONTEXT_MENU         , this.#onContextMenu);
+        TouchActionClaims.acquire(element);
+
+        try {
+            this.#updateEventListeners(ControlsConstants.CONTROLS_LISTENER_METHODS.ADD);
+        } catch (error) {
+            this.#releaseInput();
+            throw error;
+        }
     }
 
     /**
@@ -351,12 +371,18 @@ export class OrbitControls {
      * @param {number} x - Target X component.
      * @param {number} y - Target Y component.
      * @param {number} z - Target Z component.
+     * @throws {TypeError}  For non-numeric components.
+     * @throws {RangeError} For non-finite components.
      */
     setTarget(x, y, z) {
         if (typeof x !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER ||
             typeof y !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER ||
             typeof z !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
             throw new TypeError(OrbitControlsConstants.ORBIT_CONTROLS_ERRORS.SET_TARGET_TYPE);
+        }
+
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+            throw new RangeError(OrbitControlsConstants.ORBIT_CONTROLS_ERRORS.SET_TARGET_FINITE);
         }
 
         this.#target.set(x, y, z);
@@ -379,6 +405,8 @@ export class OrbitControls {
 
     /**
      * Applies the current orbit state to the camera (position + rotation).
+     *
+     * @throws {RangeError} If the computed camera position is not finite.
      */
     update() {
         if (this.#isDirty !== true) {
@@ -399,9 +427,13 @@ export class OrbitControls {
         const cameraY = target.y - (sinPolar * distance);
         const cameraZ = target.z + (cosAzimuth * cosPolar * distance);
         const camera  = this.#camera;
+
+        if (!Number.isFinite(cameraX) || !Number.isFinite(cameraY) || !Number.isFinite(cameraZ)) {
+            throw new RangeError(OrbitControlsConstants.ORBIT_CONTROLS_ERRORS.POSITION_FINITE);
+        }
+
         camera.position.set(cameraX, cameraY, cameraZ);
         camera.rotation.set(polar, azimuth, OrbitControlsConstants.ORBIT_CONTROLS_DEFAULTS.CAMERA_ROLL_RADIANS);
-
         this.#isDirty = false;
     }
 
@@ -451,20 +483,48 @@ export class OrbitControls {
      * Removes input listeners and releases any active pointer capture.
      */
     dispose() {
+        if (this.#isDisposed) {
+            return;
+        }
+
+        this.#isDisposed = true;
+        this.#releaseInput();
+    }
+
+    /**
+     * Releases input resources after disposal or incomplete registration.
+     *
+     * @private
+     */
+    #releaseInput() {
+        try {
+            this.#updateEventListeners(ControlsConstants.CONTROLS_LISTENER_METHODS.REMOVE);
+            this.#releasePointerCapture();
+        } finally {
+            TouchActionClaims.release(this.#element);
+        }
+    }
+
+    /**
+     * Registers or removes the same handlers with the same wheel options.
+     *
+     * @param {string} method - EventTarget listener method.
+     * @private
+     */
+    #updateEventListeners(method) {
         const events       = OrbitControlsConstants.ORBIT_CONTROLS_EVENTS;
         const wheelOptions = OrbitControlsConstants.ORBIT_CONTROLS_WHEEL_OPTIONS;
+        const element      = this.#element;
 
-        window.removeEventListener(events.POINTER_MOVE                , this.#onPointerMove);
-        window.removeEventListener(events.POINTER_UP                  , this.#onPointerEnd);
-        window.removeEventListener(events.POINTER_CANCEL              , this.#onPointerEnd);
-        window.removeEventListener(events.WINDOW_BLUR                 , this.#onWindowBlur);
+        window[method](events.POINTER_MOVE   , this.#onPointerMove);
+        window[method](events.POINTER_UP     , this.#onPointerEnd);
+        window[method](events.POINTER_CANCEL , this.#onPointerEnd);
+        window[method](events.WINDOW_BLUR    , this.#onWindowBlur);
 
-        this.#element.removeEventListener(events.POINTER_DOWN         , this.#onPointerDown);
-        this.#element.removeEventListener(events.LOST_POINTER_CAPTURE , this.#onPointerEnd);
-        this.#element.removeEventListener(events.WHEEL                , this.#onWheel, wheelOptions);
-        this.#element.removeEventListener(events.CONTEXT_MENU         , this.#onContextMenu);
-
-        this.#releasePointerCapture();
+        element[method](events.POINTER_DOWN         , this.#onPointerDown);
+        element[method](events.LOST_POINTER_CAPTURE , this.#onPointerEnd);
+        element[method](events.WHEEL                , this.#onWheel, wheelOptions);
+        element[method](events.CONTEXT_MENU         , this.#onContextMenu);
     }
 
     /**
@@ -491,6 +551,10 @@ export class OrbitControls {
             return;
         }
 
+        if (!Number.isFinite(event.pointerId) || !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) {
+            return;
+        }
+
         this.#element.setPointerCapture(event.pointerId);
         this.#capturedPointerId = event.pointerId;
         this.#previousPointerX  = event.clientX;
@@ -511,19 +575,26 @@ export class OrbitControls {
             return;
         }
 
-        const deltaX = event.clientX - this.#previousPointerX;
-        const deltaY = event.clientY - this.#previousPointerY;
-        this.#previousPointerX = event.clientX;
-        this.#previousPointerY = event.clientY;
+        const { clientX, clientY } = event;
 
-        const rotationStep    = ControlsConstants.CONTROLS_POINTER.ROTATION_RADIANS_PER_PIXEL * this.#rotationSpeed;
-        this.#azimuthRadians -= deltaX * rotationStep;
-        this.#polarRadians   -= deltaY * rotationStep;
-        this.#polarRadians    = OrbitControls.#clamp(
-            this.#polarRadians,
-            this.#minPolarRadians,
-            this.#maxPolarRadians
-        );
+        if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
+            return;
+        }
+
+        const deltaX       = clientX - this.#previousPointerX;
+        const deltaY       = clientY - this.#previousPointerY;
+        const rotationStep = ControlsConstants.CONTROLS_POINTER.ROTATION_RADIANS_PER_PIXEL * this.#rotationSpeed;
+        const azimuth      = this.#azimuthRadians - deltaX * rotationStep;
+        const polar        = this.#polarRadians   - deltaY * rotationStep;
+
+        if (!Number.isFinite(azimuth) || !Number.isFinite(polar)) {
+            return;
+        }
+
+        this.#previousPointerX = clientX;
+        this.#previousPointerY = clientY;
+        this.#azimuthRadians   = azimuth;
+        this.#polarRadians     = OrbitControls.#clamp(polar, this.#minPolarRadians, this.#maxPolarRadians);
 
         this.#markDirty();
         event.preventDefault();
@@ -568,13 +639,17 @@ export class OrbitControls {
     #handleWheel(event) {
         const delta = event.deltaY;
 
-        if (typeof delta !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+        if (!Number.isFinite(delta)) {
             return;
         }
 
         const multiplier    = OrbitControlsConstants.ORBIT_CONTROLS_VALUES.WHEEL_DISTANCE_MULTIPLIER;
         const distanceDelta = delta * this.#zoomSpeed * multiplier;
         const nextDistance  = this.#distance + distanceDelta;
+
+        if (!Number.isFinite(nextDistance)) {
+            return;
+        }
 
         this.#distance = OrbitControls.#clamp(nextDistance, this.#minDistance, this.#maxDistance);
         this.#markDirty();

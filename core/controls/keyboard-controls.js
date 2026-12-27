@@ -4,6 +4,7 @@ import { ECMASCRIPT_TYPEOF_RESULTS }  from '../constants/ecmascript-types.js';
 import { MATH_COMMON_VALUES }         from '../constants/math.js';
 import { Camera }                     from '../scene/camera.js';
 import { Object3D }                   from '../scene/object3d.js';
+import { TouchActionClaims }          from './touch-action-claims.js';
 
 /**
  * Options used by {@link KeyboardControls}.
@@ -85,14 +86,6 @@ import { Object3D }                   from '../scene/object3d.js';
  */
 
 /**
- * Original element touch configuration and its controller reference count.
- *
- * @typedef {Object} KeyboardControlsTouchActionClaim
- * @property {string} original   - Touch-action value before the first controller was attached.
- * @property {number} references - Number of controllers attached to the element.
- */
-
-/**
  * Cached event callbacks used for symmetric listener registration and removal.
  *
  * @typedef {Object} KeyboardControlsEventHandlers
@@ -138,14 +131,6 @@ export class KeyboardControls {
      * @private
      */
     static #sharedMovementStates = new WeakMap();
-
-    /**
-     * Original touch-action values, shared by controls attached to one element.
-     *
-     * @type {WeakMap<HTMLElement, KeyboardControlsTouchActionClaim>}
-     * @private
-     */
-    static #touchActionClaims = new WeakMap();
 
     /**
      * Controlled camera instance.
@@ -340,8 +325,8 @@ export class KeyboardControls {
 
         this.#configureOptions(options);
         this.#movementState = KeyboardControls.#acquireMovementState(target, this.#settings.groundY);
-        KeyboardControls.#acquireTouchAction(element);
 
+        TouchActionClaims.acquire(element);
         this.#resetInputStates();
         this.#initializeEventHandlers();
 
@@ -814,44 +799,6 @@ export class KeyboardControls {
     }
 
     /**
-     * Tracks touch-action overrides shared by controls on one element.
-     *
-     * @param {HTMLElement} element - Controls element.
-     * @private
-     */
-    static #acquireTouchAction(element) {
-        let claim = KeyboardControls.#touchActionClaims.get(element);
-
-        if (!claim) {
-            claim = {
-                original   : element.style.touchAction,
-                references : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE
-            };
-
-            KeyboardControls.#touchActionClaims.set(element, claim);
-            element.style.touchAction = KeyboardControlsConstants.KEYBOARD_CONTROLS_DOM.TOUCH_ACTION_NONE;
-        }
-
-        claim.references += MATH_COMMON_VALUES.UNIT;
-    }
-
-    /**
-     * Restores the original touch-action after the last controller is removed.
-     *
-     * @param {HTMLElement} element - Controls element.
-     * @private
-     */
-    static #releaseTouchAction(element) {
-        const claim       = KeyboardControls.#touchActionClaims.get(element);
-        claim.references -= MATH_COMMON_VALUES.UNIT;
-
-        if (claim.references === KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE) {
-            element.style.touchAction = claim.original;
-            KeyboardControls.#touchActionClaims.delete(element);
-        }
-    }
-
-    /**
      * Ignores movement shortcuts while the user is editing text.
      *
      * @param {EventTarget | null} target - Keyboard event target.
@@ -896,7 +843,7 @@ export class KeyboardControls {
      */
     #releaseSharedResources() {
         KeyboardControls.#releaseMovementState(this.#target);
-        KeyboardControls.#releaseTouchAction(this.#element);
+        TouchActionClaims.release(this.#element);
     }
 
     /**

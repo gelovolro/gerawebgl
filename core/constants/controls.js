@@ -22,3 +22,9 @@ export const CONTROLS_POINTER = Object.freeze({
 export const CONTROLS_DOM = Object.freeze({
     TOUCH_ACTION_NONE : 'none'
 });
+
+// Methods used to attach and detach input handlers
+export const CONTROLS_LISTENER_METHODS = Object.freeze({
+    ADD    : 'addEventListener',
+    REMOVE : 'removeEventListener'
+});

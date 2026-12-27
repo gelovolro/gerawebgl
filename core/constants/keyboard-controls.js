@@ -45,10 +45,7 @@ export const KEYBOARD_CONTROLS_OPTION_BOUND_RULES = Object.freeze([
 ]);
 
 // EventTarget methods used for symmetric registration and cleanup
-export const KEYBOARD_CONTROLS_LISTENER_METHODS = Object.freeze({
-    ADD    : 'addEventListener',
-    REMOVE : 'removeEventListener'
-});
+export const KEYBOARD_CONTROLS_LISTENER_METHODS = ControlsConstants.CONTROLS_LISTENER_METHODS;
 
 // Handler method names retained in public validation errors
 export const KEYBOARD_CONTROLS_HANDLER_NAMES = Object.freeze({
