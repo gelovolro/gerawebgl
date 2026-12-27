@@ -20,6 +20,7 @@ class OrbitControlsTestFixtures {
 
     static DEFAULT_ROTATION = Object.freeze([-0.6, 0.7, 0]);
     static ORIGIN           = Object.freeze([0, 0, 0]);
+    static SHIFTED_TARGET   = Object.freeze([-4, 0, 0]);
     static TARGET           = Object.freeze([1, 2, 3]);
     static POSITION         = Object.freeze([1, 2, 9]);
     static OBLIQUE_POSITION = Object.freeze([4.464101615137754, 0, 3]);
@@ -231,6 +232,92 @@ test("'OrbitControls.update' should track the target and skip unchanged frames a
         assert.equal(cleanX, shiftedX);
         assert.deepEqual(replacement, expected);
         assert.equal(next.position.x, shiftedX);
+    });
+});
+
+test("'OrbitControls.update' should track direct changes without replacing the target callback", () => {
+    OrbitControlsTestFixtures.withControls(({ controls, camera }) => {
+        // Arrange
+        const target   = controls.target;
+        const shiftedX = OrbitControlsTestFixtures.SHIFTED_X;
+        const expected = OrbitControlsTestFixtures.POSITION;
+        const changes  = [];
+
+        // Synchronize the camera and clear the initial dirty flag before testing target changes
+        controls.update();
+        target.setOnChange(() => changes.push(OrbitControlsTestFixtures.components(target)));
+
+        // Act
+        target.x = shiftedX;
+        controls.update();
+
+        const actualX = camera.position.x;
+        target.set(...OrbitControlsTestFixtures.TARGET);
+        controls.update();
+
+        const position = OrbitControlsTestFixtures.components(camera.position);
+        camera.position.x = shiftedX;
+        controls.update();
+
+        // Assert
+        assert.equal(actualX, shiftedX);
+        assert.deepEqual(position, expected);
+        assert.equal(camera.position.x, shiftedX);
+        assert.deepEqual(changes, [OrbitControlsTestFixtures.SHIFTED_TARGET, OrbitControlsTestFixtures.TARGET]);
+    });
+});
+
+test("'OrbitControls.update' should detect individual target changes after clearing the callback", () => {
+    OrbitControlsTestFixtures.withControls(({ controls, camera }) => {
+        // Arrange
+        const target    = controls.target;
+        const [x, y, z] = OrbitControlsTestFixtures.TARGET;
+        const expected  = OrbitControlsTestFixtures.POSITION;
+
+        // Synchronize the camera and clear the initial dirty flag before testing target changes
+        controls.update();
+        target.setOnChange(null);
+
+        // Act
+        target.x = x;
+        controls.update();
+
+        const actualX = camera.position.x;
+        target.y = y;
+        controls.update();
+
+        const actualY = camera.position.y;
+        target.z = z;
+        controls.update();
+
+        const actualZ = camera.position.z;
+
+        // Assert
+        assert.deepEqual([actualX, actualY, actualZ], expected);
+    });
+});
+
+test("'OrbitControls.update' should retry invalid target coordinates until corrected", () => {
+    OrbitControlsTestFixtures.withControls(({ controls, camera }) => {
+        // Arrange
+        const target   = controls.target;
+        const shiftedX = OrbitControlsTestFixtures.SHIFTED_X;
+
+        // Synchronize the camera and clear the initial dirty flag before testing target changes
+        controls.update();
+        target.setOnChange(null);
+
+        const previous = OrbitControlsTestFixtures.components(camera.position);
+
+        // Act & Assert
+        target.x = Number.POSITIVE_INFINITY;
+        assert.throws(() => controls.update(), RangeError);
+        assert.throws(() => controls.update(), RangeError);
+        assert.deepEqual(OrbitControlsTestFixtures.components(camera.position), previous);
+
+        target.x = shiftedX;
+        controls.update();
+        assert.equal(camera.position.x, shiftedX);
     });
 });
 

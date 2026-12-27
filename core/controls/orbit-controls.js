@@ -38,12 +38,36 @@ export class OrbitControls {
     /**
      * Orbit target (point in world space that the camera looks at).
      *
-     * Changing the returned vector via `.target.x = ...` will automatically mark controls as dirty.
+     * Direct changes are detected during update independently of the vector callback.
      *
      * @type {Vector3}
      * @private
      */
     #target;
+
+    /**
+     * Target X component used by the last successful camera update.
+     *
+     * @type {number}
+     * @private
+     */
+    #lastTargetX = MATH_COMMON_VALUES.ZERO;
+
+    /**
+     * Target Y component used by the last successful camera update.
+     *
+     * @type {number}
+     * @private
+     */
+    #lastTargetY = MATH_COMMON_VALUES.ZERO;
+
+    /**
+     * Target Z component used by the last successful camera update.
+     *
+     * @type {number}
+     * @private
+     */
+    #lastTargetZ = MATH_COMMON_VALUES.ZERO;
 
     /**
      * Orbit distance from the target.
@@ -326,7 +350,7 @@ export class OrbitControls {
         this.#maxPolarRadians = maxPolarRadians;
         this.#rotationSpeed   = rotationSpeed;
         this.#zoomSpeed       = zoomSpeed;
-        this.#target          = new Vector3(targetX, targetY, targetZ, () => this.#markDirty());
+        this.#target          = new Vector3(targetX, targetY, targetZ);
         this.#distance        = OrbitControls.#clamp(distance, minDistance, maxDistance);
         this.#polarRadians    = OrbitControls.#clamp(polarRadians, minPolarRadians, maxPolarRadians);
 
@@ -350,7 +374,7 @@ export class OrbitControls {
     /**
      * Orbit target (the point camera looks at).
      *
-     * @returns {Vector3} - Mutable target vector (changes mark controls as dirty).
+     * @returns {Vector3} - Mutable target vector. Its change callback is available to the caller.
      */
     get target() {
         return this.#target;
@@ -409,11 +433,17 @@ export class OrbitControls {
      * @throws {RangeError} If the computed camera position is not finite.
      */
     update() {
-        if (this.#isDirty !== true) {
+        const targetX = this.#target.x;
+        const targetY = this.#target.y;
+        const targetZ = this.#target.z;
+
+        if (!this.#isDirty &&
+            targetX === this.#lastTargetX &&
+            targetY === this.#lastTargetY &&
+            targetZ === this.#lastTargetZ) {
             return;
         }
 
-        const target   = this.#target;
         const distance = this.#distance;
         const azimuth  = this.#azimuthRadians;
         const polar    = this.#polarRadians;
@@ -423,9 +453,9 @@ export class OrbitControls {
         const sinAzimuth = Math.sin(azimuth);
         const cosAzimuth = Math.cos(azimuth);
 
-        const cameraX = target.x + (sinAzimuth * cosPolar * distance);
-        const cameraY = target.y - (sinPolar * distance);
-        const cameraZ = target.z + (cosAzimuth * cosPolar * distance);
+        const cameraX = targetX + (sinAzimuth * cosPolar * distance);
+        const cameraY = targetY - (sinPolar * distance);
+        const cameraZ = targetZ + (cosAzimuth * cosPolar * distance);
         const camera  = this.#camera;
 
         if (!Number.isFinite(cameraX) || !Number.isFinite(cameraY) || !Number.isFinite(cameraZ)) {
@@ -434,7 +464,11 @@ export class OrbitControls {
 
         camera.position.set(cameraX, cameraY, cameraZ);
         camera.rotation.set(polar, azimuth, OrbitControlsConstants.ORBIT_CONTROLS_DEFAULTS.CAMERA_ROLL_RADIANS);
-        this.#isDirty = false;
+
+        this.#lastTargetX = targetX;
+        this.#lastTargetY = targetY;
+        this.#lastTargetZ = targetZ;
+        this.#isDirty     = false;
     }
 
     /**
