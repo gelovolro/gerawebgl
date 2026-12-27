@@ -313,12 +313,20 @@ export class OrbitControls {
     #onPointerMove;
 
     /**
-     * Cached pointerup handler reference used for `removeEventListener`.
+     * Shared handler for pointer release, cancellation and loss of capture.
      *
      * @type {function(PointerEvent): void}
      * @private
      */
-    #onPointerUp;
+    #onPointerEnd;
+
+    /**
+     * Ends the current drag when the window loses focus.
+     *
+     * @type {function(): void}
+     * @private
+     */
+    #onWindowBlur;
 
     /**
      * Cached wheel handler reference used for `removeEventListener`.
@@ -422,31 +430,35 @@ export class OrbitControls {
 
         this.#camera          = camera;
         this.#element         = element;
-        this.#target          = new Vector3(targetX, targetY, targetZ, () => this.#markDirty());
-        this.#distance        = OrbitControls.#clamp(distance, minDistance, maxDistance);
         this.#minDistance     = minDistance;
         this.#maxDistance     = maxDistance;
         this.#azimuthRadians  = azimuthRadians;
-        this.#polarRadians    = OrbitControls.#clamp(polarRadians, minPolarRadians, maxPolarRadians);
         this.#minPolarRadians = minPolarRadians;
         this.#maxPolarRadians = maxPolarRadians;
         this.#rotationSpeed   = rotationSpeed;
         this.#zoomSpeed       = zoomSpeed;
+        this.#target          = new Vector3(targetX, targetY, targetZ, () => this.#markDirty());
+        this.#distance        = OrbitControls.#clamp(distance, minDistance, maxDistance);
+        this.#polarRadians    = OrbitControls.#clamp(polarRadians, minPolarRadians, maxPolarRadians);
 
         // Disable browser gestures on touch devices for the given element:
         this.#element.style.touchAction = 'none';
 
-        this.#onPointerDown  = (event) => this.#handlePointerDown(event);
-        this.#onPointerMove  = (event) => this.#handlePointerMove(event);
-        this.#onPointerUp    = (event) => this.#handlePointerUp(event);
-        this.#onWheel        = (event) => this.#handleWheel(event);
-        this.#onContextMenu  = (event) => event.preventDefault();
+        this.#onPointerDown = (event) => this.#handlePointerDown(event);
+        this.#onPointerMove = (event) => this.#handlePointerMove(event);
+        this.#onPointerEnd  = (event) => this.#handlePointerEnd(event);
+        this.#onWheel       = (event) => this.#handleWheel(event);
+        this.#onContextMenu = (event) => event.preventDefault();
+        this.#onWindowBlur  = ()      => this.#releasePointerCapture();
 
-        this.#element.addEventListener('pointerdown' , this.#onPointerDown);
-        window.addEventListener('pointermove'        , this.#onPointerMove);
-        window.addEventListener('pointerup'          , this.#onPointerUp);
-        this.#element.addEventListener('wheel'       , this.#onWheel, WHEEL_LISTENER_OPTIONS);
-        this.#element.addEventListener('contextmenu' , this.#onContextMenu);
+        window.addEventListener('pointermove'               , this.#onPointerMove);
+        window.addEventListener('pointerup'                 , this.#onPointerEnd);
+        window.addEventListener('pointercancel'             , this.#onPointerEnd);
+        window.addEventListener('blur'                      , this.#onWindowBlur);
+        this.#element.addEventListener('pointerdown'        , this.#onPointerDown);
+        this.#element.addEventListener('lostpointercapture' , this.#onPointerEnd);
+        this.#element.addEventListener('wheel'              , this.#onWheel, WHEEL_LISTENER_OPTIONS);
+        this.#element.addEventListener('contextmenu'        , this.#onContextMenu);
     }
 
     /**
@@ -505,21 +517,23 @@ export class OrbitControls {
             return;
         }
 
-        const target     = this.#target;
-        const distance   = this.#distance;
-        const azimuth    = this.#azimuthRadians;
-        const polar      = this.#polarRadians;
+        const target   = this.#target;
+        const distance = this.#distance;
+        const azimuth  = this.#azimuthRadians;
+        const polar    = this.#polarRadians;
+
         const cosPolar   = Math.cos(polar);
         const sinPolar   = Math.sin(polar);
         const sinAzimuth = Math.sin(azimuth);
         const cosAzimuth = Math.cos(azimuth);
-        const cameraX    = target.x + (sinAzimuth * cosPolar * distance);
-        const cameraY    = target.y - (sinPolar * distance);
-        const cameraZ    = target.z + (cosAzimuth * cosPolar * distance);
-        const camera     = this.#camera;
 
+        const cameraX = target.x + (sinAzimuth * cosPolar * distance);
+        const cameraY = target.y - (sinPolar * distance);
+        const cameraZ = target.z + (cosAzimuth * cosPolar * distance);
+        const camera  = this.#camera;
         camera.position.set(cameraX, cameraY, cameraZ);
         camera.rotation.set(polar, azimuth, DEFAULT_CAMERA_ROLL_RADIANS);
+
         this.#isDirty = false;
     }
 
@@ -551,9 +565,8 @@ export class OrbitControls {
 
         this.#rotationEnabled = enabled;
 
-        if (!enabled && this.#capturedPointerId !== POINTER_ID_RESET_VALUE) {
-            this.#element.releasePointerCapture(this.#capturedPointerId);
-            this.#capturedPointerId = POINTER_ID_RESET_VALUE;
+        if (!enabled) {
+            this.#releasePointerCapture();
         }
     }
 
@@ -567,15 +580,20 @@ export class OrbitControls {
     }
 
     /**
-     * Disposes the controller by removing all event listeners.
+     * Removes input listeners and releases any active pointer capture.
      */
     dispose() {
-        this.#element.removeEventListener('pointerdown' , this.#onPointerDown);
-        window.removeEventListener('pointermove'        , this.#onPointerMove);
-        window.removeEventListener('pointerup'          , this.#onPointerUp);
-        this.#element.removeEventListener('wheel'       , this.#onWheel, WHEEL_LISTENER_OPTIONS);
-        this.#element.removeEventListener('contextmenu' , this.#onContextMenu);
-        this.#capturedPointerId = POINTER_ID_RESET_VALUE;
+        window.removeEventListener('pointermove'               , this.#onPointerMove);
+        window.removeEventListener('pointerup'                 , this.#onPointerEnd);
+        window.removeEventListener('pointercancel'             , this.#onPointerEnd);
+        window.removeEventListener('blur'                      , this.#onWindowBlur);
+
+        this.#element.removeEventListener('pointerdown'        , this.#onPointerDown);
+        this.#element.removeEventListener('lostpointercapture' , this.#onPointerEnd);
+        this.#element.removeEventListener('wheel'              , this.#onWheel, WHEEL_LISTENER_OPTIONS);
+        this.#element.removeEventListener('contextmenu'        , this.#onContextMenu);
+
+        this.#releasePointerCapture();
     }
 
     /**
@@ -602,10 +620,10 @@ export class OrbitControls {
             return;
         }
 
+        this.#element.setPointerCapture(event.pointerId);
         this.#capturedPointerId = event.pointerId;
         this.#previousPointerX  = event.clientX;
         this.#previousPointerY  = event.clientY;
-        this.#element.setPointerCapture(event.pointerId);
         event.preventDefault();
     }
 
@@ -644,13 +662,30 @@ export class OrbitControls {
      * @param {PointerEvent} event - Pointer event.
      * @private
      */
-    #handlePointerUp(event) {
+    #handlePointerEnd(event) {
         if (event.pointerId !== this.#capturedPointerId) {
             return;
         }
 
+        this.#releasePointerCapture();
+
+        if (event.type === 'pointerup') {
+            event.preventDefault();
+        }
+    }
+
+    /**
+     * Clears the active pointer before releasing capture to ignore nested capture loss events.
+     *
+     * @private
+     */
+    #releasePointerCapture() {
+        const pointerId         = this.#capturedPointerId;
         this.#capturedPointerId = POINTER_ID_RESET_VALUE;
-        event.preventDefault();
+
+        if (pointerId !== POINTER_ID_RESET_VALUE && this.#element.hasPointerCapture(pointerId)) {
+            this.#element.releasePointerCapture(pointerId);
+        }
     }
 
     /**
