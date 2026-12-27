@@ -462,13 +462,20 @@ export class OrbitControls {
             throw new RangeError(OrbitControlsConstants.ORBIT_CONTROLS_ERRORS.POSITION_FINITE);
         }
 
-        camera.position.set(cameraX, cameraY, cameraZ);
-        camera.rotation.set(polar, azimuth, OrbitControlsConstants.ORBIT_CONTROLS_DEFAULTS.CAMERA_ROLL_RADIANS);
+        // Consume this frame's request before camera callbacks can schedule another update
+        this.#isDirty = false;
+
+        try {
+            camera.position.set(cameraX, cameraY, cameraZ);
+            camera.rotation.set(polar, azimuth, OrbitControlsConstants.ORBIT_CONTROLS_DEFAULTS.CAMERA_ROLL_RADIANS);
+        } catch (error) {
+            this.#markDirty();
+            throw error;
+        }
 
         this.#lastTargetX = targetX;
         this.#lastTargetY = targetY;
         this.#lastTargetZ = targetZ;
-        this.#isDirty     = false;
     }
 
     /**

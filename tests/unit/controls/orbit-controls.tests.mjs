@@ -321,6 +321,52 @@ test("'OrbitControls.update' should retry invalid target coordinates until corre
     });
 });
 
+test("'OrbitControls.update' should apply a distance requested by the camera position callback on the next frame", () => {
+    OrbitControlsTestFixtures.withControls(({ controls, camera }) => {
+        // Arrange
+        const initial   = OrbitControlsTestFixtures.DEFAULT_DISTANCE;
+        const requested = OrbitControlsTestFixtures.OPTIONS.minDistance;
+
+        camera.position.setOnChange(() => {
+            camera.position.setOnChange(null);
+            controls.setDistance(requested);
+        });
+
+        // Act
+        controls.update();
+        const firstZ = camera.position.z;
+
+        controls.update();
+        const nextZ = camera.position.z;
+
+        // Assert
+        assert.equal(firstZ, initial);
+        assert.equal(nextZ, requested);
+    });
+});
+
+test("'OrbitControls.update' should retry a failed camera write without another distance change", () => {
+    OrbitControlsTestFixtures.withControls(({ controls, camera }) => {
+        // Arrange
+        const distance = OrbitControlsTestFixtures.OPTIONS.maxDistance;
+        const failure  = new Error('Camera position callback failed');
+
+        // Synchronize the camera before testing a distance change with an unchanged target
+        controls.update();
+        controls.setDistance(distance);
+        camera.position.setOnChange(() => { throw failure; });
+
+        // Act & Assert
+        assert.throws(() => controls.update(), error => error === failure);
+
+        camera.position.setOnChange(null);
+        camera.position.z = OrbitControlsTestFixtures.DEFAULT_DISTANCE;
+        controls.update();
+
+        assert.equal(camera.position.z, distance);
+    });
+});
+
 test("'OrbitControls.setDistance' should clamp the distance and ignore non-finite changes", () => {
     OrbitControlsTestFixtures.withControls(({ controls, camera }) => {
         // Arrange
