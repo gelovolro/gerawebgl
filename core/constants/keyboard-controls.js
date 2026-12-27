@@ -1,3 +1,4 @@
+import * as ControlsConstants        from './controls.js';
 import { ECMASCRIPT_TYPEOF_RESULTS } from './ecmascript-types.js';
 import { MATH_COMMON_VALUES }        from './math.js';
 
@@ -98,14 +99,12 @@ export const KEYBOARD_CONTROLS_OPTION_DEFAULTS = Object.freeze({
 
 // Pointer and movement calculation values
 export const KEYBOARD_CONTROLS_VALUES = Object.freeze({
-    ROTATION_RADIANS_PER_PIXEL : 0.005,
-    ROTATE_POINTER_BUTTON      : MATH_COMMON_VALUES.ZERO,
-    POINTER_ID_RESET           : -1,
-    FORWARD_INPUT              : MATH_COMMON_VALUES.UNIT,
-    BACKWARD_INPUT             : -1,
-    NONE                       : MATH_COMMON_VALUES.ZERO,
-    DEFAULT_SPEED_SCALE        : MATH_COMMON_VALUES.UNIT,
-    INPUT_EPSILON              : 0.0001
+    ...ControlsConstants.CONTROLS_POINTER,
+    FORWARD_INPUT       : MATH_COMMON_VALUES.UNIT,
+    NONE                : MATH_COMMON_VALUES.ZERO,
+    DEFAULT_SPEED_SCALE : MATH_COMMON_VALUES.UNIT,
+    BACKWARD_INPUT      : -1,
+    INPUT_EPSILON       : 0.0001
 });
 
 // Movement action identifiers
@@ -164,23 +163,17 @@ export const KEYBOARD_CONTROLS_KEY_TO_ACTION = Object.freeze({
 
 // DOM input event names
 export const KEYBOARD_CONTROLS_EVENTS = Object.freeze({
-    KEY_DOWN             : 'keydown',
-    KEY_UP               : 'keyup',
-    POINTER_DOWN         : 'pointerdown',
-    POINTER_MOVE         : 'pointermove',
-    POINTER_UP           : 'pointerup',
-    POINTER_CANCEL       : 'pointercancel',
-    LOST_POINTER_CAPTURE : 'lostpointercapture',
-    CONTEXT_MENU         : 'contextmenu',
-    WINDOW_BLUR          : 'blur'
+    KEY_DOWN : 'keydown',
+    KEY_UP   : 'keyup',
+    ...ControlsConstants.CONTROLS_EVENTS
 });
 
 // DOM properties used to filter and control browser input
 export const KEYBOARD_CONTROLS_DOM = Object.freeze({
-    TOUCH_ACTION_NONE : 'none',
-    INPUT             : 'INPUT',
-    TEXTAREA          : 'TEXTAREA',
-    SELECT            : 'SELECT'
+    ...ControlsConstants.CONTROLS_DOM,
+    INPUT    : 'INPUT',
+    TEXTAREA : 'TEXTAREA',
+    SELECT   : 'SELECT'
 });
 
 // Validation messages and contextual error factories
