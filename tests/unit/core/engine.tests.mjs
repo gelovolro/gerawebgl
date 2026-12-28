@@ -1,6 +1,6 @@
 import test                                from 'node:test';
 import assert                              from 'node:assert/strict';
-import { Engine, createEngine }            from '../../../core/engine/engine.js';
+import { Engine }                          from '../../../core/engine/engine.js';
 import { WebGLContext }                    from '../../../core/webgl-context.js';
 import { Renderer }                        from '../../../core/render/renderer.js';
 import { Scene }                           from '../../../core/scene/scene.js';
@@ -479,17 +479,18 @@ test("'Engine' animation frame should stop before render, when the frame callbac
     });
 });
 
-test("'createEngine' should return an 'Engine' instance and pass canvas and options to constructor", () => {
+test("'Engine.create' should return an 'Engine' instance and pass canvas and options to constructor", () => {
     withFakeBrowserWebGLEnvironment((environment) => {
         // Arrange
         const canvas  = environment.createCanvas();
         const options = { initialCameraZ: 9 };
 
         // Act
-        const engine = createEngine(canvas, options);
+        const engine = Engine.create(canvas, options);
 
         // Assert
         assert.ok(engine instanceof Engine);
+        assert.equal(engine.webglRenderingContext, canvas.context);
         assert.equal(engine.camera.position.z, options.initialCameraZ);
     });
 });

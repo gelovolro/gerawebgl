@@ -10,7 +10,7 @@ import { VertexColorMaterial } from '../material/vertex-color-material.js';
 import * as EngineConstants    from '../constants/engine.js';
 
 /**
- * Options used by `createEngine` and `Engine`.
+ * Options used by the `Engine` constructor and `Engine.create`.
  *
  * @typedef {Object} EngineOptions
  * @property {number}  [fieldOfViewRadians = Math.PI / 4] - Vertical field of view in radians.
@@ -189,6 +189,17 @@ export class Engine {
         this.#camera.position.z = initialCameraZ;
     }
 
+    /**
+     * Creates an engine for the supplied canvas. Also available as `GeraWebGL.createEngine`.
+     *
+     * @param {HTMLCanvasElement} canvas - Canvas used for rendering.
+     * @param {EngineOptions} [options]  - Engine options.
+     * @returns {Engine}                 - A new engine instance.
+     */
+    static create(canvas, options) {
+        return new Engine(canvas, options);
+    }
+
     /** @returns {WebGLContext} */
     get context() {
         return this.#contextWrapper;
@@ -329,15 +340,4 @@ export class Engine {
         this.render();
         this.#requestAnimationFrameId = window.requestAnimationFrame((nextTimeMs) => this.#renderFrame(nextTimeMs));
     }
-}
-
-/**
- * Factory function for `Engine`.
- *
- * @param {HTMLCanvasElement} canvas - Canvas used for rendering.
- * @param {EngineOptions} [options]  - Engine options.
- * @returns {Engine}
- */
-export function createEngine(canvas, options) {
-    return new Engine(canvas, options);
 }

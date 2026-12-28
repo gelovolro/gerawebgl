@@ -1,6 +1,7 @@
 import test                         from 'node:test';
 import assert                       from 'node:assert/strict';
 import * as Library                 from '../../../core/library.js';
+import * as BrowserTestFixtures     from '../../helpers/fake-browser-webgl-environment.mjs';
 import { WebGLContext }             from '../../../core/webgl-context.js';
 import { Matrix4 }                  from '../../../core/math/matrix4.js';
 import { Vector3 }                  from '../../../core/math/vector3.js';
@@ -41,7 +42,7 @@ import { OrthographicCamera }       from '../../../core/scene/orthographic-camer
 import { FirstPersonCamera }        from '../../../core/scene/first-person-camera.js';
 import { ThirdPersonCamera }        from '../../../core/scene/third-person-camera.js';
 import { Renderer }                 from '../../../core/render/renderer.js';
-import { Engine, createEngine }     from '../../../core/engine/engine.js';
+import { Engine }                   from '../../../core/engine/engine.js';
 import { FpsCounter }               from '../../../core/debug/fps-counter.js';
 import { LightGizmo }               from '../../../core/debug/light-gizmo.js';
 import { TransformGizmo }           from '../../../core/debug/transform-gizmo.js';
@@ -103,7 +104,7 @@ class LibraryTestFixtures {
 
     static API = Object.freeze({
         Engine,
-        createEngine,
+        createEngine: Engine.create,
         WebGLContext,
         Renderer,
         Scene,
@@ -156,4 +157,25 @@ test("'GeraWebGL' should freeze the public API and all grouped namespaces", () =
     // Assert
     assert.equal(frozen, true);
     assert.deepEqual(namespaces, names);
+});
+
+test("'GeraWebGL.createEngine' should work both as a namespace method and as a detached factory", () => {
+    BrowserTestFixtures.withFakeBrowserWebGLEnvironment(environment => {
+        // Arrange
+        const canvas           = environment.createCanvas();
+        const otherCanvas      = environment.createCanvas();
+        const { createEngine } = Library.GeraWebGL;
+
+        // Act
+        const engine = Library.GeraWebGL.createEngine(canvas);
+        const other  = createEngine(otherCanvas);
+
+        // Assert
+        assert.ok(engine instanceof Engine);
+        assert.equal(engine.webglRenderingContext, canvas.context);
+
+        assert.ok(other instanceof Engine);
+        assert.equal(other.webglRenderingContext, otherCanvas.context);
+        assert.notEqual(other, engine);
+    });
 });

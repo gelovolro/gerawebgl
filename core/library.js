@@ -1,4 +1,4 @@
-import { Engine, createEngine }     from './engine/engine.js';
+import { Engine }                   from './engine/engine.js';
 import { WebGLContext }             from './webgl-context.js';
 import { Renderer }                 from './render/renderer.js';
 import { Scene }                    from './scene/scene.js';
@@ -58,7 +58,7 @@ import { ShaderProgram }            from './shader/shader-program.js';
  *
  * @namespace
  * @property {Function} Engine             - Creates a rendering engine for an HTML canvas.
- * @property {Function} createEngine       - Returns a new {@link Engine} for the supplied canvas and optional {@link EngineOptions}.
+ * @property {Function} createEngine       - Alias for {@link Engine.create}.
  * @property {Function} WebGLContext       - Manages the WebGL 2 context for a canvas.
  * @property {Function} Renderer           - Draws a scene from a camera.
  * @property {Function} Scene              - Holds the objects to render.
@@ -92,7 +92,7 @@ import { ShaderProgram }            from './shader/shader-program.js';
 export const GeraWebGL = Object.freeze({
     // Engine
     Engine,
-    createEngine,
+    createEngine: Engine.create,
 
     // Rendering and scene
     WebGLContext,
