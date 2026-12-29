@@ -89,12 +89,12 @@ export class Engine {
     #fitToWindow;
 
     /**
-     * Indicates whether the `requestAnimationFrame` loop is currently running.
+     * Each start creates a distinct animation callback that identifies the active loop.
      *
-     * @type {boolean}
+     * @type {FrameRequestCallback | null}
      * @private
      */
-    #isRunning = false;
+    #activeLoop = null;
 
     /**
      * Stores the active `requestAnimationFrame` id.
@@ -267,6 +267,7 @@ export class Engine {
 
     /**
      * Starts the `requestAnimationFrame` loop.
+     * Restarting inside the frame callback skips the old frame and resets timing for the new loop.
      *
      * @param {EngineFrameCallback} [frameCallback] - Optional per-frame callback.
      */
@@ -275,28 +276,31 @@ export class Engine {
             throw new TypeError('Engine.start expects a function callback or undefined.');
         }
 
-        if (this.#isRunning) {
+        if (this.#activeLoop) {
             return;
         }
 
-        this.#isRunning               = true;
-        this.#frameCallback           = frameCallback || null;
-        this.#lastTimeSeconds         = EngineConstants.ENGINE_STATE_RESET.TIME_SECONDS;
-        this.#startTimeSeconds        = EngineConstants.ENGINE_STATE_RESET.TIME_SECONDS;
-        this.#requestAnimationFrameId = window.requestAnimationFrame((timeMs) => this.#renderFrame(timeMs));
+        const loop = (timestampMilliseconds) => this.#renderFrame(timestampMilliseconds, loop);
+
+        this.#activeLoop       = loop;
+        this.#frameCallback    = frameCallback || null;
+        this.#lastTimeSeconds  = EngineConstants.ENGINE_STATE_RESET.TIME_SECONDS;
+        this.#startTimeSeconds = EngineConstants.ENGINE_STATE_RESET.TIME_SECONDS;
+        this.#scheduleFrame(loop);
     }
 
     /**
      * Stops the `requestAnimationFrame` loop.
      */
     stop() {
-        if (!this.#isRunning) {
+        if (!this.#activeLoop) {
             return;
         }
 
         window.cancelAnimationFrame(this.#requestAnimationFrameId);
+
         this.#requestAnimationFrameId = EngineConstants.ENGINE_STATE_RESET.ANIMATION_FRAME_ID;
-        this.#isRunning               = false;
+        this.#activeLoop              = null;
         this.#frameCallback           = null;
     }
 
@@ -314,11 +318,28 @@ export class Engine {
     }
 
     /**
-     * @param {number} timeMs - `requestAnimationFrame` timestamp in milliseconds.
+     * Schedules a frame only if the loop still owns the engine after rendering.
+     *
+     * @param {FrameRequestCallback} loop - Animation callback for this run.
      * @private
      */
-    #renderFrame(timeMs) {
-        const timeSeconds = timeMs * EngineConstants.ENGINE_TIME.MILLISECONDS_TO_SECONDS;
+    #scheduleFrame(loop) {
+        if (this.#activeLoop === loop) {
+            this.#requestAnimationFrameId = window.requestAnimationFrame(loop);
+        }
+    }
+
+    /**
+     * @param {number} timestampMilliseconds - `requestAnimationFrame` timestamp in milliseconds.
+     * @param {FrameRequestCallback} loop    - Callback that scheduled this frame.
+     * @private
+     */
+    #renderFrame(timestampMilliseconds, loop) {
+        if (this.#activeLoop !== loop) {
+            return;
+        }
+
+        const timeSeconds = timestampMilliseconds * EngineConstants.ENGINE_TIME.MILLISECONDS_TO_SECONDS;
 
         if (this.#startTimeSeconds === EngineConstants.ENGINE_STATE_RESET.TIME_SECONDS) {
             this.#startTimeSeconds = timeSeconds;
@@ -333,11 +354,11 @@ export class Engine {
             this.#frameCallback(deltaTimeSeconds, engineTimeSeconds, this);
         }
 
-        if (!this.#isRunning) {
+        if (this.#activeLoop !== loop) {
             return;
         }
 
         this.render();
-        this.#requestAnimationFrameId = window.requestAnimationFrame((nextTimeMs) => this.#renderFrame(nextTimeMs));
+        this.#scheduleFrame(loop);
     }
 }

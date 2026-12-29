@@ -12,6 +12,15 @@ import { withFakeBrowserWebGLEnvironment } from '../../helpers/fake-browser-webg
 import { EngineTestFactory }               from '../../helpers/engine-test-factory.mjs';
 import * as EngineConstants                from '../../../core/constants/engine.js';
 
+class EngineTestFixtures {
+    static FIRST_FRAME_MS         = 1000;
+    static RESTARTED_FRAME_MS     = 1250;
+    static INITIAL_TIME_SECONDS   = 0;
+    static REQUESTS_AFTER_RESTART = 2;
+    static REQUESTS_AFTER_RENDER  = 3;
+    static RENDERS_AFTER_RESTART  = 1;
+}
+
 test("'Engine' constructor should reject missing or invalid canvas", () => {
     withFakeBrowserWebGLEnvironment(() => {
         // Arrange
@@ -23,7 +32,7 @@ test("'Engine' constructor should reject missing or invalid canvas", () => {
 });
 
 test("'Engine' constructor should reject the invalid options object", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const canvas               = environment.createCanvas();
         const invalidOptionsValues = [null, [], 'options'];
@@ -34,7 +43,7 @@ test("'Engine' constructor should reject the invalid options object", () => {
 });
 
 test("'Engine' constructor should reject invalid 'fieldOfViewRadians'", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const canvas                    = environment.createCanvas();
         const invalidFieldOfViewRadians = ['1', 0, -1];
@@ -47,7 +56,7 @@ test("'Engine' constructor should reject invalid 'fieldOfViewRadians'", () => {
 });
 
 test("'Engine' constructor should reject invalid 'near' and 'far'", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const canvas         = environment.createCanvas();
         const invalidOptions = [
@@ -64,7 +73,7 @@ test("'Engine' constructor should reject invalid 'near' and 'far'", () => {
 });
 
 test("'Engine' constructor should reject invalid 'initialCameraZ'", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const canvas = environment.createCanvas();
 
@@ -74,7 +83,7 @@ test("'Engine' constructor should reject invalid 'initialCameraZ'", () => {
 });
 
 test("'Engine' constructor should reject invalid 'fitToWindow'", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const canvas = environment.createCanvas();
 
@@ -84,7 +93,7 @@ test("'Engine' constructor should reject invalid 'fitToWindow'", () => {
 });
 
 test("'Engine' constructor should accept valid canvas and options", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const canvas  = environment.createCanvas();
         const options = {
@@ -104,7 +113,7 @@ test("'Engine' constructor should accept valid canvas and options", () => {
 });
 
 test("'Engine' constructor should use the default options, when the options are omitted", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const canvas = environment.createCanvas();
 
@@ -290,7 +299,7 @@ test("'Engine.start' should reject the invalid frame callback", () => {
 });
 
 test("'Engine.start' should start the 'requestAnimationFrame' loop and store the frame callback", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         let callbackEngine                  = null;
         const engine                        = EngineTestFactory.createEngine();
@@ -310,7 +319,7 @@ test("'Engine.start' should start the 'requestAnimationFrame' loop and store the
 });
 
 test("'Engine.start' should run without a frame callback", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         let renderCount                     = 0;
         const engine                        = EngineTestFactory.createEngine();
@@ -332,7 +341,7 @@ test("'Engine.start' should run without a frame callback", () => {
 });
 
 test("'Engine.start' should not schedule a second frame, when already running", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const engine                        = EngineTestFactory.createEngine();
         const expectedRequestedFramesLength = 1;
@@ -347,7 +356,7 @@ test("'Engine.start' should not schedule a second frame, when already running", 
 });
 
 test("'Engine.stop' should do nothing, when the engine is not running", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const engine                 = EngineTestFactory.createEngine();
         const expectedCanceledFrames = [];
@@ -361,7 +370,7 @@ test("'Engine.stop' should do nothing, when the engine is not running", () => {
 });
 
 test("'Engine.stop' should cancel the active animation frame", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const firstFrameIndex = 0;
         const engine          = EngineTestFactory.createEngine();
@@ -377,7 +386,7 @@ test("'Engine.stop' should cancel the active animation frame", () => {
 });
 
 test("'Engine.stop' should allow the engine to start again", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const engine                        = EngineTestFactory.createEngine();
         const firstFrameIndex               = 0;
@@ -421,7 +430,7 @@ test("'Engine.setCamera' should accept the camera-derived instance and update th
 
 
 test("'Engine' animation frame should update time, call frame callback, render and request next frame", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         let renderCount                     = 0;
         const engine                        = EngineTestFactory.createEngine();
@@ -455,7 +464,7 @@ test("'Engine' animation frame should update time, call frame callback, render a
 });
 
 test("'Engine' animation frame should stop before render, when the frame callback stops the engine", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         let renderCount                     = 0;
         const engine                        = EngineTestFactory.createEngine();
@@ -479,8 +488,97 @@ test("'Engine' animation frame should stop before render, when the frame callbac
     });
 });
 
+test("'Engine.start' should replace the loop when restarted inside the frame callback", () => {
+    withFakeBrowserWebGLEnvironment(environment => {
+        // Arrange
+        const frameTimes  = [];
+        const clearCalls  = [];
+        const initialTime = EngineTestFixtures.INITIAL_TIME_SECONDS;
+        const engine      = EngineTestFactory.createEngine();
+        engine.webglRenderingContext.clear = (mask) => clearCalls.push(mask);
+
+        // Act
+        engine.start(() => {
+            engine.stop();
+            engine.start((delta, elapsed) => frameTimes.push([delta, elapsed]));
+        });
+
+        const [firstFrame] = environment.requestedFrames;
+        environment.runAnimationFrame(firstFrame, EngineTestFixtures.FIRST_FRAME_MS);
+
+        const requestsAfterRestart = environment.requestedFrames.length;
+        const clearsAfterRestart   = clearCalls.slice();
+        const [, restartedFrame]   = environment.requestedFrames;
+        environment.runAnimationFrame(restartedFrame, EngineTestFixtures.RESTARTED_FRAME_MS);
+
+        const [, , pendingFrame] = environment.requestedFrames;
+        engine.stop();
+
+        // Assert
+        assert.equal(requestsAfterRestart, EngineTestFixtures.REQUESTS_AFTER_RESTART);
+        assert.deepEqual(clearsAfterRestart, []);
+        assert.deepEqual(frameTimes, [[initialTime, initialTime]]);
+        assert.equal(clearCalls.length, EngineTestFixtures.RENDERS_AFTER_RESTART);
+        assert.equal(environment.requestedFrames.length, EngineTestFixtures.REQUESTS_AFTER_RENDER);
+        assert.deepEqual(environment.canceledFrames, [firstFrame, pendingFrame]);
+        assert.equal(environment.getAnimationFrameCallback(pendingFrame), undefined);
+    });
+});
+
+test("'Engine.start' should ignore a stale frame after restarting with the same callback", () => {
+    withFakeBrowserWebGLEnvironment(environment => {
+        // Arrange
+        const frameTimes    = [];
+        const initialTime   = EngineTestFixtures.INITIAL_TIME_SECONDS;
+        const engine        = EngineTestFactory.createEngine();
+        const frameCallback = (delta, elapsed) => frameTimes.push([delta, elapsed]);
+
+        // Act
+        engine.start(frameCallback);
+
+        const [firstFrame] = environment.requestedFrames;
+        const staleFrame   = environment.getAnimationFrameCallback(firstFrame);
+        engine.stop();
+        engine.start(frameCallback);
+        staleFrame(EngineTestFixtures.FIRST_FRAME_MS);
+
+        const [, restartedFrame] = environment.requestedFrames;
+        environment.runAnimationFrame(restartedFrame, EngineTestFixtures.RESTARTED_FRAME_MS);
+        engine.stop();
+
+        // Assert
+        assert.deepEqual(frameTimes, [[initialTime, initialTime]]);
+        assert.equal(environment.requestedFrames.length, EngineTestFixtures.REQUESTS_AFTER_RENDER);
+    });
+});
+
+test("'Engine.start' should keep only the new loop when restarted during rendering", () => {
+    withFakeBrowserWebGLEnvironment(environment => {
+        // Arrange
+        const engine = EngineTestFactory.createEngine();
+        engine.webglRenderingContext.clear = () => {
+            engine.stop();
+            engine.start();
+        };
+
+        // Act
+        engine.start();
+
+        const [firstFrame] = environment.requestedFrames;
+        environment.runAnimationFrame(firstFrame, EngineTestFixtures.FIRST_FRAME_MS);
+
+        const [, restartedFrame] = environment.requestedFrames;
+        engine.stop();
+
+        // Assert
+        assert.equal(environment.requestedFrames.length, EngineTestFixtures.REQUESTS_AFTER_RESTART);
+        assert.deepEqual(environment.canceledFrames, [firstFrame, restartedFrame]);
+        assert.equal(environment.getAnimationFrameCallback(restartedFrame), undefined);
+    });
+});
+
 test("'Engine.create' should return an 'Engine' instance and pass canvas and options to constructor", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const canvas  = environment.createCanvas();
         const options = { initialCameraZ: 9 };
