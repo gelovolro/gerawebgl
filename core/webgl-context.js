@@ -15,6 +15,12 @@ import { ECMASCRIPT_TYPEOF_RESULTS } from './constants/ecmascript-types.js';
  */
 
 /**
+ * @typedef {Object} WebGLContextState
+ * @property {boolean} lost      - Whether the context is waiting for restoration.
+ * @property {object} generation - Identity shared by wrappers until restoration.
+ */
+
+/**
  * Wrapper around a WebGL2 rendering context and its canvas.
  *
  * Responsible for:
@@ -23,6 +29,28 @@ import { ECMASCRIPT_TYPEOF_RESULTS } from './constants/ecmascript-types.js';
  * - clearing the color and depth buffers
  */
 export class WebGLContext {
+    /**
+     * Wrappers on the same canvas share one pair of lifecycle handlers.
+     *
+     * @type {WeakMap<WebGL2RenderingContext, WebGLContextState>}
+     * @private
+     */
+    static #states = new WeakMap();
+
+    /**
+     * @type {WebGLContextState}
+     * @private
+     */
+    #state;
+
+    /**
+     * Identity of the context generation in which this wrapper was created.
+     *
+     * @type {object}
+     * @private
+     */
+    #generation;
+
     /**
      * Canvas element used by this context.
      * Its drawing buffer dimensions are updated by `resizeToDisplaySize()`.
@@ -79,17 +107,75 @@ export class WebGLContext {
         }
 
         this.#webglContext = webglContext;
-        this.#initializeDefaults();
+        this.#state        = WebGLContext.#getState(webglContext);
+        this.#generation   = this.#state.generation;
+        WebGLContext.#initializeDefaults(webglContext);
+    }
+
+    /**
+     * @param {WebGL2RenderingContext} webglContext - Native context shared by the canvas wrappers.
+     * @returns {WebGLContextState}                 - Shared lifecycle state.
+     * @private
+     */
+    static #getState(webglContext) {
+        const existingState = WebGLContext.#states.get(webglContext);
+
+        if (existingState) {
+            return existingState;
+        }
+
+        const canvas = webglContext.canvas;
+        const state  = { lost: false, generation: {} };
+
+        canvas.addEventListener(WebGLContextConstants.WEBGL_CONTEXT_EVENTS.LOST, (event) => {
+            event.preventDefault();
+            state.lost = true;
+        });
+
+        canvas.addEventListener(WebGLContextConstants.WEBGL_CONTEXT_EVENTS.RESTORED, () => {
+            if (!state.lost || webglContext.isContextLost()) {
+                return;
+            }
+
+            WebGLContext.#initializeDefaults(webglContext);
+            WebGLContext.#updateViewport(webglContext);
+            state.generation = {};
+            state.lost       = false;
+        });
+
+        WebGLContext.#states.set(webglContext, state);
+        return state;
+    }
+
+    /**
+     * Old wrappers stay blocked until their GPU resources can be rebuilt.
+     *
+     * @returns {boolean} - Whether this wrapper can render with its original resources.
+     */
+    get canRender() {
+        return !this.#state.lost && this.#generation === this.#state.generation && !this.#webglContext.isContextLost();
+    }
+
+    /**
+     * @param {WebGL2RenderingContext} webglContext - Context whose drawing buffer sets the viewport.
+     * @private
+     */
+    static #updateViewport(webglContext) {
+        webglContext.viewport(
+            WebGLContextConstants.WEBGL_CONTEXT_VIEWPORT_ORIGIN.X,
+            WebGLContextConstants.WEBGL_CONTEXT_VIEWPORT_ORIGIN.Y,
+            webglContext.canvas.width,
+            webglContext.canvas.height
+        );
     }
 
     /**
      * Initializes default WebGL state for this context instance (depth testing and clear color).
      *
+     * @param {WebGL2RenderingContext} webglContext - Context to initialize.
      * @private
      */
-    #initializeDefaults() {
-        const webglContext = this.#webglContext;
-
+    static #initializeDefaults(webglContext) {
         if (WebGLContext.#ENABLE_DEPTH_TEST) {
             webglContext.enable(webglContext.DEPTH_TEST);
             webglContext.depthFunc(webglContext.LEQUAL);
@@ -135,12 +221,7 @@ export class WebGLContext {
         if (isResized === true) {
             this.#canvas.width  = targetWidth;
             this.#canvas.height = targetHeight;
-            this.#webglContext.viewport(
-                WebGLContextConstants.WEBGL_CONTEXT_VIEWPORT_ORIGIN.X,
-                WebGLContextConstants.WEBGL_CONTEXT_VIEWPORT_ORIGIN.Y,
-                this.#canvas.width,
-                this.#canvas.height
-            );
+            WebGLContext.#updateViewport(this.#webglContext);
         }
 
         return isResized;

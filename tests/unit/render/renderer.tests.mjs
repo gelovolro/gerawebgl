@@ -488,3 +488,58 @@ test("'Renderer.render' should map point primitive to WebGL point mode", () => {
         assert.equal(actualDrawCall.mode, expectedDrawMode);
     });
 });
+
+test("'Renderer.render' should skip manual frames before the loss event, during loss and after restoration", () => {
+    withFakeBrowserWebGLEnvironment((environment) => {
+        // Arrange
+        const clears   = [];
+        const fixture  = RendererTestFactory.createRendererFixture(environment);
+        const camera   = RendererTestFactory.createCamera();
+        const context  = fixture.renderingContext;
+        const scene    = new Scene();
+        const geometry = new BoxGeometry(context);
+        const material = new VertexColorMaterial(context);
+        const mesh     = new Mesh(geometry, material);
+
+        // Scene setup is not part of the 'Act' stage
+        context.clear = (mask) => clears.push(mask);
+        scene.add(mesh);
+
+        // Act
+        context.lost = true;
+
+        fixture.renderer.render(scene, camera);
+        environment.loseContext(context.canvas);
+
+        fixture.renderer.render(scene, camera);
+        environment.restoreContext(context.canvas);
+
+        fixture.renderer.render(scene, camera);
+
+        // Assert
+        assert.deepEqual(clears, []);
+        assert.deepEqual(environment.drawCalls, []);
+    });
+});
+
+test("'Renderer.render' should skip drawing if the material loses the context", () => {
+    withFakeBrowserWebGLEnvironment((environment) => {
+        // Arrange
+        const fixture  = RendererTestFactory.createRendererFixture(environment);
+        const camera   = RendererTestFactory.createCamera();
+        const context  = fixture.renderingContext;
+        const scene    = new Scene();
+        const material = new VertexColorMaterial(context);
+
+        // Scene setup is not part of the 'Act' stage
+        material.apply = () => context.lost = true;
+        scene.add(new Mesh(new BoxGeometry(context), material));
+
+        // Act
+        fixture.renderer.render(scene, camera);
+
+        // Assert
+        assert.equal(context.lost, true);
+        assert.deepEqual(environment.drawCalls, []);
+    });
+});

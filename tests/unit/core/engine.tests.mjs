@@ -634,3 +634,83 @@ test("'Engine.create' should return an 'Engine' instance and pass canvas and opt
         assert.equal(engine.camera.position.z, options.initialCameraZ);
     });
 });
+
+test("'Engine' should cancel both loops on a lost canvas without affecting another canvas", () => {
+    withFakeBrowserWebGLEnvironment((environment) => {
+        // Arrange
+        const canvas           = environment.createCanvas();
+        const first            = new Engine(canvas);
+        const second           = new Engine(canvas);
+        const other            = EngineTestFactory.createEngine();
+        const callbacks        = [];
+        const expectedRequests = 4;
+
+        // Engine setup is not part of the 'Act' stage
+        first.start(()  => callbacks.push(first));
+        second.start(() => callbacks.push(second));
+        other.start(()  => callbacks.push(other));
+
+        const [firstFrame, secondFrame, otherFrame] = environment.requestedFrames;
+        const staleFrame = environment.getAnimationFrameCallback(firstFrame);
+
+        // Act
+        environment.loseContext(canvas);
+        first.start();
+
+        environment.restoreContext(canvas);
+        first.start();
+
+        staleFrame(EngineTestFixtures.FIRST_FRAME_MS);
+        environment.runAnimationFrame(otherFrame, EngineTestFixtures.FIRST_FRAME_MS);
+
+        // Assert
+        assert.deepEqual(callbacks, [other]);
+        assert.deepEqual(environment.canceledFrames, [firstFrame, secondFrame]);
+        assert.equal(environment.getAnimationFrameCallback(firstFrame), undefined);
+        assert.equal(environment.getAnimationFrameCallback(secondFrame), undefined);
+        assert.equal(environment.requestedFrames.length, expectedRequests);
+    });
+});
+
+test("'Engine' should skip the frame callback when native loss precedes the canvas event", () => {
+    withFakeBrowserWebGLEnvironment((environment) => {
+        // Arrange
+        const engine    = EngineTestFactory.createEngine();
+        const callbacks = [];
+
+        // Engine setup is not part of the 'Act' stage
+        engine.start(() => callbacks.push(engine));
+        const [frame] = environment.requestedFrames;
+
+        // Act
+        engine.webglRenderingContext.lost = true;
+        environment.runAnimationFrame(frame, EngineTestFixtures.FIRST_FRAME_MS);
+
+        // Assert
+        assert.deepEqual(callbacks, []);
+        assert.deepEqual(environment.requestedFrames, [frame]);
+        assert.deepEqual(environment.canceledFrames, [frame]);
+    });
+});
+
+test("'Engine' should stop before rendering if the frame callback loses the context", () => {
+    withFakeBrowserWebGLEnvironment((environment) => {
+        // Arrange
+        const engine  = EngineTestFactory.createEngine();
+        const renders = [];
+
+        // Engine setup is not part of the 'Act' stage
+        engine.render = () => renders.push(engine);
+        engine.start(() => engine.webglRenderingContext.lost = true);
+
+        const [frame] = environment.requestedFrames;
+
+        // Act
+        environment.runAnimationFrame(frame, EngineTestFixtures.FIRST_FRAME_MS);
+
+        // Assert
+        assert.deepEqual(renders, []);
+        assert.deepEqual(environment.requestedFrames, [frame]);
+        assert.deepEqual(environment.canceledFrames, [frame]);
+    });
+});

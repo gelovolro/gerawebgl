@@ -1,13 +1,14 @@
-import { WebGLContext }        from '../webgl-context.js';
-import { Renderer }            from '../render/renderer.js';
-import { Scene }               from '../scene/scene.js';
-import { Camera }              from '../scene/camera.js';
-import { PerspectiveCamera }   from '../scene/perspective-camera.js';
-import { Mesh }                from '../scene/mesh.js';
-import { BoxGeometry }         from '../geometry/box-geometry.js';
-import { Material }            from '../material/material.js';
-import { VertexColorMaterial } from '../material/vertex-color-material.js';
-import * as EngineConstants    from '../constants/engine.js';
+import { WebGLContext }         from '../webgl-context.js';
+import { Renderer }             from '../render/renderer.js';
+import { Scene }                from '../scene/scene.js';
+import { Camera }               from '../scene/camera.js';
+import { PerspectiveCamera }    from '../scene/perspective-camera.js';
+import { Mesh }                 from '../scene/mesh.js';
+import { BoxGeometry }          from '../geometry/box-geometry.js';
+import { Material }             from '../material/material.js';
+import { VertexColorMaterial }  from '../material/vertex-color-material.js';
+import { WEBGL_CONTEXT_EVENTS } from '../constants/webgl-context.js';
+import * as EngineConstants     from '../constants/engine.js';
 
 /**
  * Options used by the `Engine` constructor and `Engine.create`.
@@ -95,6 +96,14 @@ export class Engine {
      * @private
      */
     #activeLoop = null;
+
+    /**
+     * Subscribed only while the loop is active.
+     *
+     * @type {EventListener}
+     * @private
+     */
+    #handleContextLoss = () => this.stop();
 
     /**
      * Stores the active `requestAnimationFrame` id.
@@ -267,6 +276,7 @@ export class Engine {
 
     /**
      * Starts the `requestAnimationFrame` loop.
+     * Context loss stops this loop. Recreate the engine and its resources after restoration.
      * Restarting inside the frame callback skips the old frame and resets timing for the new loop.
      *
      * @param {EngineFrameCallback} [frameCallback] - Optional per-frame callback.
@@ -276,7 +286,7 @@ export class Engine {
             throw new TypeError('Engine.start expects a function callback or undefined.');
         }
 
-        if (this.#activeLoop) {
+        if (this.#activeLoop || !this.#contextWrapper.canRender) {
             return;
         }
 
@@ -286,6 +296,8 @@ export class Engine {
         this.#frameCallback    = frameCallback || null;
         this.#lastTimeSeconds  = EngineConstants.ENGINE_STATE_RESET.TIME_SECONDS;
         this.#startTimeSeconds = EngineConstants.ENGINE_STATE_RESET.TIME_SECONDS;
+
+        this.webglRenderingContext.canvas.addEventListener(WEBGL_CONTEXT_EVENTS.LOST, this.#handleContextLoss);
         this.#scheduleFrame(loop);
     }
 
@@ -297,6 +309,7 @@ export class Engine {
             return;
         }
 
+        this.webglRenderingContext.canvas.removeEventListener(WEBGL_CONTEXT_EVENTS.LOST, this.#handleContextLoss);
         window.cancelAnimationFrame(this.#requestAnimationFrameId);
 
         this.#requestAnimationFrameId = EngineConstants.ENGINE_STATE_RESET.ANIMATION_FRAME_ID;
@@ -330,12 +343,32 @@ export class Engine {
     }
 
     /**
+     * A native loss may precede the canvas event or occur inside the frame callback.
+     *
+     * @param {FrameRequestCallback} loop - Callback that owns this frame.
+     * @returns {boolean}                 - Whether this frame may continue.
+     * @private
+     */
+    #canRunFrame(loop) {
+        if (this.#activeLoop !== loop) {
+            return false;
+        }
+
+        if (!this.#contextWrapper.canRender) {
+            this.stop();
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
      * @param {number} timestampMilliseconds - `requestAnimationFrame` timestamp in milliseconds.
      * @param {FrameRequestCallback} loop    - Callback that scheduled this frame.
      * @private
      */
     #renderFrame(timestampMilliseconds, loop) {
-        if (this.#activeLoop !== loop) {
+        if (!this.#canRunFrame(loop)) {
             return;
         }
 
@@ -354,7 +387,7 @@ export class Engine {
             this.#frameCallback(deltaTimeSeconds, engineTimeSeconds, this);
         }
 
-        if (this.#activeLoop !== loop) {
+        if (!this.#canRunFrame(loop)) {
             return;
         }
 
