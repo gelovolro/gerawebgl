@@ -6,6 +6,7 @@ import { Object3D }                   from '../scene/object3d.js';
 import { Mesh }                       from '../scene/mesh.js';
 import { Scene }                      from '../scene/scene.js';
 import { Camera }                     from '../scene/camera.js';
+import { WebGLContextLostError }      from '../webgl-context-state.js';
 import { WebGLContext }               from '../webgl-context.js';
 import { DirectionalLightMaterial }   from '../material/directional-light-material.js';
 import { DirectionalLight }           from '../light/directional-light.js';
@@ -204,7 +205,14 @@ export class Renderer {
 
         scene.updateWorldMatrix({ parentWorldMatrix: null });
         this.#findActiveLights(scene);
-        scene.traverse(this.#traverseCallback);
+
+        try {
+            scene.traverse(this.#traverseCallback);
+        } catch (error) {
+            if (!(error instanceof WebGLContextLostError)) {
+                throw error;
+            }
+        }
     }
 
     /**

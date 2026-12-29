@@ -10,12 +10,33 @@ export class GeometryTestImageData {
 }
 
 export class GeometryTestFixtures {
+    // Offset of the most recent buffer upload
+    static LAST_UPLOAD_OFFSET = -1;
+
+    // Reported buffer size when GPU storage allocation fails
+    static MISSING_BUFFER_SIZE = 0;
+
+    // Values used to reset input data and recorded calls before restoration
+    static CLEARED_DATA_VALUE   = 0;
+    static EMPTY_RECORDS_LENGTH = 0;
+
     // Buffer components and attribute locations in the existing geometry contract
     static COLOR_ATTRIBUTE         = 1;
     static NORMAL_ATTRIBUTE        = 3;
     static SOLID_BUFFER_OFFSET     = -2;
     static WIREFRAME_BUFFER_OFFSET = -1;
     static FLOAT_TOLERANCE         = 1e-6;
+
+    // Resource allocation and cleanup expectations after a failed restoration
+    static EXPECTED_DELETED_BUFFER_COUNT = 2;
+    static EXPECTED_CREATED_ARRAY_COUNT  = 2;
+    static FIRST_ARRAY_INDEX             = 0;
+    static SECOND_BUFFER_INDEX           = 1;
+
+    // Resource cleanup expectations when GPU storage allocation fails
+    static EXPECTED_DELETED_BUFFER_COUNT_ON_STORAGE_FAILURE = 1;
+    static FIRST_BUFFER_INDEX                               = 0;
+    static LAST_ALLOCATION_OFFSET                           = -1;
 
     static createColor() {
         return new Float32Array(GeometryTestConstants.GEOMETRY_UNIFORM_COLOR_FIXTURE);
@@ -70,6 +91,7 @@ export class GeometryTestFixtures {
         };
 
         renderingContext.bufferData          = (target, data, usage) => { uploads.push({ target, data, usage }); };
+        renderingContext.getBufferParameter  = () => uploads.at(GeometryTestFixtures.LAST_UPLOAD_OFFSET).data.byteLength;
         renderingContext.vertexAttribPointer = (...values) => { attributes.push(values); };
         renderingContext.deleteBuffer        = (buffer) => { deletedBuffers.push(buffer); };
         renderingContext.deleteVertexArray   = (array) => { deletedArrays.push(array); };

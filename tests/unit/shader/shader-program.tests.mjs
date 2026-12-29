@@ -807,3 +807,107 @@ test("'ShaderProgram' should trim the leading whitespace in GLSL sources", () =>
         );
     });
 });
+
+test("'ShaderProgram' should replace cached uniform locations once per restored generation", () => {
+    withFakeBrowserWebGLEnvironment((environment) => {
+        // Arrange
+        const fixture       = ShaderProgramTestFixtures.createFixture(environment);
+        const shader        = ShaderProgramTestFixtures.createProgram(fixture);
+        const canvas        = fixture.renderingContext.canvas;
+        const name          = ShaderProgramTestFixtures.UNIFORM_NAME;
+        const initial       = shader.getUniformLocation(name);
+        const callIndex     = ShaderProgramTestFixtures.FIRST_CALL_INDEX;
+        const argumentIndex = ShaderProgramTestFixtures.FIRST_ARGUMENT_INDEX;
+        const expectedCount = ShaderProgramTestFixtures.EXPECTED_PROGRAM_COUNT_AFTER_TWO_RESTORATIONS;
+
+        // Act
+        environment.loseContext(canvas);
+        environment.restoreContext(canvas);
+
+        const first = shader.getUniformLocation(name);
+        shader.use();
+        shader.setFloat(name, ShaderProgramTestFixtures.FLOAT_VALUE);
+
+        environment.loseContext(canvas);
+        environment.restoreContext(canvas);
+
+        const second = shader.program;
+        shader.getAttribLocation(ShaderProgramTestFixtures.ATTRIBUTE_NAME);
+        shader.dispose();
+
+        const [original, restored, latest] = fixture.createdPrograms;
+
+        // Assert
+        assert.notEqual(first, initial);
+        assert.notEqual(original, restored);
+        assert.notEqual(restored, latest);
+
+        assert.equal(second, latest);
+        assert.equal(fixture.createdPrograms.length, expectedCount);
+        assert.deepEqual(fixture.calls.getUniformLocation, [[original, name], [restored, name]]);
+
+        assert.equal(fixture.calls.uniform1f[callIndex][argumentIndex], first);
+        assert.equal(fixture.calls.useProgram[callIndex][argumentIndex], restored);
+        assert.equal(fixture.calls.getAttribLocation[callIndex][argumentIndex], latest);
+        assert.equal(fixture.calls.deleteProgram[callIndex][argumentIndex], latest);
+
+        assert.deepEqual(fixture.calls.shaderSource.map(([, source]) => source), [
+            ShaderProgramTestFixtures.VERTEX_SOURCE, ShaderProgramTestFixtures.FRAGMENT_SOURCE,
+            ShaderProgramTestFixtures.VERTEX_SOURCE, ShaderProgramTestFixtures.FRAGMENT_SOURCE,
+            ShaderProgramTestFixtures.VERTEX_SOURCE, ShaderProgramTestFixtures.FRAGMENT_SOURCE
+        ]);
+    });
+});
+
+test("'ShaderProgram' should discard a failed replacement before retrying the link", () => {
+    withFakeBrowserWebGLEnvironment((environment) => {
+        // Arrange
+        const fixture       = ShaderProgramTestFixtures.createFixture(environment);
+        const shader        = ShaderProgramTestFixtures.createProgram(fixture);
+        const context       = fixture.renderingContext;
+        const link          = context.getProgramParameter;
+        const callIndex     = ShaderProgramTestFixtures.FIRST_CALL_INDEX;
+        const argumentIndex = ShaderProgramTestFixtures.FIRST_ARGUMENT_INDEX;
+        const failedIndex   = ShaderProgramTestFixtures.FAILED_PROGRAM_INDEX;
+        const retriedIndex  = ShaderProgramTestFixtures.RETRIED_PROGRAM_INDEX;
+        const expectedCount = ShaderProgramTestFixtures.EXPECTED_PROGRAM_COUNT_AFTER_RETRY;
+
+        // Simulate context restoration and force the next program link to fail.
+        environment.loseContext(context.canvas);
+        environment.restoreContext(context.canvas);
+        context.getProgramParameter = () => false;
+
+        // Act & Assert
+        assert.throws(() => shader.use(), /link/i);
+        assert.equal(fixture.calls.deleteProgram[callIndex][argumentIndex], fixture.createdPrograms[failedIndex]);
+        assert.deepEqual(fixture.calls.useProgram, []);
+
+        // Restore the original link status check and retry program creation
+        context.getProgramParameter = link;
+        shader.use();
+
+        assert.equal(fixture.createdPrograms.length, expectedCount);
+        assert.equal(fixture.calls.useProgram[callIndex][argumentIndex], fixture.createdPrograms[retriedIndex]);
+    });
+});
+
+test("'ShaderProgram' should reject stale handles and stay disposed after context restoration", () => {
+    withFakeBrowserWebGLEnvironment((environment) => {
+        // Arrange
+        const fixture = ShaderProgramTestFixtures.createFixture(environment);
+        const shader  = ShaderProgramTestFixtures.createProgram(fixture);
+        const context = fixture.renderingContext;
+
+        // Act & Assert
+        context.lost = true;
+        assert.throws(() => shader.program, /context is lost/);
+
+        environment.loseContext(context.canvas);
+        shader.dispose();
+
+        environment.restoreContext(context.canvas);
+        assert.throws(() => shader.use(), /disposed/);
+        assert.deepEqual(fixture.calls.deleteProgram, []);
+        assert.equal(fixture.createdPrograms.length, ShaderProgramTestFixtures.EXPECTED_PROGRAM_COUNT_AFTER_DISPOSAL);
+    });
+});

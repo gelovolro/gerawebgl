@@ -3,6 +3,7 @@ import assert                          from 'node:assert/strict';
 import { MATERIAL_EXCEPTION_MESSAGES } from '../../../core/exception-messages/material.js';
 import { Material }                    from '../../../core/material/material.js';
 import { DirectionalLightMaterial }    from '../../../core/material/directional-light-material.js';
+import { VertexColorMaterial }         from '../../../core/material/vertex-color-material.js';
 import { MaterialTestFixtures }        from '../../helpers/material-test-fixtures.mjs';
 import { ShaderProgramTestFixtures }   from '../../helpers/shader-program-test-fixtures.mjs';
 import * as MaterialTestConstants      from '../../test-constants/material.js';
@@ -196,5 +197,46 @@ test("'DirectionalLightMaterial' should leave a borrowed program alive when disp
         // Assert
         assert.deepEqual(fixture.calls.deleteProgram, []);
         assert.doesNotThrow(() => program.use());
+    });
+});
+
+test("'VertexColorMaterial' should apply the original opacity and matrix to the restored program", () => {
+    MaterialTestFixtures.withEnvironment((fixture) => {
+        // Arrange
+        const context  = fixture.renderingContext;
+        const canvas   = context.canvas;
+        const material = new VertexColorMaterial(context);
+        const shader   = material.shaderProgram;
+        const matrix   = new Float32Array(MaterialTestFixtures.MATRIX);
+        const opacity  = MaterialTestFixtures.OPACITY;
+
+        // Apply the initial material state before simulating context loss
+        material.setOpacity(opacity);
+        material.use();
+        material.apply(matrix);
+
+        // Act
+        context.lost = true;
+        canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+
+        context.lost = false;
+        canvas.dispatchEvent(new Event('webglcontextrestored'));
+
+        material.use();
+        material.apply(matrix);
+
+        const [original, restored]               = fixture.createdPrograms;
+        const [matrixLocation, transpose, value] = fixture.calls.uniformMatrix4fv.at(MaterialTestFixtures.LAST_UNIFORM_UPLOAD_OFFSET);
+        const [opacityLocation, actualOpacity]   = fixture.calls.uniform1f.at(MaterialTestFixtures.LAST_UNIFORM_UPLOAD_OFFSET);
+
+        // Assert
+        assert.equal(material.shaderProgram, shader);
+        assert.notEqual(original, restored);
+        assert.equal(shader.program, restored);
+        assert.equal(matrixLocation.program, restored);
+        assert.equal(opacityLocation.program, restored);
+        assert.equal(transpose, false);
+        assert.deepEqual(value, matrix);
+        assert.equal(actualOpacity, opacity);
     });
 });

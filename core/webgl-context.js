@@ -1,3 +1,4 @@
+import { WebGLContextState }         from './webgl-context-state.js';
 import * as WebGLContextConstants    from './constants/webgl-context.js';
 import { ECMASCRIPT_TYPEOF_RESULTS } from './constants/ecmascript-types.js';
 
@@ -15,12 +16,6 @@ import { ECMASCRIPT_TYPEOF_RESULTS } from './constants/ecmascript-types.js';
  */
 
 /**
- * @typedef {Object} WebGLContextState
- * @property {boolean} lost      - Whether the context is waiting for restoration.
- * @property {object} generation - Identity shared by wrappers until restoration.
- */
-
-/**
  * Wrapper around a WebGL2 rendering context and its canvas.
  *
  * Responsible for:
@@ -30,14 +25,8 @@ import { ECMASCRIPT_TYPEOF_RESULTS } from './constants/ecmascript-types.js';
  */
 export class WebGLContext {
     /**
-     * Wrappers on the same canvas share one pair of lifecycle handlers.
+     * Shared lifecycle state of the underlying WebGL rendering context.
      *
-     * @type {WeakMap<WebGL2RenderingContext, WebGLContextState>}
-     * @private
-     */
-    static #states = new WeakMap();
-
-    /**
      * @type {WebGLContextState}
      * @private
      */
@@ -46,7 +35,7 @@ export class WebGLContext {
     /**
      * Identity of the context generation in which this wrapper was created.
      *
-     * @type {object}
+     * @type {object | null}
      * @private
      */
     #generation;
@@ -100,51 +89,28 @@ export class WebGLContext {
         }
 
         this.#canvas = canvas;
+
         const webglContext = this.#canvas.getContext(WebGLContextConstants.WEBGL_CONTEXT_DEFAULTS.CONTEXT_TYPE);
 
         if (!webglContext) {
             throw new Error('WebGL2 is not supported in this browser.');
         }
 
-        this.#webglContext = webglContext;
-        this.#state        = WebGLContext.#getState(webglContext);
-        this.#generation   = this.#state.generation;
+        this.#webglContext          = webglContext;
+        this.#state                 = WebGLContextState.forContext(webglContext);
+        this.#state.restoreDefaults = WebGLContext.#restoreDefaults;
+        this.#generation            = this.#state.generation;
+
         WebGLContext.#initializeDefaults(webglContext);
     }
 
     /**
-     * @param {WebGL2RenderingContext} webglContext - Native context shared by the canvas wrappers.
-     * @returns {WebGLContextState}                 - Shared lifecycle state.
+     * @param {WebGL2RenderingContext} webglContext - Restored context.
      * @private
      */
-    static #getState(webglContext) {
-        const existingState = WebGLContext.#states.get(webglContext);
-
-        if (existingState) {
-            return existingState;
-        }
-
-        const canvas = webglContext.canvas;
-        const state  = { lost: false, generation: {} };
-
-        canvas.addEventListener(WebGLContextConstants.WEBGL_CONTEXT_EVENTS.LOST, (event) => {
-            event.preventDefault();
-            state.lost = true;
-        });
-
-        canvas.addEventListener(WebGLContextConstants.WEBGL_CONTEXT_EVENTS.RESTORED, () => {
-            if (!state.lost || webglContext.isContextLost()) {
-                return;
-            }
-
-            WebGLContext.#initializeDefaults(webglContext);
-            WebGLContext.#updateViewport(webglContext);
-            state.generation = {};
-            state.lost       = false;
-        });
-
-        WebGLContext.#states.set(webglContext, state);
-        return state;
+    static #restoreDefaults(webglContext) {
+        WebGLContext.#initializeDefaults(webglContext);
+        WebGLContext.#updateViewport(webglContext);
     }
 
     /**
@@ -153,7 +119,7 @@ export class WebGLContext {
      * @returns {boolean} - Whether this wrapper can render with its original resources.
      */
     get canRender() {
-        return !this.#state.lost && this.#generation === this.#state.generation && !this.#webglContext.isContextLost();
+        return this.#generation !== null && this.#generation === this.#state.generation;
     }
 
     /**

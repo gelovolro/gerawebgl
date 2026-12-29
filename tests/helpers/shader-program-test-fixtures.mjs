@@ -14,6 +14,17 @@ export class ShaderProgramTestFixtures {
     static INT_VALUE          = -3;
     static TEXTURE_UNIT_INDEX = 3;
 
+    // Recorded call and argument indices
+    static FIRST_CALL_INDEX     = 0;
+    static FIRST_ARGUMENT_INDEX = 0;
+
+    // Program indices and allocation counts for restoration, retry and disposal scenarios
+    static FAILED_PROGRAM_INDEX                          = 1;
+    static RETRIED_PROGRAM_INDEX                         = 2;
+    static EXPECTED_PROGRAM_COUNT_AFTER_TWO_RESTORATIONS = 3;
+    static EXPECTED_PROGRAM_COUNT_AFTER_RETRY            = 3;
+    static EXPECTED_PROGRAM_COUNT_AFTER_DISPOSAL         = 1;
+
     // Distinct components expose changes to vector order and matrix storage
     static VECTOR2 = Object.freeze([0.25, 0.5]);
     static VECTOR3 = Object.freeze([0.25, 0.5, 0.75]);

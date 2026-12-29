@@ -543,3 +543,57 @@ test("'Renderer.render' should skip drawing if the material loses the context", 
         assert.deepEqual(environment.drawCalls, []);
     });
 });
+
+test("'Renderer.render' should interrupt traversal when context loss prevents a buffer bind", () => {
+    withFakeBrowserWebGLEnvironment((environment) => {
+        // Arrange
+        const fixture  = RendererTestFactory.createRendererFixture(environment);
+        const camera   = RendererTestFactory.createCamera();
+        const context  = fixture.renderingContext;
+        const scene    = new Scene();
+        const geometry = new BoxGeometry(context);
+        const material = new VertexColorMaterial(context);
+        const second   = new VertexColorMaterial(context);
+        const calls    = [];
+
+        material.apply = () => environment.loseContext(context.canvas);
+        second.use     = () => calls.push(second);
+        scene.add(new Mesh(geometry, material));
+        scene.add(new Mesh(geometry, second));
+
+        // Act
+        fixture.renderer.render(scene, camera);
+
+        // Assert
+        assert.equal(context.lost, true);
+        assert.deepEqual(calls, []);
+        assert.deepEqual(environment.drawCalls, []);
+    });
+});
+
+test("'Renderer.render' should skip the draw if the context is lost after both buffers are bound", () => {
+    withFakeBrowserWebGLEnvironment((environment) => {
+        // Arrange
+        const fixture  = RendererTestFactory.createRendererFixture(environment);
+        const camera   = RendererTestFactory.createCamera();
+        const context  = fixture.renderingContext;
+        const scene    = new Scene();
+        const geometry = new BoxGeometry(context);
+        const material = new VertexColorMaterial(context);
+        const bind     = geometry.bindIndexBuffer.bind(geometry);
+
+        geometry.bindIndexBuffer = (wireframe) => {
+            bind(wireframe);
+            context.lost = true;
+        };
+
+        scene.add(new Mesh(geometry, material));
+
+        // Act
+        fixture.renderer.render(scene, camera);
+
+        // Assert
+        assert.equal(context.lost, true);
+        assert.deepEqual(environment.drawCalls, []);
+    });
+});
