@@ -831,7 +831,10 @@ test("'ShaderProgram' should replace cached uniform locations once per restored 
         environment.loseContext(canvas);
         environment.restoreContext(canvas);
 
-        const second = shader.program;
+        const secondProgram  = shader.program;
+        const secondLocation = shader.getUniformLocation(name);
+        const cachedLocation = shader.getUniformLocation(name);
+
         shader.getAttribLocation(ShaderProgramTestFixtures.ATTRIBUTE_NAME);
         shader.dispose();
 
@@ -842,9 +845,12 @@ test("'ShaderProgram' should replace cached uniform locations once per restored 
         assert.notEqual(original, restored);
         assert.notEqual(restored, latest);
 
-        assert.equal(second, latest);
+        assert.equal(secondProgram, latest);
+        assert.notEqual(secondLocation, first);
+        assert.equal(secondLocation.program, latest);
+        assert.equal(cachedLocation, secondLocation);
         assert.equal(fixture.createdPrograms.length, expectedCount);
-        assert.deepEqual(fixture.calls.getUniformLocation, [[original, name], [restored, name]]);
+        assert.deepEqual(fixture.calls.getUniformLocation, [[original, name], [restored, name], [latest, name]]);
 
         assert.equal(fixture.calls.uniform1f[callIndex][argumentIndex], first);
         assert.equal(fixture.calls.useProgram[callIndex][argumentIndex], restored);
@@ -872,7 +878,7 @@ test("'ShaderProgram' should discard a failed replacement before retrying the li
         const retriedIndex  = ShaderProgramTestFixtures.RETRIED_PROGRAM_INDEX;
         const expectedCount = ShaderProgramTestFixtures.EXPECTED_PROGRAM_COUNT_AFTER_RETRY;
 
-        // Simulate context restoration and force the next program link to fail.
+        // Simulate context restoration and force the next program link to fail
         environment.loseContext(context.canvas);
         environment.restoreContext(context.canvas);
         context.getProgramParameter = () => false;

@@ -38,6 +38,35 @@ export class GeometryTestFixtures {
     static FIRST_BUFFER_INDEX                               = 0;
     static LAST_ALLOCATION_OFFSET                           = -1;
 
+    // Lazy uploads and VAO allocations across context generations
+    static EXPECTED_UPLOAD_COUNT_BEFORE_BIND      = 0;
+    static EXPECTED_ARRAY_COUNT_AFTER_RESTORATION = 2;
+    static EXPECTED_ARRAY_COUNT_AFTER_DISPOSAL    = 1;
+
+    // Vertex attribute locations and component counts in upload order
+    static EXPECTED_RESTORED_ATTRIBUTES = Object.freeze([
+        Object.freeze([0, 3]),
+        Object.freeze([1, 3]),
+        Object.freeze([2, 2]),
+        Object.freeze([3, 3])
+    ]);
+
+    static createRestorationArguments() {
+        // Padding exposes accidental copies of the entire backing buffer.
+        const viewStart = 1;
+        const viewEnd   = -1;
+        const positions = new Float32Array([-1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1]);
+
+        return [
+            positions.subarray(viewStart, viewEnd),
+            new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
+            new Uint32Array([0, 1, 2]),
+            new Uint16Array([0, 1, 1, 2]),
+            new Float32Array([0, 0, 1, 0, 0, 1]),
+            new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1])
+        ];
+    }
+
     static createColor() {
         return new Float32Array(GeometryTestConstants.GEOMETRY_UNIFORM_COLOR_FIXTURE);
     }

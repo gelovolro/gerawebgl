@@ -298,17 +298,13 @@ test("'Geometry' should preserve optional buffers, index types and resource disp
 test("'Geometry' should rebuild all attributes and both index buffers from private copies", () => {
     withFakeBrowserWebGLEnvironment((environment) => {
         // Arrange
-        const positions = new Float32Array([-1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1]).subarray(1, -1);
-        const colors    = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
-        const solid     = new Uint32Array([0, 1, 2]);
-        const wireframe = new Uint16Array([0, 1, 1, 2]);
-        const uvs       = new Float32Array([0, 0, 1, 0, 0, 1]);
-        const normals   = new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]);
-        const expected  = [positions, colors, uvs, normals, solid, wireframe].map(data => data.slice());
-        const args      = [positions, colors, solid, wireframe, uvs, normals];
-        const fixture   = GeometryTestFixtures.createFixture(environment, Geometry, args);
-        const context   = fixture.renderingContext;
-        const bindings  = [];
+        const args = GeometryTestFixtures.createRestorationArguments();
+        const [positions, colors, solid, wireframe, uvs, normals] = args;
+
+        const expected = [positions, colors, uvs, normals, solid, wireframe].map(data => data.slice());
+        const fixture  = GeometryTestFixtures.createFixture(environment, Geometry, args);
+        const context  = fixture.renderingContext;
+        const bindings = [];
 
         // Clear the original input data and recorded calls before testing resource restoration
         args.forEach(data => data.fill(GeometryTestFixtures.CLEARED_DATA_VALUE));
@@ -328,18 +324,23 @@ test("'Geometry' should rebuild all attributes and both index buffers from priva
         fixture.geometry.bind();
         fixture.geometry.dispose();
 
+        const [wireframeBinding, solidBinding] = bindings;
+        const [deletedArray]                   = fixture.deletedArrays;
+        const [, restoredArray]                = fixture.createdArrays;
+        const attributes                       = fixture.attributes.map(([index, size]) => [index, size]);
+
         // Assert
-        assert.equal(uploadsBeforeBind, 0);
-        assert.equal(fixture.createdArrays.length, 2);
+        assert.equal(uploadsBeforeBind, GeometryTestFixtures.EXPECTED_UPLOAD_COUNT_BEFORE_BIND);
+        assert.equal(fixture.createdArrays.length, GeometryTestFixtures.EXPECTED_ARRAY_COUNT_AFTER_RESTORATION);
 
         assert.deepEqual(fixture.uploads.map(upload => upload.data), expected);
-        assert.deepEqual(fixture.attributes.map(([index, size]) => [index, size]), [[0, 3], [1, 3], [2, 2], [3, 3]]);
+        assert.deepEqual(attributes, GeometryTestFixtures.EXPECTED_RESTORED_ATTRIBUTES);
 
-        assert.equal(bindings[0], fixture.createdBuffers.at(GeometryTestFixtures.WIREFRAME_BUFFER_OFFSET));
-        assert.equal(bindings[1], fixture.createdBuffers.at(GeometryTestFixtures.SOLID_BUFFER_OFFSET));
+        assert.equal(wireframeBinding, fixture.createdBuffers.at(GeometryTestFixtures.WIREFRAME_BUFFER_OFFSET));
+        assert.equal(solidBinding, fixture.createdBuffers.at(GeometryTestFixtures.SOLID_BUFFER_OFFSET));
 
         assert.deepEqual(fixture.deletedBuffers, fixture.createdBuffers.slice(expected.length));
-        assert.equal(fixture.deletedArrays[0], fixture.createdArrays[1]);
+        assert.equal(deletedArray, restoredArray);
     });
 });
 
@@ -404,7 +405,8 @@ test("'Geometry' should never rebuild disposed resources after a loss", () => {
 
         environment.restoreContext(canvas);
         assert.throws(() => fixture.geometry.bind(), /disposed/);
-        assert.equal(fixture.createdArrays.length, 1);
+
+        assert.equal(fixture.createdArrays.length, GeometryTestFixtures.EXPECTED_ARRAY_COUNT_AFTER_DISPOSAL);
         assert.deepEqual(fixture.deletedArrays, []);
         assert.deepEqual(fixture.deletedBuffers, []);
     });

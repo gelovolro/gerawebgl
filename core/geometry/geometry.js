@@ -83,7 +83,8 @@ export class Geometry {
     #source;
 
     /**
-     * Vertex array object and buffers associated with the current context generation.
+     * Vertex array object and buffers from the last successful upload.
+     * Replaced on the first bind after context restoration.
      *
      * @type {GeometryResources | null}
      * @private
