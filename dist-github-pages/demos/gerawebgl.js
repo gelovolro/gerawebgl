@@ -240,6 +240,25 @@ var MATH_MATRIX_INVERSION = Object.freeze({
   INVERSE_DETERMINANT_NUMERATOR: 1
 });
 
+// core/constants/renderer.js
+var RENDERER_DRAW = Object.freeze({ INDEX_BUFFER_OFFSET_BYTES: 0 });
+var RENDERER_OPACITY = Object.freeze({ OPAQUE_THRESHOLD: 1 });
+var RENDERER_MATERIAL_APPLY_PARAM_COUNTS = Object.freeze({
+  WORLD_MATRIX: 2,
+  WORLD_INVERSE_TRANSPOSE: 3,
+  CAMERA_POSITION: 4
+});
+var RENDERER_TRAVERSAL = Object.freeze({
+  STACK_EMPTY_LENGTH: 0,
+  CHILD_LOOP_START_INDEX: 0,
+  CHILD_LOOP_INCREMENT: 1
+});
+
+// core/exception-messages/renderer.js
+var RENDERER_EXCEPTION_MESSAGES = Object.freeze({
+  UNKNOWN_PRIMITIVE: "Renderer received an unknown geometry primitive."
+});
+
 // core/math/matrix4.js
 var Matrix4 = class _Matrix4 {
   /**
@@ -979,6 +998,12 @@ var Matrix4 = class _Matrix4 {
   }
 };
 
+// core/constants/object3d.js
+var OBJECT3D_CHILDREN = Object.freeze({
+  NOT_FOUND_INDEX: -1,
+  SINGLE_REMOVE_COUNT: 1
+});
+
 // core/math/vector3.js
 var Vector3 = class _Vector3 {
   /** @type {number} */
@@ -1152,6 +1177,5318 @@ var Vector3 = class _Vector3 {
     if (typeof value !== "number" || Number.isNaN(value)) {
       throw new TypeError(`Vector3 component "${name}" must be a valid number.`);
     }
+  }
+};
+
+// core/scene/object3d.js
+var Object3D = class _Object3D {
+  /**
+   * Local position relative to the parent.
+   *
+   * @type {Vector3}
+   */
+  #position;
+  /**
+   * Local Euler rotation relative to the parent, in radians.
+   *
+   * @type {Vector3}
+   */
+  #rotation;
+  /**
+   * Local scale relative to the parent.
+   *
+   * @type {Vector3}
+   */
+  #scale;
+  /**
+   * Parent object in the scene graph.
+   *
+   * @type {Object3D | null}
+   */
+  #parent;
+  /**
+   * Child objects in the scene graph.
+   *
+   * @type {Object3D[]}
+   */
+  #children;
+  /**
+   * Cached local transformation matrix.
+   *
+   * Rebuilt only when position, rotation or scale changes.
+   *
+   * @type {Float32Array}
+   */
+  #localMatrix;
+  /**
+   * Cached world transformation matrix.
+   *
+   * Rebuilt when the local transformation, parent relation or an ancestor's world transformation changes.
+   *
+   * @type {Float32Array}
+   */
+  #worldMatrix;
+  /**
+   * Indicates that the cached local matrix must be rebuilt.
+   *
+   * @type {boolean}
+   */
+  #isLocalMatrixDirty = true;
+  /**
+   * Indicates that the cached world matrix must be rebuilt.
+   *
+   * @type {boolean}
+   */
+  #isWorldMatrixDirty = true;
+  /**
+   * Creates an Object3D with the default local transformation.
+   */
+  constructor() {
+    this.#parent = null;
+    this.#children = [];
+    this.#localMatrix = new Float32Array(MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT);
+    this.#worldMatrix = new Float32Array(MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT);
+    _Object3D.#setIdentityMatrix(this.#localMatrix);
+    _Object3D.#setIdentityMatrix(this.#worldMatrix);
+    this.#position = Vector3.createZero(() => this.#markTransformDirty());
+    this.#rotation = Vector3.createZero(() => this.#markTransformDirty());
+    this.#scale = Vector3.createUnitScale(() => this.#markTransformDirty());
+  }
+  /**
+   * @returns {Vector3} - Local position relative to the parent.
+   */
+  get position() {
+    return this.#position;
+  }
+  /**
+   * @returns {Vector3} - Local Euler rotation relative to the parent, in radians.
+   */
+  get rotation() {
+    return this.#rotation;
+  }
+  /**
+   * @returns {Vector3} - Local scale relative to the parent.
+   */
+  get scale() {
+    return this.#scale;
+  }
+  /**
+   * @returns {Object3D | null} - Parent object or null for a root object.
+   */
+  get parent() {
+    return this.#parent;
+  }
+  /**
+   * @returns {Object3D[]} - Child objects.
+   */
+  get children() {
+    return this.#children;
+  }
+  /**
+   * @returns {Float32Array} - Cached world transformation matrix.
+   */
+  get worldMatrix() {
+    return this.#worldMatrix;
+  }
+  /**
+   * Attaches a child to this object.
+   *
+   * Reparents the child when it already belongs to another parent.
+   *
+   * @param {Object3D} child - Child object to attach.
+   * @throws {TypeError}     - If the child is not an Object3D instance.
+   */
+  add(child) {
+    if (!(child instanceof _Object3D)) {
+      throw new TypeError("Object3D.add expects an Object3D instance.");
+    }
+    if (child.#parent === this) {
+      return;
+    }
+    if (child.#parent) {
+      child.#parent.remove(child);
+    }
+    child.#parent = this;
+    child.#isWorldMatrixDirty = true;
+    this.#children.push(child);
+  }
+  /**
+   * Detaches a child from this object.
+   *
+   * Does nothing when the child is not attached.
+   *
+   * @param {Object3D} child - Child object to detach.
+   * @throws {TypeError}     - If the child is not an Object3D instance.
+   */
+  remove(child) {
+    if (!(child instanceof _Object3D)) {
+      throw new TypeError("Object3D.remove expects an Object3D instance.");
+    }
+    const index = this.#children.indexOf(child);
+    if (index === OBJECT3D_CHILDREN.NOT_FOUND_INDEX) {
+      return;
+    }
+    this.#children.splice(index, OBJECT3D_CHILDREN.SINGLE_REMOVE_COUNT);
+    child.#parent = null;
+    child.#isWorldMatrixDirty = true;
+  }
+  /**
+   * Updates world matrices for this object and its descendants.
+   *
+   * @param {Float32Array | null | Object} inputMatrix            - Parent world matrix or options object.
+   * @param {Float32Array | null} [inputMatrix.parentWorldMatrix] - Parent world matrix override, or null for the root.
+   * @returns {void}
+   * @throws {TypeError} - If the resolved parent world matrix is invalid.
+   */
+  updateWorldMatrix(inputMatrix) {
+    let resolvedParentWorldMatrix = inputMatrix;
+    if (inputMatrix !== null && typeof inputMatrix === "object" && !(inputMatrix instanceof Float32Array)) {
+      resolvedParentWorldMatrix = "parentWorldMatrix" in inputMatrix ? inputMatrix.parentWorldMatrix : null;
+    }
+    if (resolvedParentWorldMatrix !== null && !(resolvedParentWorldMatrix instanceof Float32Array)) {
+      throw new TypeError("`Object3D.updateWorldMatrix` expects `Float32Array` or null.");
+    }
+    this.#updateWorldMatrixRecursive(resolvedParentWorldMatrix, false);
+  }
+  /**
+   * Visits this object and all descendants in depth-first order.
+   *
+   * @param {function(Object3D): void} callback - Visitor callback.
+   * @throws {TypeError}                        - If the callback is not a function.
+   */
+  traverse(callback) {
+    if (typeof callback !== "function") {
+      throw new TypeError("Object3D.traverse expects a function callback.");
+    }
+    callback(this);
+    for (let index = 0; index < this.#children.length; index += 1) {
+      this.#children[index].traverse(callback);
+    }
+  }
+  /**
+   * Marks the cached local and world matrices for recomputation.
+   *
+   * @private
+   */
+  #markTransformDirty() {
+    this.#isLocalMatrixDirty = true;
+    this.#isWorldMatrixDirty = true;
+  }
+  /**
+   * Updates the cached world matrix and propagates changes to descendants.
+   *
+   * @param {Float32Array | null} parentWorldMatrix - Parent world matrix, or null for the root.
+   * @param {boolean} parentWorldDirty              - Whether the parent world matrix changed in this update pass.
+   * @private
+   */
+  #updateWorldMatrixRecursive(parentWorldMatrix, parentWorldDirty) {
+    if (this.#isLocalMatrixDirty) {
+      this.#updateLocalMatrix();
+      this.#isLocalMatrixDirty = false;
+      this.#isWorldMatrixDirty = true;
+    }
+    const shouldUpdateWorld = this.#isWorldMatrixDirty || parentWorldDirty;
+    if (shouldUpdateWorld) {
+      if (parentWorldMatrix !== null) {
+        Matrix4.multiplyTo(this.#worldMatrix, parentWorldMatrix, this.#localMatrix);
+      } else {
+        this.#worldMatrix.set(this.#localMatrix);
+      }
+      this.#isWorldMatrixDirty = false;
+    }
+    for (let index = 0; index < this.#children.length; index += 1) {
+      this.#children[index].#updateWorldMatrixRecursive(this.#worldMatrix, shouldUpdateWorld);
+    }
+  }
+  /**
+   * Rebuilds the cached local transformation matrix.
+   *
+   * @private
+   */
+  #updateLocalMatrix() {
+    Matrix4.writeTransformationTo(
+      this.#localMatrix,
+      this.#position.x,
+      this.#position.y,
+      this.#position.z,
+      this.#rotation.x,
+      this.#rotation.y,
+      this.#rotation.z,
+      this.#scale.x,
+      this.#scale.y,
+      this.#scale.z
+    );
+  }
+  /**
+   * Writes an identity matrix into an existing buffer.
+   *
+   * Used to keep matrix caches valid before the first update.
+   *
+   * @param {Float32Array} out - Output 4x4 matrix buffer.
+   * @private
+   */
+  static #setIdentityMatrix(out) {
+    out.fill(MATH_MATRIX_VALUES.ZERO);
+    out[0] = MATH_MATRIX_VALUES.UNIT;
+    out[5] = MATH_MATRIX_VALUES.UNIT;
+    out[10] = MATH_MATRIX_VALUES.UNIT;
+    out[15] = MATH_MATRIX_VALUES.UNIT;
+  }
+};
+
+// core/constants/mesh.js
+var MESH_DEFAULTS = Object.freeze({
+  OWNS_GEOMETRY: true,
+  OWNS_MATERIAL: true
+});
+
+// core/constants/geometry.js
+var GEOMETRY_DIRECTIONS = Object.freeze({
+  POSITIVE_X: Object.freeze([1, 0, 0]),
+  NEGATIVE_X: Object.freeze([-1, 0, 0]),
+  POSITIVE_Y: Object.freeze([0, 1, 0]),
+  NEGATIVE_Y: Object.freeze([0, -1, 0]),
+  POSITIVE_Z: Object.freeze([0, 0, 1]),
+  NEGATIVE_Z: Object.freeze([0, 0, -1])
+});
+var GEOMETRY_LAYOUT = Object.freeze({
+  POSITION_COMPONENT_COUNT: MATH_LAYOUT.VECTOR3_ELEMENT_COUNT,
+  NORMAL_COMPONENT_COUNT: MATH_LAYOUT.VECTOR3_ELEMENT_COUNT,
+  COLOR_COMPONENT_COUNT: 3,
+  UV_COMPONENT_COUNT: 2,
+  TRIANGLE_INDEX_COUNT: 3,
+  LINE_INDEX_COUNT: 2
+});
+var GEOMETRY_COLOR_INDEXES = Object.freeze({
+  RED: 0,
+  GREEN: 1,
+  BLUE: 2
+});
+var GEOMETRY_UV_INDEXES = Object.freeze({ U: 0, V: 1 });
+var GEOMETRY_TRIANGLE_INDEXES = Object.freeze({
+  FIRST: 0,
+  SECOND: 1,
+  THIRD: 2
+});
+var GEOMETRY_GRID = Object.freeze({
+  VERTEX_INCREMENT: 1,
+  NEXT_VERTEX_OFFSET: 1,
+  CENTER_OFFSET: 0.5
+});
+var GEOMETRY_UV = Object.freeze({ CENTER: 0.5, V_FLIP_BASE: 1 });
+var GEOMETRY_SIZES = Object.freeze({
+  HALF_SIZE_DIVISOR: 2,
+  DOUBLE_SIZE_MULTIPLIER: 2
+});
+var GEOMETRY_ANGLES = Object.freeze({ FULL_TURN: Math.PI * 2 });
+var GEOMETRY_DEFAULTS = Object.freeze({
+  COLORS: null,
+  UVS: null,
+  NORMALS: null,
+  WIREFRAME_INDICES: null,
+  CAPPED: true
+});
+var GEOMETRY_DEFAULT_VERTEX_COLOR = Object.freeze([1, 1, 1]);
+var DEFAULT_VERTEX_COLOR = new Float32Array(GEOMETRY_DEFAULT_VERTEX_COLOR);
+var GEOMETRY_BUFFER_LAYOUT = Object.freeze({
+  POSITION_ATTRIBUTE_LOCATION: 0,
+  COLOR_ATTRIBUTE_LOCATION: 1,
+  UV_ATTRIBUTE_LOCATION: 2,
+  ATTRIBUTE_NORMALIZED: false,
+  ATTRIBUTE_NO_STRIDE: 0,
+  ATTRIBUTE_NO_OFFSET: 0,
+  NORMAL_ATTRIBUTE_LOCATION: 3,
+  MODULO_ALIGNED_VALUE: 0,
+  POSITION_START_INDEX: 0,
+  EMPTY_BOUND_COMPONENT: 0,
+  BOUND_MIN_INIT: Number.POSITIVE_INFINITY,
+  BOUND_MAX_INIT: Number.NEGATIVE_INFINITY
+});
+var GEOMETRY_ERRORS = Object.freeze({
+  INVALID_PRIMITIVE: "Geometry expects the primitive options to use known primitive constants."
+});
+var PRIMITIVE_TRIANGLES = "triangles";
+var PRIMITIVE_LINES = "lines";
+var PRIMITIVE_LINE_STRIP = "line_strip";
+var PRIMITIVE_LINE_LOOP = "line_loop";
+var PRIMITIVE_POINTS = "points";
+var GEOMETRY_PRIMITIVE_DEFAULTS = Object.freeze({
+  SOLID_PRIMITIVE: PRIMITIVE_TRIANGLES,
+  WIREFRAME_PRIMITIVE: PRIMITIVE_LINES
+});
+var GEOMETRY_LIMITS = Object.freeze({ MIN_LINE_STRIP_INDEX_COUNT: 2 });
+var SUPPORTED_PRIMITIVES = /* @__PURE__ */ new Set([
+  PRIMITIVE_TRIANGLES,
+  PRIMITIVE_LINES,
+  PRIMITIVE_LINE_STRIP,
+  PRIMITIVE_LINE_LOOP,
+  PRIMITIVE_POINTS
+]);
+
+// core/geometry/geometry.js
+var Geometry = class _Geometry {
+  /**
+   * WebGL2 rendering context used to create and manage GPU resources.
+   *
+   * @type {WebGL2RenderingContext}
+   * @private
+   */
+  #webglContext;
+  /**
+   * Vertex Array Object (VAO) that stores vertex attribute bindings for this geometry.
+   *
+   * @type {WebGLVertexArrayObject}
+   * @private
+   */
+  #vertexArrayObject;
+  /**
+   * GPU buffer that stores vertex positions.
+   *
+   * @type {WebGLBuffer}
+   * @private
+   */
+  #positionBuffer;
+  /**
+   * Optional GPU buffer, that stores vertex colors.
+   * Used by materials that read `a_color` attribute.
+   *
+   * @type {WebGLBuffer | null}
+   * @private
+   */
+  #colorBuffer;
+  /**
+   * Optional GPU buffer that stores texture coordinates.
+   * Used by textured materials, that read `a_uv` attribute.
+   *
+   * @type {WebGLBuffer | null}
+   * @private
+   */
+  #uvBuffer;
+  /**
+   * Optional GPU buffer, that stores the vertex normals.
+   * Used by lit materials, that read `a_normal` attribute.
+   *
+   * @type {WebGLBuffer | null}
+   * @private
+   */
+  #normalBuffer;
+  /**
+   * Index buffer for solid rendering mode (triangles).
+   *
+   * @type {WebGLBuffer}
+   * @private
+   */
+  #indexBufferSolid;
+  /**
+   * Index buffer for wireframe rendering mode (lines).
+   *
+   * @type {WebGLBuffer}
+   * @private
+   */
+  #indexBufferWireframe;
+  /**
+   * Number of indices in the solid index buffer.
+   *
+   * @type {number}
+   * @private
+   */
+  #solidIndexCount;
+  /**
+   * Number of indices in the wireframe index buffer.
+   *
+   * @type {number}
+   * @private
+   */
+  #wireframeIndexCount;
+  /**
+   * Index component type used for solid rendering.
+   *
+   * @type {number}
+   * @private
+   */
+  #solidIndexComponentType;
+  /**
+   * Index component type used for wireframe rendering.
+   *
+   * @type {number}
+   * @private
+   */
+  #wireframeIndexComponentType;
+  /**
+   * Local-space AABB minimum.
+   *
+   * @type {Float32Array}
+   * @private
+   */
+  #boundingBoxMin;
+  /**
+   * Local-space AABB maximum.
+   *
+   * @type {Float32Array}
+   * @private
+   */
+  #boundingBoxMax;
+  /**
+   * Indicates whether this geometry instance has been disposed.
+   * Disposed geometries must not be used for rendering.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #isDisposed = false;
+  /**
+   * Solid primitive type, used for rendering (triangles, lines, points, etc...).
+   *
+   * @type {string}
+   * @private
+   */
+  #solidPrimitive;
+  /**
+   * Wireframe primitive type, used for rendering (lines, points, etc...).
+   *
+   * @type {string}
+   * @private
+   */
+  #wireframePrimitive;
+  /**
+   * @param {WebGL2RenderingContext} webglContext        - WebGL2 rendering context used to create and manage the GPU resources.
+   * @param {Float32Array} positions                     - [x, y, z] triples.
+   * @param {Float32Array | null} colors                 - [red, green, blue] triples or null.
+   * @param {Uint16Array | Uint32Array} indicesSolid     - Indices for solid triangles.
+   * @param {Uint16Array | Uint32Array} indicesWireframe - Indices for wireframe lines.
+   * @param {Float32Array | null} [uvs = null]           - [u, v] pairs or null.
+   * @param {Float32Array | null} [normals = null]       - [x, y, z] triples or null.
+   * @param {GeometryPrimitiveOptions | null} [options]  - Primitive overrides.
+   */
+  constructor(webglContext, positions, colors, indicesSolid, indicesWireframe, uvs = null, normals = null, options = null) {
+    if (!(webglContext instanceof WebGL2RenderingContext)) {
+      throw new TypeError("Geometry expects a WebGL2RenderingContext.");
+    }
+    if (!(positions instanceof Float32Array)) {
+      throw new TypeError("Geometry expects positions as Float32Array.");
+    }
+    if (colors !== null && !(colors instanceof Float32Array)) {
+      throw new TypeError("Geometry expects colors as Float32Array or null.");
+    }
+    if (uvs !== null && !(uvs instanceof Float32Array)) {
+      throw new TypeError("Geometry expects uvs as Float32Array or null.");
+    }
+    if (normals !== null && !(normals instanceof Float32Array)) {
+      throw new TypeError("Geometry expects normals as Float32Array or null.");
+    }
+    if (!_Geometry.#isSupportedIndexArray(indicesSolid) || !_Geometry.#isSupportedIndexArray(indicesWireframe)) {
+      throw new TypeError("Geometry expects indices as Uint16Array or Uint32Array.");
+    }
+    if (options !== null && (typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(options))) {
+      throw new TypeError("Geometry expects options as a plain object or null.");
+    }
+    const {
+      solidPrimitive = GEOMETRY_PRIMITIVE_DEFAULTS.SOLID_PRIMITIVE,
+      wireframePrimitive = GEOMETRY_PRIMITIVE_DEFAULTS.WIREFRAME_PRIMITIVE
+    } = options || {};
+    _Geometry.#assertPrimitiveName(solidPrimitive);
+    _Geometry.#assertPrimitiveName(wireframePrimitive);
+    this.#validateAttributeSizes(positions, colors, uvs, normals);
+    this.#validateIndexSizes(indicesSolid, indicesWireframe, solidPrimitive, wireframePrimitive);
+    this.#webglContext = webglContext;
+    this.#solidIndexCount = indicesSolid.length;
+    this.#wireframeIndexCount = indicesWireframe.length;
+    this.#solidIndexComponentType = _Geometry.#resolveIndexComponentType(webglContext, indicesSolid);
+    this.#wireframeIndexComponentType = _Geometry.#resolveIndexComponentType(webglContext, indicesWireframe);
+    this.#vertexArrayObject = this.#createVertexArrayObject();
+    this.#positionBuffer = this.#createStaticArrayBuffer(positions);
+    this.#colorBuffer = colors ? this.#createStaticArrayBuffer(colors) : null;
+    this.#uvBuffer = uvs ? this.#createStaticArrayBuffer(uvs) : null;
+    this.#normalBuffer = normals ? this.#createStaticArrayBuffer(normals) : null;
+    this.#indexBufferSolid = this.#createIndexBuffer(indicesSolid);
+    this.#indexBufferWireframe = this.#createIndexBuffer(indicesWireframe);
+    this.#boundingBoxMin = new Float32Array(GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT);
+    this.#boundingBoxMax = new Float32Array(GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT);
+    this.#solidPrimitive = solidPrimitive;
+    this.#wireframePrimitive = wireframePrimitive;
+    _Geometry.#writeBoundingBox(positions, this.#boundingBoxMin, this.#boundingBoxMax);
+    this.#configureVertexArray();
+  }
+  /**
+   * Binds the VAO of this geometry.
+   */
+  bind() {
+    this.#assertNotDisposed();
+    this.#webglContext.bindVertexArray(this.#vertexArrayObject);
+  }
+  /**
+   * Binds the appropriate index buffer depending on the wireframe flag.
+   *
+   * @param {boolean} wireframe - Flag indicating whether the geometry should be drawn in wireframe mode.
+   */
+  bindIndexBuffer(wireframe) {
+    this.#assertNotDisposed();
+    const buffer = wireframe ? this.#indexBufferWireframe : this.#indexBufferSolid;
+    this.#webglContext.bindBuffer(this.#webglContext.ELEMENT_ARRAY_BUFFER, buffer);
+  }
+  /**
+   * Returns the index count depending on the wireframe flag.
+   *
+   * @param {boolean} wireframe - Flag indicating whether the geometry should be drawn in wireframe mode.
+   * @returns {number}
+   */
+  getIndexCount(wireframe) {
+    this.#assertNotDisposed();
+    return wireframe ? this.#wireframeIndexCount : this.#solidIndexCount;
+  }
+  /**
+   * Returns index component type constant used by `drawElements()`.
+   * This depends on whether the index buffer is `Uint16Array` or `Uint32Array`.
+   *
+   * @param {boolean} wireframe - When true, returns wireframe index component type.
+   * @returns {number}          - WebGL component type constant.
+   */
+  getIndexComponentType(wireframe) {
+    this.#assertNotDisposed();
+    return wireframe ? this.#wireframeIndexComponentType : this.#solidIndexComponentType;
+  }
+  /**
+   * Returns the primitive type for solid or wireframe rendering.
+   *
+   * @param {boolean} wireframe - When true, returns wireframe primitive type.
+   * @returns {string}
+   */
+  getPrimitive(wireframe) {
+    this.#assertNotDisposed();
+    return wireframe ? this.#wireframePrimitive : this.#solidPrimitive;
+  }
+  /**
+   * Returns local-space AABB minimum.
+   *
+   * @returns {Float32Array}
+   */
+  getBoundingBoxMin() {
+    this.#assertNotDisposed();
+    return this.#boundingBoxMin;
+  }
+  /**
+   * Returns local-space AABB maximum.
+   *
+   * @returns {Float32Array}
+   */
+  getBoundingBoxMax() {
+    this.#assertNotDisposed();
+    return this.#boundingBoxMax;
+  }
+  /**
+   * Releases all GPU resources owned by this geometry (VAO and buffers).
+   * After calling dispose, this geometry instance must not be used for rendering.
+   */
+  dispose() {
+    if (this.#isDisposed) {
+      return;
+    }
+    const webglContext = this.#webglContext;
+    webglContext.deleteBuffer(this.#positionBuffer);
+    if (this.#colorBuffer) {
+      webglContext.deleteBuffer(this.#colorBuffer);
+      this.#colorBuffer = null;
+    }
+    if (this.#uvBuffer) {
+      webglContext.deleteBuffer(this.#uvBuffer);
+      this.#uvBuffer = null;
+    }
+    if (this.#normalBuffer) {
+      webglContext.deleteBuffer(this.#normalBuffer);
+      this.#normalBuffer = null;
+    }
+    webglContext.deleteBuffer(this.#indexBufferSolid);
+    webglContext.deleteBuffer(this.#indexBufferWireframe);
+    webglContext.deleteVertexArray(this.#vertexArrayObject);
+    this.#isDisposed = true;
+  }
+  /**
+   * Creates a vertex array object (VAO).
+   *
+   * @returns {WebGLVertexArrayObject}
+   * @private
+   */
+  #createVertexArrayObject() {
+    const vao = this.#webglContext.createVertexArray();
+    if (!vao) {
+      throw new Error("Failed to create vertex array object (VAO).");
+    }
+    return vao;
+  }
+  /**
+   * Creates a static `ARRAY_BUFFER` and uploads the given data.
+   *
+   * @param {Float32Array} data - Vertex attribute data stored as a flat array of numeric components.
+   * @returns {WebGLBuffer}
+   * @private
+   */
+  #createStaticArrayBuffer(data) {
+    const buffer = this.#webglContext.createBuffer();
+    if (!buffer) {
+      throw new Error("Failed to create ARRAY_BUFFER.");
+    }
+    this.#webglContext.bindBuffer(this.#webglContext.ARRAY_BUFFER, buffer);
+    this.#webglContext.bufferData(this.#webglContext.ARRAY_BUFFER, data, this.#webglContext.STATIC_DRAW);
+    return buffer;
+  }
+  /**
+   * Creates an `ELEMENT_ARRAY_BUFFER` and uploads the given index data.
+   *
+   * @param {Uint16Array | Uint32Array} indices - Index data referencing vertices in the associated vertex buffers.
+   * @returns {WebGLBuffer}
+   * @private
+   */
+  #createIndexBuffer(indices) {
+    const buffer = this.#webglContext.createBuffer();
+    if (!buffer) {
+      throw new Error("Failed to create ELEMENT_ARRAY_BUFFER.");
+    }
+    this.#webglContext.bindBuffer(this.#webglContext.ELEMENT_ARRAY_BUFFER, buffer);
+    this.#webglContext.bufferData(this.#webglContext.ELEMENT_ARRAY_BUFFER, indices, this.#webglContext.STATIC_DRAW);
+    return buffer;
+  }
+  /**
+   * Checks whether an index array type is supported by `Geometry`.
+   *
+   * @param {unknown} indices - Value to test.
+   * @returns {boolean}       - True if indices is `Uint16Array` or `Uint32Array`.
+   * @private
+   */
+  static #isSupportedIndexArray(indices) {
+    return indices instanceof Uint16Array || indices instanceof Uint32Array;
+  }
+  /**
+   * Resolves WebGL index component type constant for the given index array.
+   *
+   * @param {WebGL2RenderingContext} webglContext - WebGL2 context, that provides constants.
+   * @param {Uint16Array | Uint32Array} indices   - Index buffer array.
+   * @returns {number}                            - `UNSIGNED_SHORT` or `UNSIGNED_INT`.
+   * @private
+   */
+  static #resolveIndexComponentType(webglContext, indices) {
+    return indices instanceof Uint32Array ? webglContext.UNSIGNED_INT : webglContext.UNSIGNED_SHORT;
+  }
+  /**
+   * Validates vertex attribute array sizes (positions, colors, uvs, normals).
+   *
+   * @param {Float32Array} positions      - Flat array of positions: `[x, y, z] * vertexCount`.
+   * @param {Float32Array | null} colors  - Optional flat array of colors: `[red, green, blue] * vertexCount`.
+   * @param {Float32Array | null} uvs     - Optional flat array of UVs: `[u, v] * vertexCount`.
+   * @param {Float32Array | null} normals - Optional flat array of normals: `[x, y, z] * vertexCount`.
+   * @private
+   */
+  #validateAttributeSizes(positions, colors, uvs, normals) {
+    if (positions.length % GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT !== GEOMETRY_BUFFER_LAYOUT.MODULO_ALIGNED_VALUE) {
+      throw new Error("Geometry positions length must be a multiple of POSITION_COMPONENT_COUNT.");
+    }
+    const vertexCount = positions.length / GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT;
+    if (colors !== null) {
+      if (colors.length % GEOMETRY_LAYOUT.COLOR_COMPONENT_COUNT !== GEOMETRY_BUFFER_LAYOUT.MODULO_ALIGNED_VALUE) {
+        throw new Error("Geometry colors length must be a multiple of COLOR_COMPONENT_COUNT.");
+      }
+      const colorVertexCount = colors.length / GEOMETRY_LAYOUT.COLOR_COMPONENT_COUNT;
+      if (colorVertexCount !== vertexCount) {
+        throw new Error("Geometry colors vertex count must match positions vertex count.");
+      }
+    }
+    if (uvs !== null) {
+      if (uvs.length % GEOMETRY_LAYOUT.UV_COMPONENT_COUNT !== GEOMETRY_BUFFER_LAYOUT.MODULO_ALIGNED_VALUE) {
+        throw new Error("Geometry uvs length must be a multiple of UV_COMPONENT_COUNT.");
+      }
+      const uvVertexCount = uvs.length / GEOMETRY_LAYOUT.UV_COMPONENT_COUNT;
+      if (uvVertexCount !== vertexCount) {
+        throw new Error("Geometry uvs vertex count must match positions vertex count.");
+      }
+    }
+    if (normals !== null) {
+      if (normals.length % GEOMETRY_LAYOUT.NORMAL_COMPONENT_COUNT !== GEOMETRY_BUFFER_LAYOUT.MODULO_ALIGNED_VALUE) {
+        throw new Error("Geometry normals length must be a multiple of NORMAL_COMPONENT_COUNT.");
+      }
+      const normalVertexCount = normals.length / GEOMETRY_LAYOUT.NORMAL_COMPONENT_COUNT;
+      if (normalVertexCount !== vertexCount) {
+        throw new Error("Geometry normals vertex count must match positions vertex count.");
+      }
+    }
+  }
+  /**
+   * Validates basic index array structure (triangles + lines).
+   *
+   * @param {Uint16Array | Uint32Array} indicesSolid     - Triangle index buffer data (3 indices per triangle).
+   * @param {Uint16Array | Uint32Array} indicesWireframe - Line index buffer data (2 indices per line segment).
+   * @private
+   */
+  #validateIndexSizes(indicesSolid, indicesWireframe, solidPrimitive, wireframePrimitive) {
+    _Geometry.#validateIndexSizeForPrimitive(indicesSolid, solidPrimitive, "solid");
+    _Geometry.#validateIndexSizeForPrimitive(indicesWireframe, wireframePrimitive, "wireframe");
+  }
+  /**
+   * Validates the index buffer length based on the primitive type.
+   *
+   * @param {Uint16Array | Uint32Array} indices - Index buffer.
+   * @param {string} primitive                  - Primitive type name.
+   * @param {string} label                      - Buffer label for error messages.
+   * @private
+   */
+  static #validateIndexSizeForPrimitive(indices, primitive, label) {
+    switch (primitive) {
+      case PRIMITIVE_TRIANGLES:
+        if (indices.length % GEOMETRY_LAYOUT.TRIANGLE_INDEX_COUNT !== GEOMETRY_BUFFER_LAYOUT.MODULO_ALIGNED_VALUE) {
+          throw new Error(`Geometry ${label} indices length must be a multiple of TRIANGLE_INDEX_COMPONENT_COUNT.`);
+        }
+        return;
+      case PRIMITIVE_LINES:
+        if (indices.length % GEOMETRY_LAYOUT.LINE_INDEX_COUNT !== GEOMETRY_BUFFER_LAYOUT.MODULO_ALIGNED_VALUE) {
+          throw new Error(`Geometry ${label} indices length must be a multiple of LINE_INDEX_COMPONENT_COUNT.`);
+        }
+        return;
+      case PRIMITIVE_LINE_STRIP:
+      case PRIMITIVE_LINE_LOOP:
+        if (indices.length < GEOMETRY_LIMITS.MIN_LINE_STRIP_INDEX_COUNT) {
+          throw new Error(`Geometry ${label} indices length must be at least ${GEOMETRY_LIMITS.MIN_LINE_STRIP_INDEX_COUNT}.`);
+        }
+        return;
+      case PRIMITIVE_POINTS:
+        return;
+      default:
+        throw new Error(GEOMETRY_ERRORS.INVALID_PRIMITIVE);
+    }
+  }
+  /**
+   * Validates primitive name.
+   *
+   * @param {string} value - Primitive name.
+   * @private
+   */
+  static #assertPrimitiveName(value) {
+    if (typeof value !== ECMASCRIPT_TYPEOF_RESULTS.STRING || !SUPPORTED_PRIMITIVES.has(value)) {
+      throw new TypeError(GEOMETRY_ERRORS.INVALID_PRIMITIVE);
+    }
+  }
+  /**
+   * Writes local AABB bounds into the provided buffers.
+   *
+   * @param {Float32Array} positions - Flat vertex positions [x, y, z].
+   * @param {Float32Array} outMin    - Output min buffer.
+   * @param {Float32Array} outMax    - Output max buffer.
+   * @private
+   */
+  static #writeBoundingBox(positions, outMin, outMax) {
+    if (positions.length === GEOMETRY_BUFFER_LAYOUT.POSITION_START_INDEX) {
+      outMin[MATH_VECTOR3_INDEXES.X] = GEOMETRY_BUFFER_LAYOUT.EMPTY_BOUND_COMPONENT;
+      outMin[MATH_VECTOR3_INDEXES.Y] = GEOMETRY_BUFFER_LAYOUT.EMPTY_BOUND_COMPONENT;
+      outMin[MATH_VECTOR3_INDEXES.Z] = GEOMETRY_BUFFER_LAYOUT.EMPTY_BOUND_COMPONENT;
+      outMax[MATH_VECTOR3_INDEXES.X] = GEOMETRY_BUFFER_LAYOUT.EMPTY_BOUND_COMPONENT;
+      outMax[MATH_VECTOR3_INDEXES.Y] = GEOMETRY_BUFFER_LAYOUT.EMPTY_BOUND_COMPONENT;
+      outMax[MATH_VECTOR3_INDEXES.Z] = GEOMETRY_BUFFER_LAYOUT.EMPTY_BOUND_COMPONENT;
+      return;
+    }
+    let minX = GEOMETRY_BUFFER_LAYOUT.BOUND_MIN_INIT;
+    let minY = GEOMETRY_BUFFER_LAYOUT.BOUND_MIN_INIT;
+    let minZ = GEOMETRY_BUFFER_LAYOUT.BOUND_MIN_INIT;
+    let maxX = GEOMETRY_BUFFER_LAYOUT.BOUND_MAX_INIT;
+    let maxY = GEOMETRY_BUFFER_LAYOUT.BOUND_MAX_INIT;
+    let maxZ = GEOMETRY_BUFFER_LAYOUT.BOUND_MAX_INIT;
+    for (let index = GEOMETRY_BUFFER_LAYOUT.POSITION_START_INDEX; index < positions.length; index += GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT) {
+      const x = positions[index + MATH_VECTOR3_INDEXES.X];
+      const y = positions[index + MATH_VECTOR3_INDEXES.Y];
+      const z = positions[index + MATH_VECTOR3_INDEXES.Z];
+      if (x < minX) {
+        minX = x;
+      }
+      if (y < minY) {
+        minY = y;
+      }
+      if (z < minZ) {
+        minZ = z;
+      }
+      if (x > maxX) {
+        maxX = x;
+      }
+      if (y > maxY) {
+        maxY = y;
+      }
+      if (z > maxZ) {
+        maxZ = z;
+      }
+    }
+    outMin[MATH_VECTOR3_INDEXES.X] = minX;
+    outMin[MATH_VECTOR3_INDEXES.Y] = minY;
+    outMin[MATH_VECTOR3_INDEXES.Z] = minZ;
+    outMax[MATH_VECTOR3_INDEXES.X] = maxX;
+    outMax[MATH_VECTOR3_INDEXES.Y] = maxY;
+    outMax[MATH_VECTOR3_INDEXES.Z] = maxZ;
+  }
+  /**
+   * Configures the VAO with position (and optional color/uv) attribute pointers.
+   *
+   * @private
+   */
+  #configureVertexArray() {
+    const webglContext = this.#webglContext;
+    webglContext.bindVertexArray(this.#vertexArrayObject);
+    this.#configureAttribute(
+      this.#positionBuffer,
+      GEOMETRY_BUFFER_LAYOUT.POSITION_ATTRIBUTE_LOCATION,
+      GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT
+    );
+    if (this.#colorBuffer) {
+      this.#configureAttribute(
+        this.#colorBuffer,
+        GEOMETRY_BUFFER_LAYOUT.COLOR_ATTRIBUTE_LOCATION,
+        GEOMETRY_LAYOUT.COLOR_COMPONENT_COUNT
+      );
+    }
+    if (this.#uvBuffer) {
+      this.#configureAttribute(
+        this.#uvBuffer,
+        GEOMETRY_BUFFER_LAYOUT.UV_ATTRIBUTE_LOCATION,
+        GEOMETRY_LAYOUT.UV_COMPONENT_COUNT
+      );
+    }
+    if (this.#normalBuffer) {
+      this.#configureAttribute(
+        this.#normalBuffer,
+        GEOMETRY_BUFFER_LAYOUT.NORMAL_ATTRIBUTE_LOCATION,
+        GEOMETRY_LAYOUT.NORMAL_COMPONENT_COUNT
+      );
+    }
+    webglContext.bindBuffer(webglContext.ELEMENT_ARRAY_BUFFER, this.#indexBufferSolid);
+    webglContext.bindVertexArray(null);
+  }
+  /**
+   * Connects one vertex buffer to its attribute location in the current VAO.
+   *
+   * @param {WebGLBuffer} buffer    - Attribute buffer.
+   * @param {number} location       - Shader attribute location.
+   * @param {number} componentCount - Components per vertex.
+   * @private
+   */
+  #configureAttribute(buffer, location, componentCount) {
+    const webglContext = this.#webglContext;
+    webglContext.bindBuffer(webglContext.ARRAY_BUFFER, buffer);
+    webglContext.enableVertexAttribArray(location);
+    webglContext.vertexAttribPointer(
+      location,
+      componentCount,
+      webglContext.FLOAT,
+      GEOMETRY_BUFFER_LAYOUT.ATTRIBUTE_NORMALIZED,
+      GEOMETRY_BUFFER_LAYOUT.ATTRIBUTE_NO_STRIDE,
+      GEOMETRY_BUFFER_LAYOUT.ATTRIBUTE_NO_OFFSET
+    );
+  }
+  /**
+   * @private
+   */
+  #assertNotDisposed() {
+    if (this.#isDisposed) {
+      throw new Error("Geometry has been disposed and can no longer be used.");
+    }
+  }
+};
+
+// core/constants/texture2d.js
+var TEXTURE2D_MIPMAP_POLICIES = Object.freeze({
+  NONE: 0,
+  ALWAYS: 1,
+  AUTO: 2
+});
+var TEXTURE2D_DEFAULTS = Object.freeze({
+  FLIP_Y: true,
+  MIPMAP_POLICY: TEXTURE2D_MIPMAP_POLICIES.AUTO
+});
+var TEXTURE2D_CROSS_ORIGIN = Object.freeze({
+  ANONYMOUS: "anonymous",
+  USE_CREDENTIALS: "use-credentials"
+});
+var TEXTURE2D_PLACEHOLDER = Object.freeze({
+  WIDTH: 1,
+  HEIGHT: 1
+});
+var TEXTURE2D_UPLOAD = Object.freeze({
+  BASE_MIPMAP_LEVEL: 0,
+  BORDER: 0,
+  TRUE_AS_INTEGER: 1,
+  FALSE_AS_INTEGER: 0
+});
+var TEXTURE2D_LIMITS = Object.freeze({
+  MIN_TEXTURE_UNIT_INDEX: MATH_COMMON_VALUES.ZERO,
+  MIN_URL_LENGTH: 1
+});
+var TEXTURE2D_PLACEHOLDER_PIXEL = new Uint8Array([255, 0, 255, 255]);
+
+// core/constants/material.js
+var MATERIAL_ATTRIBUTES = Object.freeze({
+  POSITION: GEOMETRY_BUFFER_LAYOUT.POSITION_ATTRIBUTE_LOCATION,
+  COLOR: GEOMETRY_BUFFER_LAYOUT.COLOR_ATTRIBUTE_LOCATION,
+  UV: GEOMETRY_BUFFER_LAYOUT.UV_ATTRIBUTE_LOCATION,
+  NORMAL: GEOMETRY_BUFFER_LAYOUT.NORMAL_ATTRIBUTE_LOCATION
+});
+var MATERIAL_UNIFORMS = Object.freeze({
+  MATRIX: "u_matrix",
+  COLOR: "u_color",
+  OPACITY: "u_opacity",
+  SPECULAR_COLOR: "u_specularColor",
+  SPECULAR_STRENGTH: "u_specularStrength",
+  SHININESS: "u_shininess"
+});
+var MATERIAL_OPACITY = Object.freeze({
+  MIN: MATH_COMMON_VALUES.ZERO,
+  MAX: MATH_COMMON_VALUES.UNIT,
+  DEFAULT: MATH_COMMON_VALUES.UNIT
+});
+var MATERIAL_DEFAULTS = Object.freeze({
+  OWNS_SHADER_PROGRAM: false,
+  OWNS_GENERATED_SHADER_PROGRAM: true,
+  OWNS_TEXTURE: false,
+  WIREFRAME_ENABLED: false
+});
+var MATERIAL_BOOLEAN_FLOATS = Object.freeze({
+  FALSE: MATH_COMMON_VALUES.ZERO,
+  TRUE: MATH_COMMON_VALUES.UNIT
+});
+var MATERIAL_SPECULAR_DEFAULTS = Object.freeze({
+  STRENGTH: MATH_COMMON_VALUES.UNIT,
+  SHININESS: 16
+});
+var MATERIAL_TEXTURE_UNITS = Object.freeze({
+  DEFAULT: MATH_COMMON_VALUES.ZERO,
+  MIN: TEXTURE2D_LIMITS.MIN_TEXTURE_UNIT_INDEX
+});
+var MATERIAL_DEFAULT_COLOR = GEOMETRY_DEFAULT_VERTEX_COLOR;
+
+// core/exception-messages/material.js
+var MATERIAL_EXCEPTION_MESSAGES = Object.freeze({
+  WEBGL_CONTEXT_TYPE: "Material expects a WebGL2RenderingContext.",
+  OPTIONS_OBJECT: "Material expects an options object (plain object).",
+  OWNERSHIP_TYPE: 'Material option "ownsShaderProgram" must be a boolean.',
+  SHADER_PROGRAM_TYPE: "Material expects a ShaderProgram instance.",
+  OPACITY_TYPE: "`Material.setOpacity` expects a finite number.",
+  OPACITY_RANGE: `Material.setOpacity expects a value in [${MATERIAL_OPACITY.MIN}..${MATERIAL_OPACITY.MAX}].`,
+  INSTANCE_DISPOSED: "Material has been disposed and can no longer be used."
+});
+
+// core/exception-messages/shader-program.js
+var SHADER_PROGRAM_EXCEPTION_MESSAGES = Object.freeze({
+  CONTEXT_TYPE: "`ShaderProgram` expects a `WebGL2RenderingContext`.",
+  SOURCE_TYPE: "`ShaderProgram` expects vertex and fragment source as strings.",
+  ATTRIBUTE_NAME_TYPE: "`ShaderProgram.getAttribLocation` expects attribute name as a string.",
+  UNIFORM_NAME_TYPE: "`ShaderProgram.#getUniformLocation` expects a string name.",
+  FLOAT_NAME_TYPE: "`ShaderProgram.setFloat` expects uniform name as a string.",
+  FLOAT_VALUE_TYPE: "`ShaderProgram.setFloat` expects value as a number.",
+  INT_NAME_TYPE: "`ShaderProgram.setInt` expects uniform name as a string.",
+  INT_VALUE_TYPE: "`ShaderProgram.setInt` expects an integer value.",
+  TEXTURE_NAME_TYPE: "`ShaderProgram.setTexture2D` expects uniform name as a string.",
+  TEXTURE_TYPE: "`ShaderProgram.setTexture2D` expects texture as Texture2D.",
+  TEXTURE_UNIT_INDEX: "`ShaderProgram.setTexture2D` expects textureUnitIndex as a non-negative integer.",
+  VECTOR2_NAME_TYPE: "`ShaderProgram.setVector2` expects uniform name as a string.",
+  VECTOR2_TYPE: "`ShaderProgram.setVector2` expects a number[] or Float32Array.",
+  VECTOR2_LENGTH: "`ShaderProgram.setVector2` expects exactly 2 components.",
+  VECTOR3_NAME_TYPE: "`ShaderProgram.setVector3` expects uniform name as a string.",
+  VECTOR3_TYPE: "`ShaderProgram.setVector3` expects a number[] or Float32Array.",
+  VECTOR3_LENGTH: "`ShaderProgram.setVector3` expects exactly 3 components.",
+  VECTOR4_NAME_TYPE: "`ShaderProgram.setVector4` expects uniform name as a string.",
+  VECTOR4_TYPE: "`ShaderProgram.setVector4` expects a number[] or `Float32Array`.",
+  VECTOR4_LENGTH: "`ShaderProgram.setVector4` expects exactly 4 components.",
+  MATRIX4_NAME_TYPE: "`ShaderProgram.setMatrix4` expects uniform name as a string.",
+  MATRIX4_TYPE: "`ShaderProgram.setMatrix4` expects a 4x4 Float32Array.",
+  DISPOSED: "`ShaderProgram` has been disposed and can no longer be used.",
+  PROGRAM_CREATION: "Failed to create WebGL program.",
+  SHADER_CREATION: "Failed to create the WebGL shader.",
+  UNKNOWN_LINK_ERROR: "Unknown program link error",
+  UNKNOWN_COMPILE_ERROR: "Unknown shader compilation error",
+  ATTRIBUTE_NOT_FOUND: (name) => `Attribute "${name}" not found in shader program.`,
+  UNIFORM_NOT_FOUND: (name) => `Uniform "${name}" not found in shader program.`,
+  PROGRAM_LINK: (infoLog) => `Failed to link program: ${infoLog}`,
+  SHADER_COMPILE: (infoLog) => `Failed to compile shader: ${infoLog}`
+});
+
+// core/constants/shader-program.js
+var SHADER_PROGRAM_LAYOUT = Object.freeze({
+  VECTOR2_ELEMENT_COUNT: 2,
+  VECTOR4_ELEMENT_COUNT: 4
+});
+var SHADER_PROGRAM_DEFAULTS = Object.freeze({
+  TEXTURE_UNIT_INDEX: 0,
+  MATRIX_TRANSPOSE: false
+});
+var SHADER_PROGRAM_LIMITS = Object.freeze({
+  ATTRIBUTE_LOCATION_NOT_FOUND: -1,
+  MIN_TEXTURE_UNIT_INDEX: 0
+});
+
+// core/exception-messages/texture2d.js
+var TEXTURE2D_EXCEPTION_MESSAGES = Object.freeze({
+  EXPECTS_WEBGL2_CONTEXT: "`Texture2D` expects `WebGL2RenderingContext`.",
+  EXPECTS_OPTIONS_OBJECT: "`Texture2D` expects options as an object.",
+  EXPECTS_FLIPY_BOOLEAN: "`Texture2D` expects `options.flipY` as boolean.",
+  FAILED_CREATE_TEXTURE: "Failed to create `WebGLTexture`.",
+  EXPECTS_WRAP_S_ENUM: "`Texture2D` expects `options.wrapS` as the valid WebGL wrap mode.",
+  EXPECTS_WRAP_T_ENUM: "`Texture2D` expects `options.wrapT` as the valid WebGL wrap mode.",
+  EXPECTS_MIN_FILTER_ENUM: "`Texture2D` expects `options.minFilter` as the valid WebGL min filter.",
+  EXPECTS_MAG_FILTER_ENUM: "`Texture2D` expects `options.magFilter` as the valid WebGL mag filter.",
+  EXPECTS_MIPMAP_POLICY: "`Texture2D` expects `options.mipmapPolicy` as the valid mipmap policy.",
+  MIPMAP_POLICY_CONFLICT: "`Texture2D` cannot use the mipmap min filter, when mipmap policy is NONE.",
+  MIPMAP_AUTO_POT_REQUIRED_FOR_MIPMAP_FILTER: "`Texture2D` cannot apply a mipmap min filter with the auto policy for a `non power-of-two` texture. Use `MIPMAP_POLICY_ALWAYS` or the non-mipmap min filter.",
+  EXPECTS_SAMPLER_OPTIONS_OBJECT: "`Texture2D.setSamplerParams` expects options as an object.",
+  EXPECTS_TEXTURE_UNIT_INDEX: "`Texture2D.bind` expects `textureUnitIndex` as a non-negative integer.",
+  EXPECTS_URL_STRING: "`Texture2D.loadFromUrl` expects url as a non-empty string.",
+  INSTANCE_DISPOSED: "`Texture2D` instance is disposed.",
+  EXPECTS_LOAD_OPTIONS_OBJECT: "`Texture2D.loadFromUrl` expects options as an object.",
+  EXPECTS_CROSS_ORIGIN: "`Texture2D.loadFromUrl` expects `options.crossOrigin` as `anonymous`, `use-credentials` or null.",
+  FAILED_READ_MAX_TEXTURE_UNITS: "Failed to read WebGL `MAX_COMBINED_TEXTURE_IMAGE_UNITS`.",
+  TEXTURE_UNIT_INDEX_OUT_OF_RANGE: (maximumIndex) => `\`Texture2D.bind\` texture unit index is out of range. Max allowed index is ${maximumIndex}.`,
+  FAILED_LOAD_IMAGE: (url) => `Failed to load the texture image: ${url}`
+});
+
+// core/texture/texture2d.js
+var Texture2D = class _Texture2D {
+  /**
+   * WebGL2 rendering context, used to: create, upload and dispose the underlying WebGL texture.
+   *
+   * @type {WebGL2RenderingContext}
+   * @private
+   */
+  #webglContext;
+  /**
+   * Underlying WebGL texture handle.
+   *
+   * @type {WebGLTexture}
+   * @private
+   */
+  #texture;
+  /**
+   * When true, uploaded images are flipped vertically during upload. Applied via 'UNPACK_FLIP_Y_WEBGL'.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #flipY;
+  /**
+   * Current wrap mode for S-coordinate.
+   *
+   * @type {number}
+   * @private
+   */
+  #wrapS;
+  /**
+   * Current wrap mode for T-coordinate.
+   *
+   * @type {number}
+   * @private
+   */
+  #wrapT;
+  /**
+   * Current minification filter.
+   *
+   * @type {number}
+   * @private
+   */
+  #minFilter;
+  /**
+   * Current magnification filter.
+   *
+   * @type {number}
+   * @private
+   */
+  #magFilter;
+  /**
+   * Current mipmap generation policy.
+   *
+   * @type {number}
+   * @private
+   */
+  #mipmapPolicy;
+  /**
+   * Indicates whether the min filter was explicitly set by the user.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #hasExplicitMinFilter = false;
+  /**
+   * Current texture width in pixels. Initialized to placeholder size and updated after a successful upload.
+   *
+   * @type {number}
+   * @private
+   */
+  #width = TEXTURE2D_PLACEHOLDER.WIDTH;
+  /**
+   * Current texture height in pixels. Initialized to placeholder size and updated after a successful upload.
+   *
+   * @type {number}
+   * @private
+   */
+  #height = TEXTURE2D_PLACEHOLDER.HEIGHT;
+  /**
+   * Indicates whether the image has been successfully loaded and uploaded to GPU.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #isLoaded = false;
+  /**
+   * Indicates whether this texture instance has been disposed. Disposed textures must not be bound or updated.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #isDisposed = false;
+  /**
+   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context, used to create and manage the GPU resources.
+   * @param {Texture2DOptions} [options]          - Optional texture creation options.
+   * @throws {TypeError}                            When provided arguments do not match expected types or supported enums.
+   */
+  constructor(webglContext, options = {}) {
+    if (!(webglContext instanceof WebGL2RenderingContext)) {
+      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_WEBGL2_CONTEXT);
+    }
+    _Texture2D.#assertOptionsObject(options, TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_OPTIONS_OBJECT);
+    this.#webglContext = webglContext;
+    this.#initializeOptions(options);
+    this.#createTexture();
+  }
+  /**
+   * Returns the underlying 'WebGLTexture' object.
+   *
+   * @returns {WebGLTexture}
+   */
+  get texture() {
+    this.#assertNotDisposed();
+    return this.#texture;
+  }
+  /**
+   * Returns the width of the uploaded image (or the placeholder width until loaded).
+   *
+   * @returns {number}
+   */
+  get width() {
+    this.#assertNotDisposed();
+    return this.#width;
+  }
+  /**
+   * Returns the height of the uploaded image (or placeholder height until loaded).
+   *
+   * @returns {number}
+   */
+  get height() {
+    this.#assertNotDisposed();
+    return this.#height;
+  }
+  /**
+   * Indicates whether the image has been uploaded.
+   *
+   * @returns {boolean}
+   */
+  get isLoaded() {
+    this.#assertNotDisposed();
+    return this.#isLoaded;
+  }
+  /**
+   * Indicates whether this instance has been disposed.
+   *
+   * @returns {boolean}
+   */
+  get isDisposed() {
+    return this.#isDisposed;
+  }
+  /**
+   * Binds this texture to a texture unit.
+   *
+   * @param {number} textureUnitIndex - Index of the texture unit.
+   */
+  bind(textureUnitIndex) {
+    this.#assertNotDisposed();
+    if (!Number.isInteger(textureUnitIndex) || textureUnitIndex < TEXTURE2D_LIMITS.MIN_TEXTURE_UNIT_INDEX) {
+      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_TEXTURE_UNIT_INDEX);
+    }
+    const webglContext = this.#webglContext;
+    const maxUnits = webglContext.getParameter(webglContext.MAX_COMBINED_TEXTURE_IMAGE_UNITS);
+    if (!Number.isInteger(maxUnits) || maxUnits <= TEXTURE2D_LIMITS.MIN_TEXTURE_UNIT_INDEX) {
+      throw new Error(TEXTURE2D_EXCEPTION_MESSAGES.FAILED_READ_MAX_TEXTURE_UNITS);
+    }
+    if (textureUnitIndex >= maxUnits) {
+      throw new RangeError(TEXTURE2D_EXCEPTION_MESSAGES.TEXTURE_UNIT_INDEX_OUT_OF_RANGE(maxUnits - MATH_COMMON_VALUES.UNIT));
+    }
+    webglContext.activeTexture(webglContext.TEXTURE0 + textureUnitIndex);
+    webglContext.bindTexture(webglContext.TEXTURE_2D, this.#texture);
+  }
+  /**
+   * Updates sampler parameters for this texture.
+   *
+   * @param {Texture2DOptions} [options] - Sampler options to update.
+   * @throws {TypeError}                   When provided arguments do not match expected types or supported enums.
+   */
+  setSamplerParams(options = {}) {
+    this.#assertNotDisposed();
+    _Texture2D.#assertOptionsObject(options, TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_SAMPLER_OPTIONS_OBJECT);
+    const hasMipmapPolicy = Object.prototype.hasOwnProperty.call(options, "mipmapPolicy");
+    const mipmapPolicy = hasMipmapPolicy ? options.mipmapPolicy : this.#mipmapPolicy;
+    const sampler = this.#resolveSamplerParams(options, mipmapPolicy);
+    this.#assertSamplerParams(sampler);
+    this.#assignSamplerParams(sampler);
+    this.#bindTexture();
+    try {
+      if (this.#isLoaded) {
+        const mipmapsGenerated = this.#maybeGenerateMipmaps();
+        this.#syncMinFilterWithMipmaps(mipmapsGenerated);
+      }
+      this.#applySamplerParams();
+    } finally {
+      this.#unbindTexture();
+    }
+  }
+  /**
+   * Loads an image from the given URL and uploads it into this WebGL texture.
+   *
+   * @param {string} url                     - Image URL (relative or absolute).
+   * @param {Texture2DLoadOptions} [options] - Optional load options.
+   * @returns {Promise<void>}                - Promise, that resolves after successful GPU upload, or rejects on 'load/decode/upload' error.
+   * @throws {TypeError}                       When arguments are invalid.
+   */
+  async loadFromUrl(url, options = {}) {
+    this.#assertNotDisposed();
+    if (typeof url !== ECMASCRIPT_TYPEOF_RESULTS.STRING || url.length < TEXTURE2D_LIMITS.MIN_URL_LENGTH) {
+      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_URL_STRING);
+    }
+    _Texture2D.#assertOptionsObject(options, TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_LOAD_OPTIONS_OBJECT);
+    const crossOrigin = _Texture2D.#resolveCrossOrigin(options);
+    const image = await this.#loadImage(url, crossOrigin);
+    this.#assertNotDisposed();
+    this.#uploadImage(image);
+  }
+  /**
+   * Releases the WebGL texture.
+   */
+  dispose() {
+    if (this.#isDisposed) {
+      return;
+    }
+    this.#webglContext.deleteTexture(this.#texture);
+    this.#isDisposed = true;
+  }
+  /**
+   * Checks the options container before reading individual properties.
+   *
+   * @param {Object} options - Options to validate.
+   * @param {string} message - Error message for the calling method.
+   * @private
+   */
+  static #assertOptionsObject(options, message) {
+    if (options === null || typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(options)) {
+      throw new TypeError(message);
+    }
+  }
+  /**
+   * Resolves creation defaults before allocating the WebGL texture.
+   *
+   * @param {Texture2DOptions} options - Texture creation options.
+   * @private
+   */
+  #initializeOptions(options) {
+    const {
+      flipY = TEXTURE2D_DEFAULTS.FLIP_Y,
+      mipmapPolicy = TEXTURE2D_DEFAULTS.MIPMAP_POLICY
+    } = options;
+    if (typeof flipY !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
+      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_FLIPY_BOOLEAN);
+    }
+    if (!this.#isValidMipmapPolicy(mipmapPolicy)) {
+      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_MIPMAP_POLICY);
+    }
+    this.#flipY = flipY;
+    this.#wrapS = this.#webglContext.REPEAT;
+    this.#wrapT = this.#webglContext.REPEAT;
+    this.#minFilter = this.#webglContext.LINEAR;
+    this.#magFilter = this.#webglContext.LINEAR;
+    const sampler = this.#resolveSamplerParams(options, mipmapPolicy);
+    this.#assertSamplerParams(sampler);
+    this.#assignSamplerParams(sampler);
+  }
+  /**
+   * Combines explicitly supplied sampler values with the current settings.
+   * Inherited sampler properties are ignored.
+   * Setting 'minFilter' to 'null' restores automatic filter selection.
+   *
+   * @param {Texture2DOptions} options - Sampler overrides.
+   * @param {number} mipmapPolicy      - Resolved mipmap policy.
+   * @returns {Texture2DSamplerParams} - Sampler values and the explicit min filter flag.
+   * @private
+   */
+  #resolveSamplerParams(options, mipmapPolicy) {
+    const hasWrapS = Object.prototype.hasOwnProperty.call(options, "wrapS");
+    const hasWrapT = Object.prototype.hasOwnProperty.call(options, "wrapT");
+    const hasMagFilter = Object.prototype.hasOwnProperty.call(options, "magFilter");
+    const minFilter = this.#resolveMinFilter(options);
+    return {
+      wrapS: hasWrapS ? options.wrapS : this.#wrapS,
+      wrapT: hasWrapT ? options.wrapT : this.#wrapT,
+      minFilter: minFilter.value,
+      magFilter: hasMagFilter ? options.magFilter : this.#magFilter,
+      mipmapPolicy,
+      hasExplicitMinFilter: minFilter.isExplicit
+    };
+  }
+  /**
+   * Distinguishes an omitted min filter, an explicit override and a null reset.
+   *
+   * @param {Texture2DOptions} options               - Sampler overrides.
+   * @returns {{value: number, isExplicit: boolean}} - Min filter value and its explicit override flag.
+   * @private
+   */
+  #resolveMinFilter(options) {
+    if (!Object.prototype.hasOwnProperty.call(options, "minFilter")) {
+      return { value: this.#minFilter, isExplicit: this.#hasExplicitMinFilter };
+    }
+    if (options.minFilter === null) {
+      return { value: this.#webglContext.LINEAR, isExplicit: false };
+    }
+    return { value: options.minFilter, isExplicit: true };
+  }
+  /**
+   * Validates all resolved sampler values before changing the current settings.
+   *
+   * @param {Texture2DSamplerParams} sampler - Resolved sampler values.
+   * @private
+   */
+  #assertSamplerParams(sampler) {
+    if (!this.#isValidWrapMode(sampler.wrapS)) {
+      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_WRAP_S_ENUM);
+    }
+    if (!this.#isValidWrapMode(sampler.wrapT)) {
+      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_WRAP_T_ENUM);
+    }
+    if (!this.#isValidMinFilter(sampler.minFilter)) {
+      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_MIN_FILTER_ENUM);
+    }
+    if (!this.#isValidMagFilter(sampler.magFilter)) {
+      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_MAG_FILTER_ENUM);
+    }
+    if (!this.#isValidMipmapPolicy(sampler.mipmapPolicy)) {
+      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_MIPMAP_POLICY);
+    }
+    if (sampler.mipmapPolicy === TEXTURE2D_MIPMAP_POLICIES.NONE && sampler.hasExplicitMinFilter && this.#isMipmapMinFilter(sampler.minFilter)) {
+      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.MIPMAP_POLICY_CONFLICT);
+    }
+  }
+  /**
+   * Stores validated sampler settings together.
+   *
+   * @param {Texture2DSamplerParams} sampler - Validated sampler values.
+   * @private
+   */
+  #assignSamplerParams(sampler) {
+    this.#wrapS = sampler.wrapS;
+    this.#wrapT = sampler.wrapT;
+    this.#minFilter = sampler.minFilter;
+    this.#magFilter = sampler.magFilter;
+    this.#mipmapPolicy = sampler.mipmapPolicy;
+    this.#hasExplicitMinFilter = sampler.hasExplicitMinFilter;
+  }
+  /**
+   * Creates the placeholder texture and releases it, if initialization fails.
+   *
+   * @private
+   */
+  #createTexture() {
+    const texture = this.#webglContext.createTexture();
+    if (!texture) {
+      throw new Error(TEXTURE2D_EXCEPTION_MESSAGES.FAILED_CREATE_TEXTURE);
+    }
+    this.#texture = texture;
+    try {
+      this.#bindTexture();
+      this.#uploadPlaceholder();
+      this.#applySamplerParams();
+    } catch (error) {
+      this.#webglContext.deleteTexture(texture);
+      throw error;
+    } finally {
+      this.#unbindTexture();
+    }
+  }
+  /**
+   * Uploads the placeholder pixel before a URL image is available.
+   *
+   * @private
+   */
+  #uploadPlaceholder() {
+    const context = this.#webglContext;
+    const upload = TEXTURE2D_UPLOAD;
+    const placeholder = TEXTURE2D_PLACEHOLDER;
+    context.texImage2D(
+      context.TEXTURE_2D,
+      upload.BASE_MIPMAP_LEVEL,
+      context.RGBA,
+      placeholder.WIDTH,
+      placeholder.HEIGHT,
+      upload.BORDER,
+      context.RGBA,
+      context.UNSIGNED_BYTE,
+      TEXTURE2D_PLACEHOLDER_PIXEL
+    );
+  }
+  /**
+   * Resolves and validates the optional cross-origin mode.
+   *
+   * @param {Texture2DLoadOptions} options - Image request options.
+   * @returns {string | null}              - Cross-origin mode for the image request.
+   * @private
+   */
+  static #resolveCrossOrigin(options) {
+    const hasCrossOrigin = Object.prototype.hasOwnProperty.call(options, "crossOrigin");
+    const crossOrigin = hasCrossOrigin ? options.crossOrigin : null;
+    if (crossOrigin !== null && crossOrigin !== TEXTURE2D_CROSS_ORIGIN.ANONYMOUS && crossOrigin !== TEXTURE2D_CROSS_ORIGIN.USE_CREDENTIALS) {
+      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_CROSS_ORIGIN);
+    }
+    return crossOrigin;
+  }
+  /**
+   * Loads an 'HTMLImageElement' from a URL.
+   *
+   * @param {string} url                  - Image URL.
+   * @param {(string|null)} crossOrigin   - Optional CORS mode: 'anonymous/use-credentials'.
+   * @returns {Promise<HTMLImageElement>} - Promise, that resolves with a decoded image on 'load', or rejects on 'error'.
+   * @private
+   */
+  #loadImage(url, crossOrigin) {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      if (typeof crossOrigin === ECMASCRIPT_TYPEOF_RESULTS.STRING) {
+        image.crossOrigin = crossOrigin;
+      }
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error(TEXTURE2D_EXCEPTION_MESSAGES.FAILED_LOAD_IMAGE(url)));
+      image.src = url;
+    });
+  }
+  /**
+   * Uploads the given image into the GPU texture.
+   *
+   * @param {HTMLImageElement} image - Loaded image element.
+   * @private
+   */
+  #uploadImage(image) {
+    const webglContext = this.#webglContext;
+    const previousFlipY = webglContext.getParameter(webglContext.UNPACK_FLIP_Y_WEBGL);
+    this.#bindTexture();
+    try {
+      this.#setFlipY(this.#flipY);
+      webglContext.texImage2D(
+        webglContext.TEXTURE_2D,
+        TEXTURE2D_UPLOAD.BASE_MIPMAP_LEVEL,
+        webglContext.RGBA,
+        webglContext.RGBA,
+        webglContext.UNSIGNED_BYTE,
+        image
+      );
+      this.#width = image.width;
+      this.#height = image.height;
+      this.#isLoaded = true;
+      const mipmapsGenerated = this.#maybeGenerateMipmaps();
+      this.#syncMinFilterWithMipmaps(mipmapsGenerated);
+      this.#applySamplerParams();
+    } finally {
+      this.#setFlipY(previousFlipY);
+      this.#unbindTexture();
+    }
+  }
+  /**
+   * Applies the upload orientation using the integer values expected by WebGL.
+   *
+   * @param {boolean} flipY - Vertical image orientation.
+   * @private
+   */
+  #setFlipY(flipY) {
+    const webglContext = this.#webglContext;
+    const upload = TEXTURE2D_UPLOAD;
+    const value = flipY ? upload.TRUE_AS_INTEGER : upload.FALSE_AS_INTEGER;
+    webglContext.pixelStorei(webglContext.UNPACK_FLIP_Y_WEBGL, value);
+  }
+  /**
+   * Applies current sampler parameters to the bound texture.
+   *
+   * @private
+   */
+  #applySamplerParams() {
+    const webglContext = this.#webglContext;
+    webglContext.texParameteri(webglContext.TEXTURE_2D, webglContext.TEXTURE_WRAP_S, this.#wrapS);
+    webglContext.texParameteri(webglContext.TEXTURE_2D, webglContext.TEXTURE_WRAP_T, this.#wrapT);
+    webglContext.texParameteri(webglContext.TEXTURE_2D, webglContext.TEXTURE_MIN_FILTER, this.#minFilter);
+    webglContext.texParameteri(webglContext.TEXTURE_2D, webglContext.TEXTURE_MAG_FILTER, this.#magFilter);
+  }
+  /**
+   * Generates mipmaps, when the policy allows it.
+   *
+   * @returns {boolean} True, when mipmaps were generated.
+   * @private
+   */
+  #maybeGenerateMipmaps() {
+    if (this.#mipmapPolicy === TEXTURE2D_MIPMAP_POLICIES.NONE) {
+      return false;
+    }
+    if (this.#mipmapPolicy === TEXTURE2D_MIPMAP_POLICIES.AUTO && !(this.#isPowerOfTwo(this.#width) && this.#isPowerOfTwo(this.#height))) {
+      if (this.#hasExplicitMinFilter && this.#isMipmapMinFilter(this.#minFilter)) {
+        throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.MIPMAP_AUTO_POT_REQUIRED_FOR_MIPMAP_FILTER);
+      }
+      return false;
+    }
+    this.#webglContext.generateMipmap(this.#webglContext.TEXTURE_2D);
+    return true;
+  }
+  /**
+   * Updates minification filter, based on mipmap availability and explicit overrides.
+   *
+   * @param {boolean} mipmapsGenerated - True, when mipmaps were generated.
+   * @private
+   */
+  #syncMinFilterWithMipmaps(mipmapsGenerated) {
+    if (this.#hasExplicitMinFilter) {
+      return;
+    }
+    this.#minFilter = mipmapsGenerated ? this.#webglContext.LINEAR_MIPMAP_LINEAR : this.#webglContext.LINEAR;
+  }
+  /**
+   * Checks whether a value is a valid wrap mode.
+   *
+   * @param {number} value - Wrap mode value to validate.
+   * @returns {boolean}      True, when value is a supported wrap mode.
+   * @private
+   */
+  #isValidWrapMode(value) {
+    const webglContext = this.#webglContext;
+    return value === webglContext.REPEAT || value === webglContext.CLAMP_TO_EDGE || value === webglContext.MIRRORED_REPEAT;
+  }
+  /**
+   * Checks whether a value is a valid minification filter.
+   *
+   * @param {number} value - Filter value to validate.
+   * @returns {boolean}      True, when value is a supported min filter.
+   * @private
+   */
+  #isValidMinFilter(value) {
+    const webglContext = this.#webglContext;
+    return value === webglContext.NEAREST || value === webglContext.LINEAR || value === webglContext.NEAREST_MIPMAP_NEAREST || value === webglContext.LINEAR_MIPMAP_NEAREST || value === webglContext.NEAREST_MIPMAP_LINEAR || value === webglContext.LINEAR_MIPMAP_LINEAR;
+  }
+  /**
+   * Checks whether a value is a valid magnification filter.
+   *
+   * @param {number} value - Filter value to validate.
+   * @returns {boolean}      True, when value is a supported mag filter.
+   * @private
+   */
+  #isValidMagFilter(value) {
+    const webglContext = this.#webglContext;
+    return value === webglContext.NEAREST || value === webglContext.LINEAR;
+  }
+  /**
+   * Checks whether a value is a valid mipmap policy.
+   *
+   * @param {number} value - Policy value to validate.
+   * @returns {boolean}      True, when value is a supported policy.
+   * @private
+   */
+  #isValidMipmapPolicy(value) {
+    return value === TEXTURE2D_MIPMAP_POLICIES.NONE || value === TEXTURE2D_MIPMAP_POLICIES.ALWAYS || value === TEXTURE2D_MIPMAP_POLICIES.AUTO;
+  }
+  /**
+   * Checks whether a min filter value uses mipmaps.
+   *
+   * @param {number} value - Filter value to validate.
+   * @returns {boolean}      True, when the filter expects mipmaps.
+   * @private
+   */
+  #isMipmapMinFilter(value) {
+    const webglContext = this.#webglContext;
+    return value === webglContext.NEAREST_MIPMAP_NEAREST || value === webglContext.LINEAR_MIPMAP_NEAREST || value === webglContext.NEAREST_MIPMAP_LINEAR || value === webglContext.LINEAR_MIPMAP_LINEAR;
+  }
+  /**
+   * Checks whether an integer value is a 'power-of-two'.
+   *
+   * @param {number} value - Value to check.
+   * @returns {boolean}    - True, if value is a 'power-of-two' (e.g.: 2, 4, 8, ...), otherwise false.
+   * @private
+   */
+  #isPowerOfTwo(value) {
+    return Number.isInteger(value) && value >= MATH_COMMON_VALUES.UNIT && (value & value - MATH_COMMON_VALUES.UNIT) === MATH_COMMON_VALUES.ZERO;
+  }
+  /**
+   * @private
+   */
+  #bindTexture() {
+    this.#webglContext.bindTexture(this.#webglContext.TEXTURE_2D, this.#texture);
+  }
+  /**
+   * @private
+   */
+  #unbindTexture() {
+    this.#webglContext.bindTexture(this.#webglContext.TEXTURE_2D, null);
+  }
+  /**
+   * @private
+   */
+  #assertNotDisposed() {
+    if (this.#isDisposed) {
+      throw new Error(TEXTURE2D_EXCEPTION_MESSAGES.INSTANCE_DISPOSED);
+    }
+  }
+};
+
+// core/shader/shader-program.js
+var ShaderProgram = class _ShaderProgram {
+  /**
+   * Raw WebGL2 rendering context.
+   * Used for all shader program operations (e.g.: compile/link/use, uniforms, attributes).
+   *
+   * @type {WebGL2RenderingContext}
+   * @private
+   */
+  #webglRenderingContext;
+  /**
+   * Linked WebGL program instance.
+   *
+   * @type {WebGLProgram | null}
+   * @private
+   */
+  #program;
+  /**
+   * Cache of uniform locations by uniform name.
+   * Avoids repeated calls to getUniformLocation for the same program.
+   *
+   * @type {Map<string, WebGLUniformLocation>}
+   * @private
+   */
+  #uniformLocations;
+  /**
+   * Indicates whether this shader program has been disposed.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #isDisposed = false;
+  /**
+   * @param {WebGL2RenderingContext} webglRenderingContext - WebGL2 rendering context used to create shaders and the program.
+   * @param {string} vertexSource                          - GLSL source code of the vertex shader.
+   * @param {string} fragmentSource                        - GLSL source code of the fragment shader.
+   */
+  constructor(webglRenderingContext, vertexSource, fragmentSource) {
+    _ShaderProgram.#assertConstructorArguments(webglRenderingContext, vertexSource, fragmentSource);
+    this.#webglRenderingContext = webglRenderingContext;
+    this.#uniformLocations = /* @__PURE__ */ new Map();
+    this.#program = this.#createProgram(vertexSource, fragmentSource);
+  }
+  /**
+   * Returns the underlying WebGL program object.
+   *
+   * @returns {WebGLProgram}
+   */
+  get program() {
+    this.#assertNotDisposed();
+    return this.#program;
+  }
+  /**
+   * Makes this program active for subsequent draw calls.
+   */
+  use() {
+    this.#assertNotDisposed();
+    this.#webglRenderingContext.useProgram(this.#program);
+  }
+  /**
+   * Returns the attribute location for the given attribute name.
+   * This is useful for manual `vertexAttribPointer` setups.
+   *
+   * @param {string} name - Attribute name in the linked shader program.
+   * @returns {number}    - Attribute location (0+).
+   */
+  getAttribLocation(name) {
+    this.#assertNotDisposed();
+    if (typeof name !== ECMASCRIPT_TYPEOF_RESULTS.STRING) {
+      throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.ATTRIBUTE_NAME_TYPE);
+    }
+    const location = this.#webglRenderingContext.getAttribLocation(this.#program, name);
+    if (location === SHADER_PROGRAM_LIMITS.ATTRIBUTE_LOCATION_NOT_FOUND) {
+      throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.ATTRIBUTE_NOT_FOUND(name));
+    }
+    return location;
+  }
+  /**
+   * Returns a cached uniform location.
+   * This can be used for manual `gl.uniform*` calls.
+   *
+   * @param {string} name - Uniform name in the linked shader program.
+   * @returns {WebGLUniformLocation}
+   */
+  getUniformLocation(name) {
+    this.#assertUniformName(name, SHADER_PROGRAM_EXCEPTION_MESSAGES.UNIFORM_NAME_TYPE);
+    return this.#getUniformLocation(name);
+  }
+  /**
+   * Sets a float uniform.
+   *
+   * @param {string} name  - Name of the uniform variable.
+   * @param {number} value - Float value to upload.
+   */
+  setFloat(name, value) {
+    this.#assertUniformName(name, SHADER_PROGRAM_EXCEPTION_MESSAGES.FLOAT_NAME_TYPE);
+    if (typeof value !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+      throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.FLOAT_VALUE_TYPE);
+    }
+    const location = this.#getUniformLocation(name);
+    this.#webglRenderingContext.uniform1f(location, value);
+  }
+  /**
+   * Sets an integer uniform.
+   *
+   * @param {string} name  - Name of the uniform variable.
+   * @param {number} value - Integer value to upload.
+   */
+  setInt(name, value) {
+    this.#assertUniformName(name, SHADER_PROGRAM_EXCEPTION_MESSAGES.INT_NAME_TYPE);
+    if (typeof value !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isInteger(value)) {
+      throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.INT_VALUE_TYPE);
+    }
+    const location = this.#getUniformLocation(name);
+    this.#webglRenderingContext.uniform1i(location, value);
+  }
+  /**
+   * Sets a `sampler2D` uniform and binds a `Texture2D` to the specified texture unit.
+   *
+   * @param {string} name                   - Name of the uniform variable.
+   * @param {Texture2D} texture             - `Texture2D` instance to bind.
+   * @param {number} [textureUnitIndex = 0] - Texture unit index (0 => N).
+   */
+  setTexture2D(name, texture, textureUnitIndex = SHADER_PROGRAM_DEFAULTS.TEXTURE_UNIT_INDEX) {
+    this.#assertUniformName(name, SHADER_PROGRAM_EXCEPTION_MESSAGES.TEXTURE_NAME_TYPE);
+    if (!(texture instanceof Texture2D)) {
+      throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.TEXTURE_TYPE);
+    }
+    if (!Number.isInteger(textureUnitIndex) || textureUnitIndex < SHADER_PROGRAM_LIMITS.MIN_TEXTURE_UNIT_INDEX) {
+      throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.TEXTURE_UNIT_INDEX);
+    }
+    texture.bind(textureUnitIndex);
+    const location = this.#getUniformLocation(name);
+    this.#webglRenderingContext.uniform1i(location, textureUnitIndex);
+  }
+  /**
+   * Sets a vec2 uniform.
+   *
+   * @param {string} name                   - Name of the uniform variable.
+   * @param {Float32Array | number[]} value - Two numeric components.
+   */
+  setVector2(name, value) {
+    this.#assertUniformName(name, SHADER_PROGRAM_EXCEPTION_MESSAGES.VECTOR2_NAME_TYPE);
+    _ShaderProgram.#assertVector(
+      value,
+      SHADER_PROGRAM_LAYOUT.VECTOR2_ELEMENT_COUNT,
+      SHADER_PROGRAM_EXCEPTION_MESSAGES.VECTOR2_TYPE,
+      SHADER_PROGRAM_EXCEPTION_MESSAGES.VECTOR2_LENGTH
+    );
+    const location = this.#getUniformLocation(name);
+    this.#webglRenderingContext.uniform2fv(location, value);
+  }
+  /**
+   * Sets a vec3 uniform.
+   *
+   * @param {string} name                   - Name of the uniform variable.
+   * @param {Float32Array | number[]} value - Three numeric components.
+   */
+  setVector3(name, value) {
+    this.#assertUniformName(name, SHADER_PROGRAM_EXCEPTION_MESSAGES.VECTOR3_NAME_TYPE);
+    _ShaderProgram.#assertVector(
+      value,
+      MATH_LAYOUT.VECTOR3_ELEMENT_COUNT,
+      SHADER_PROGRAM_EXCEPTION_MESSAGES.VECTOR3_TYPE,
+      SHADER_PROGRAM_EXCEPTION_MESSAGES.VECTOR3_LENGTH
+    );
+    const location = this.#getUniformLocation(name);
+    this.#webglRenderingContext.uniform3fv(location, value);
+  }
+  /**
+   * Sets a `vec4` uniform.
+   *
+   * @param {string} name                   - Name of the uniform variable.
+   * @param {Float32Array | number[]} value - Four numeric components.
+   */
+  setVector4(name, value) {
+    this.#assertUniformName(name, SHADER_PROGRAM_EXCEPTION_MESSAGES.VECTOR4_NAME_TYPE);
+    _ShaderProgram.#assertVector(
+      value,
+      SHADER_PROGRAM_LAYOUT.VECTOR4_ELEMENT_COUNT,
+      SHADER_PROGRAM_EXCEPTION_MESSAGES.VECTOR4_TYPE,
+      SHADER_PROGRAM_EXCEPTION_MESSAGES.VECTOR4_LENGTH
+    );
+    const location = this.#getUniformLocation(name);
+    this.#webglRenderingContext.uniform4fv(location, value);
+  }
+  /**
+   * Sets a 4x4 matrix uniform.
+   *
+   * @param {string} name         - Name of the uniform variable in the GLSL program.
+   * @param {Float32Array} matrix - 4x4 matrix in column-major order to upload to the uniform.
+   */
+  setMatrix4(name, matrix) {
+    this.#assertUniformName(name, SHADER_PROGRAM_EXCEPTION_MESSAGES.MATRIX4_NAME_TYPE);
+    if (!(matrix instanceof Float32Array) || matrix.length !== MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT) {
+      throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.MATRIX4_TYPE);
+    }
+    const location = this.#getUniformLocation(name);
+    this.#webglRenderingContext.uniformMatrix4fv(
+      location,
+      SHADER_PROGRAM_DEFAULTS.MATRIX_TRANSPOSE,
+      matrix
+    );
+  }
+  /**
+   * Releases the underlying WebGL program. After calling dispose, this instance must not be used.
+   */
+  dispose() {
+    if (this.#isDisposed) {
+      return;
+    }
+    this.#webglRenderingContext.deleteProgram(this.#program);
+    this.#uniformLocations.clear();
+    this.#program = null;
+    this.#isDisposed = true;
+  }
+  /**
+   * Validates constructor arguments before allocating WebGL resources.
+   *
+   * @param {WebGL2RenderingContext} webglRenderingContext - Rendering context to validate.
+   * @param {string} vertexSource                          - Vertex shader source.
+   * @param {string} fragmentSource                        - Fragment shader source.
+   * @private
+   */
+  static #assertConstructorArguments(webglRenderingContext, vertexSource, fragmentSource) {
+    if (!(webglRenderingContext instanceof WebGL2RenderingContext)) {
+      throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.CONTEXT_TYPE);
+    }
+    if (typeof vertexSource !== ECMASCRIPT_TYPEOF_RESULTS.STRING || typeof fragmentSource !== ECMASCRIPT_TYPEOF_RESULTS.STRING) {
+      throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.SOURCE_TYPE);
+    }
+  }
+  /**
+   * Rejects operations after the program has been released.
+   *
+   * @private
+   */
+  #assertNotDisposed() {
+    if (this.#isDisposed) {
+      throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.DISPOSED);
+    }
+  }
+  /**
+   * Validates a uniform name while preserving each public method's error message.
+   *
+   * @param {string} name    - Uniform name to validate.
+   * @param {string} message - Error message for the calling method.
+   * @private
+   */
+  #assertUniformName(name, message) {
+    this.#assertNotDisposed();
+    if (typeof name !== ECMASCRIPT_TYPEOF_RESULTS.STRING) {
+      throw new TypeError(message);
+    }
+  }
+  /**
+   * Checks vector storage and length without copying its components.
+   *
+   * @param {Float32Array | number[]} value - Vector to validate.
+   * @param {number} elementCount           - Required component count.
+   * @param {string} typeMessage            - Error message for unsupported storage.
+   * @param {string} lengthMessage          - Error message for an incorrect length.
+   * @private
+   */
+  static #assertVector(value, elementCount, typeMessage, lengthMessage) {
+    if (!Array.isArray(value) && !(value instanceof Float32Array)) {
+      throw new TypeError(typeMessage);
+    }
+    if (value.length !== elementCount) {
+      throw new TypeError(lengthMessage);
+    }
+  }
+  /**
+   * Looks up a validated uniform name and caches successful results.
+   *
+   * @param {string} name - Name of the uniform variable in the linked shader program.
+   * @returns {WebGLUniformLocation}
+   * @private
+   */
+  #getUniformLocation(name) {
+    this.#assertNotDisposed();
+    if (this.#uniformLocations.has(name)) {
+      return this.#uniformLocations.get(name);
+    }
+    const location = this.#webglRenderingContext.getUniformLocation(this.#program, name);
+    if (location === null) {
+      throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.UNIFORM_NOT_FOUND(name));
+    }
+    this.#uniformLocations.set(name, location);
+    return location;
+  }
+  /**
+   * Compiles both shaders and releases them after linking or a failure.
+   *
+   * @param {string} vertexSource   - Vertex shader source.
+   * @param {string} fragmentSource - Fragment shader source.
+   * @returns {WebGLProgram}
+   * @private
+   */
+  #createProgram(vertexSource, fragmentSource) {
+    const vertexShader = this.#compileShader(this.#webglRenderingContext.VERTEX_SHADER, vertexSource);
+    let fragmentShader = null;
+    try {
+      fragmentShader = this.#compileShader(this.#webglRenderingContext.FRAGMENT_SHADER, fragmentSource);
+      return this.#linkProgram(vertexShader, fragmentShader);
+    } finally {
+      this.#webglRenderingContext.deleteShader(vertexShader);
+      if (fragmentShader !== null) {
+        this.#webglRenderingContext.deleteShader(fragmentShader);
+      }
+    }
+  }
+  /**
+   * Links compiled shaders and deletes the program if linking fails.
+   *
+   * @param {WebGLShader} vertexShader   - Compiled vertex shader.
+   * @param {WebGLShader} fragmentShader - Compiled fragment shader.
+   * @returns {WebGLProgram}
+   * @private
+   */
+  #linkProgram(vertexShader, fragmentShader) {
+    const context = this.#webglRenderingContext;
+    const program = context.createProgram();
+    if (!program) {
+      throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.PROGRAM_CREATION);
+    }
+    try {
+      context.attachShader(program, vertexShader);
+      context.attachShader(program, fragmentShader);
+      context.linkProgram(program);
+      if (!context.getProgramParameter(program, context.LINK_STATUS)) {
+        const infoLog = context.getProgramInfoLog(program) || SHADER_PROGRAM_EXCEPTION_MESSAGES.UNKNOWN_LINK_ERROR;
+        throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.PROGRAM_LINK(infoLog));
+      }
+      return program;
+    } catch (error) {
+      context.deleteProgram(program);
+      throw error;
+    }
+  }
+  /**
+   * Compiles a shader and deletes it if compilation fails.
+   *
+   * @param {number} type   - WebGL shader type.
+   * @param {string} source - Shader source validated by the constructor.
+   * @returns {WebGLShader}
+   * @private
+   */
+  #compileShader(type, source) {
+    const context = this.#webglRenderingContext;
+    const shader = context.createShader(type);
+    if (!shader) {
+      throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.SHADER_CREATION);
+    }
+    try {
+      context.shaderSource(shader, source.trim());
+      context.compileShader(shader);
+      if (!context.getShaderParameter(shader, context.COMPILE_STATUS)) {
+        const infoLog = context.getShaderInfoLog(shader) || SHADER_PROGRAM_EXCEPTION_MESSAGES.UNKNOWN_COMPILE_ERROR;
+        throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.SHADER_COMPILE(infoLog));
+      }
+      return shader;
+    } catch (error) {
+      context.deleteShader(shader);
+      throw error;
+    }
+  }
+};
+
+// core/material/material.js
+var Material = class {
+  /**
+   * WebGL2 rendering context used to create and manage GPU resources.
+   *
+   * @type {WebGL2RenderingContext}
+   * @private
+   */
+  #webglContext;
+  /**
+   * Shader program used by this material to render geometry.
+   *
+   * @type {ShaderProgram}
+   * @private
+   */
+  #shaderProgram;
+  /**
+   * Opacity multiplier (alpha) in [0..1].
+   *
+   * @type {number}
+   * @private
+   */
+  #opacity = MATERIAL_OPACITY.DEFAULT;
+  /**
+   * When enabled, the renderer should draw geometry using wireframe indices (lines) instead of solid triangles.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #wireframeEnabled = MATERIAL_DEFAULTS.WIREFRAME_ENABLED;
+  /**
+   * Ownership flag. When true, this material is responsible for disposing the shader program.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #ownsShaderProgram = MATERIAL_DEFAULTS.OWNS_SHADER_PROGRAM;
+  /**
+   * Indicates whether the material has been disposed and can no longer be used.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #isDisposed = false;
+  /**
+   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context used to create and manage GPU resources.
+   * @param {ShaderProgram} shaderProgram         - Compiled and linked shader program used by this material for rendering.
+   * @param {MaterialOptions} [options]           - Material options.
+   */
+  constructor(webglContext, shaderProgram, options = {}) {
+    if (!(webglContext instanceof WebGL2RenderingContext)) {
+      throw new TypeError(MATERIAL_EXCEPTION_MESSAGES.WEBGL_CONTEXT_TYPE);
+    }
+    if (options === null || typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(options)) {
+      throw new TypeError(MATERIAL_EXCEPTION_MESSAGES.OPTIONS_OBJECT);
+    }
+    const { ownsShaderProgram = MATERIAL_DEFAULTS.OWNS_SHADER_PROGRAM } = options;
+    if (typeof ownsShaderProgram !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
+      throw new TypeError(MATERIAL_EXCEPTION_MESSAGES.OWNERSHIP_TYPE);
+    }
+    if (!(shaderProgram instanceof ShaderProgram)) {
+      throw new TypeError(MATERIAL_EXCEPTION_MESSAGES.SHADER_PROGRAM_TYPE);
+    }
+    this.#webglContext = webglContext;
+    this.#shaderProgram = shaderProgram;
+    this.#ownsShaderProgram = ownsShaderProgram;
+  }
+  /**
+   * @returns {WebGL2RenderingContext} - WebGL2 rendering context used by this material.
+   */
+  get webglContext() {
+    this.#assertNotDisposed();
+    return this.#webglContext;
+  }
+  /**
+   * @returns {ShaderProgram} - Shader program used by this material for rendering.
+   */
+  get shaderProgram() {
+    this.#assertNotDisposed();
+    return this.#shaderProgram;
+  }
+  /**
+   * Returns the current opacity multiplier.
+   *
+   * @returns {number}
+   */
+  get opacity() {
+    this.#assertNotDisposed();
+    return this.#opacity;
+  }
+  /**
+   * Sets opacity multiplier (alpha).
+   *
+   * @param {number} value - Opacity multiplier in [0..1].
+   */
+  setOpacity(value) {
+    this.#assertNotDisposed();
+    if (typeof value !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(value)) {
+      throw new TypeError(MATERIAL_EXCEPTION_MESSAGES.OPACITY_TYPE);
+    }
+    if (value < MATERIAL_OPACITY.MIN || value > MATERIAL_OPACITY.MAX) {
+      throw new RangeError(MATERIAL_EXCEPTION_MESSAGES.OPACITY_RANGE);
+    }
+    this.#opacity = value;
+  }
+  /**
+   * @returns {boolean} True, when opacity is lower than `1.0`.
+   */
+  isTransparent() {
+    this.#assertNotDisposed();
+    return this.#opacity < MATERIAL_OPACITY.MAX;
+  }
+  /**
+   * Indicates whether this material has been disposed.
+   *
+   * @returns {boolean} - True, when this material has been disposed and can no longer be used.
+   */
+  get isDisposed() {
+    return this.#isDisposed;
+  }
+  /**
+   * Makes this material's shader program active.
+   */
+  use() {
+    this.#assertNotDisposed();
+    this.#shaderProgram.use();
+  }
+  /**
+   * Enables or disables wireframe rendering.
+   *
+   * @param {boolean} enabled - When true, switches material to wireframe mode. When false, uses solid rendering.
+   */
+  setWireframeEnabled(enabled) {
+    this.#assertNotDisposed();
+    this.#wireframeEnabled = Boolean(enabled);
+  }
+  /**
+   * Toggles wireframe mode.
+   */
+  toggleWireframe() {
+    this.#assertNotDisposed();
+    this.#wireframeEnabled = !this.#wireframeEnabled;
+  }
+  /**
+   * @returns {boolean} - True, when wireframe rendering is enabled and false for solid rendering.
+   */
+  isWireframeEnabled() {
+    this.#assertNotDisposed();
+    return this.#wireframeEnabled;
+  }
+  /**
+   * Releases GPU resources owned by this material.
+   * If ownsShaderProgram is true, the underlying shader program will be disposed as well.
+   */
+  dispose() {
+    if (this.#isDisposed) {
+      return;
+    }
+    if (this.#ownsShaderProgram) {
+      this.#shaderProgram.dispose();
+    }
+    this.#isDisposed = true;
+  }
+  /**
+   * @private
+   */
+  #assertNotDisposed() {
+    if (this.#isDisposed) {
+      throw new Error(MATERIAL_EXCEPTION_MESSAGES.INSTANCE_DISPOSED);
+    }
+  }
+};
+
+// core/scene/mesh.js
+var Mesh = class extends Object3D {
+  /**
+   * Geometry used by this mesh (vertex/index buffers, VAO).
+   *
+   * @type {Geometry}
+   * @private
+   */
+  #geometry;
+  /**
+   * Material used by this mesh (shader program + render state + uniforms).
+   *
+   * @type {Material}
+   * @private
+   */
+  #material;
+  /**
+   * When true, `Mesh.dispose()` will dispose the geometry. Use false for shared geometries.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #ownsGeometry;
+  /**
+   * When true, `Mesh.dispose()` will dispose the material.
+   * Use false when material (and its textures) is shared between meshes.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #ownsMaterial;
+  /**
+   * Indicates whether this mesh has been disposed. Disposed meshes should not be rendered.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #isDisposed = false;
+  /**
+   * @param {Geometry} geometry                       - Geometry, that provides vertex and index buffers for this mesh.
+   * @param {Material} material                       - Material, that defines how the geometry should be shaded and rendered.
+   * @param {MeshOwnershipOptions} [ownershipOptions] - Ownership flags for geometry/material.
+   */
+  constructor(geometry, material, ownershipOptions = {}) {
+    super();
+    if (!(geometry instanceof Geometry)) {
+      throw new TypeError("Mesh constructor expects a Geometry instance.");
+    }
+    if (!(material instanceof Material)) {
+      throw new TypeError("Mesh constructor expects a Material instance.");
+    }
+    const ownershipOptionsPrototype = ownershipOptions === null ? null : Object.getPrototypeOf(ownershipOptions);
+    if (ownershipOptions === null || typeof ownershipOptions !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(ownershipOptions) || ownershipOptionsPrototype !== Object.prototype && ownershipOptionsPrototype !== null) {
+      throw new TypeError("Mesh constructor expects `ownershipOptions` as a plain object.");
+    }
+    const {
+      ownsGeometry = MESH_DEFAULTS.OWNS_GEOMETRY,
+      ownsMaterial = MESH_DEFAULTS.OWNS_MATERIAL
+    } = ownershipOptions;
+    if (typeof ownsGeometry !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
+      throw new TypeError("Mesh constructor option `ownsGeometry` must be a boolean.");
+    }
+    if (typeof ownsMaterial !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
+      throw new TypeError("Mesh constructor option `ownsMaterial` must be a boolean.");
+    }
+    this.#geometry = geometry;
+    this.#material = material;
+    this.#ownsGeometry = ownsGeometry;
+    this.#ownsMaterial = ownsMaterial;
+  }
+  /**
+   * Releases GPU resources owned by this mesh (geometry and/or material).
+   * After dispose, the mesh can remain as a scene object, but it should not be rendered.
+   * Important ownership rule, if `ownsMaterial=false`, `Mesh.dispose()` must NOT dispose the material (and its textures).
+   */
+  dispose() {
+    if (this.#isDisposed) {
+      return;
+    }
+    if (this.#ownsGeometry) {
+      this.#geometry.dispose();
+    }
+    if (this.#ownsMaterial) {
+      this.#material.dispose();
+    }
+    this.#isDisposed = true;
+  }
+  /**
+   * @returns {Geometry}
+   */
+  get geometry() {
+    return this.#geometry;
+  }
+  /**
+   * @returns {Material}
+   */
+  get material() {
+    return this.#material;
+  }
+  /**
+   * @returns {boolean}
+   */
+  get ownsGeometry() {
+    return this.#ownsGeometry;
+  }
+  /**
+   * @returns {boolean}
+   */
+  get ownsMaterial() {
+    return this.#ownsMaterial;
+  }
+  /**
+   * @returns {boolean}
+   */
+  get isDisposed() {
+    return this.#isDisposed;
+  }
+};
+
+// core/scene/scene.js
+var Scene = class extends Object3D {
+  constructor() {
+    super();
+  }
+};
+
+// core/scene/camera.js
+var Camera = class extends Object3D {
+  /**
+   * Cached view matrix buffer. Reused between frames to avoid allocations.
+   *
+   * @type {Float32Array}
+   * @private
+   */
+  #viewMatrix;
+  /**
+   * Cached local `position X` component used to detect transform changes.
+   *
+   * @type {number}
+   * @private
+   */
+  #cachedPositionX = Number.NaN;
+  /**
+   * Cached local `position Y` component used to detect transform changes.
+   *
+   * @type {number}
+   * @private
+   */
+  #cachedPositionY = Number.NaN;
+  /**
+   * Cached local `position Z` component used to detect transform changes.
+   *
+   * @type {number}
+   * @private
+   */
+  #cachedPositionZ = Number.NaN;
+  /**
+   * Cached local `rotation X` component (radians) used to detect transform changes.
+   *
+   * @type {number}
+   * @private
+   */
+  #cachedRotationX = Number.NaN;
+  /**
+   * Cached local `rotation Y` component (radians) used to detect transform changes.
+   *
+   * @type {number}
+   * @private
+   */
+  #cachedRotationY = Number.NaN;
+  /**
+   * Cached local `rotation Z` component (radians) used to detect transform changes.
+   *
+   * @type {number}
+   * @private
+   */
+  #cachedRotationZ = Number.NaN;
+  /**
+   * Cached local `scale X` component used to detect transform changes.
+   *
+   * @type {number}
+   * @private
+   */
+  #cachedScaleX = Number.NaN;
+  /**
+   * Cached local `scale Y` component used to detect transform changes.
+   *
+   * @type {number}
+   * @private
+   */
+  #cachedScaleY = Number.NaN;
+  /**
+   * Cached local `scale Z` component used to detect transform changes.
+   *
+   * @type {number}
+   * @private
+   */
+  #cachedScaleZ = Number.NaN;
+  constructor() {
+    super();
+    this.#viewMatrix = new Float32Array(MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT);
+  }
+  /**
+   * Returns the view matrix (inverse of camera local TRS transform).
+   * The returned matrix is cached and reused between calls.
+   *
+   * @returns {Float32Array} - Cached view matrix.
+   */
+  getViewMatrix() {
+    this.#updateViewMatrixIfRequired();
+    return this.#viewMatrix;
+  }
+  /**
+   * Returns the projection matrix for this camera.
+   * Derived camera classes must implement this method.
+   *
+   * @throws {Error} Always throws in the base class.
+   * @returns {Float32Array} - Projection matrix.
+   */
+  getProjectionMatrix() {
+    throw new Error("`Camera.getProjectionMatrix` must be implemented in a derived camera class.");
+  }
+  /**
+   * Updates the camera aspect ratio (width/height).
+   * Base camera class does not define, how aspect ratio affects the projection.
+   *
+   * @param {number} aspectRatio - New viewport aspect ratio.
+   */
+  setAspectRatio(aspectRatio) {
+    if (typeof aspectRatio !== "number") {
+      throw new TypeError("`Camera.setAspectRatio` expects `aspectRatio` as a number.");
+    }
+    throw new Error("`Camera.setAspectRatio` must be implemented in a derived camera class.");
+  }
+  /**
+   * Recomputes the view matrix only, when local transform changes since the last call.
+   *
+   * @private
+   */
+  #updateViewMatrixIfRequired() {
+    const position = this.position;
+    const rotation = this.rotation;
+    const scale = this.scale;
+    const isViewDirty = this.#isTransformChanged(position, rotation, scale);
+    if (isViewDirty === true) {
+      this.#writeViewMatrixTo(this.#viewMatrix, position, rotation, scale);
+      this.#cacheTransform(position, rotation, scale);
+    }
+  }
+  /**
+   * Writes a view matrix into an existing output matrix.
+   *
+   * A view matrix is the inverse of the camera transform.
+   * It moves the world-space coordinates into the camera-relative view-space.
+   *
+   * 'Object3D' builds local transforms in this order:
+   *
+   * local = T * (Rz * Ry * Rx) * S
+   *
+   * Therefore the inverse view transform is applied in reverse order:
+   *
+   * view = inv(S) * inv(R) * inv(T)
+   *
+   * The inverse of the rotation block is its transpose, because the rotation
+   * matrix is orthonormal. The inverse scale is applied to the rows of that
+   * transposed rotation block, forming matrix:
+   *
+   * A = inv(S) * R^T
+   *
+   * Camera translation is then inverted as '-A * position', because the world must be
+   * shifted by the opposite camera position after the inverse rotation/scale basis is known.
+   *
+   * Scale components must be non-zero. A zero scale would have no reciprocal,
+   * so the camera transform could not be inverted into a valid view matrix.
+   *
+   * The method writes the matrix into 'out' and returns that same 'out' buffer.
+   *
+   * @private
+   * @param {Float32Array} out      - Output 4x4 matrix (length 16), that will receive the view matrix.
+   * @param {Vector3}      position - Camera position.
+   * @param {Vector3}      rotation - Camera rotation in radians.
+   * @param {Vector3}      scale    - Camera scale (must be non-zero on all axes).
+   * @returns {Float32Array}        - The output matrix (out).
+   */
+  #writeViewMatrixTo(out, position, rotation, scale) {
+    if (scale.x === MATH_MATRIX_VALUES.ZERO || scale.y === MATH_MATRIX_VALUES.ZERO || scale.z === MATH_MATRIX_VALUES.ZERO) {
+      throw new RangeError("Private method `Camera.#writeViewMatrixTo` cannot invert a zero scale.");
+    }
+    const positionX = position.x;
+    const positionY = position.y;
+    const positionZ = position.z;
+    const rotationX = rotation.x;
+    const rotationY = rotation.y;
+    const rotationZ = rotation.z;
+    const inverseScaleX = MATH_VIEW_MATRIX.SCALE_INVERSE_NUMERATOR / scale.x;
+    const inverseScaleY = MATH_VIEW_MATRIX.SCALE_INVERSE_NUMERATOR / scale.y;
+    const inverseScaleZ = MATH_VIEW_MATRIX.SCALE_INVERSE_NUMERATOR / scale.z;
+    const cosX = Math.cos(rotationX);
+    const sinX = Math.sin(rotationX);
+    const cosY = Math.cos(rotationY);
+    const sinY = Math.sin(rotationY);
+    const cosZ = Math.cos(rotationZ);
+    const sinZ = Math.sin(rotationZ);
+    const rot00 = cosZ * cosY;
+    const rot01 = cosZ * sinY * sinX - sinZ * cosX;
+    const rot02 = cosZ * sinY * cosX + sinZ * sinX;
+    const rot10 = sinZ * cosY;
+    const rot11 = sinZ * sinY * sinX + cosZ * cosX;
+    const rot12 = sinZ * sinY * cosX - cosZ * sinX;
+    const rot20 = -sinY;
+    const rot21 = cosY * sinX;
+    const rot22 = cosY * cosX;
+    const a00 = rot00 * inverseScaleX;
+    const a01 = rot10 * inverseScaleX;
+    const a02 = rot20 * inverseScaleX;
+    const a10 = rot01 * inverseScaleY;
+    const a11 = rot11 * inverseScaleY;
+    const a12 = rot21 * inverseScaleY;
+    const a20 = rot02 * inverseScaleZ;
+    const a21 = rot12 * inverseScaleZ;
+    const a22 = rot22 * inverseScaleZ;
+    const translateX = -(a00 * positionX + a01 * positionY + a02 * positionZ);
+    const translateY = -(a10 * positionX + a11 * positionY + a12 * positionZ);
+    const translateZ = -(a20 * positionX + a21 * positionY + a22 * positionZ);
+    out[0] = a00;
+    out[1] = a10;
+    out[2] = a20;
+    out[3] = MATH_MATRIX_VALUES.ZERO;
+    out[4] = a01;
+    out[5] = a11;
+    out[6] = a21;
+    out[7] = MATH_MATRIX_VALUES.ZERO;
+    out[8] = a02;
+    out[9] = a12;
+    out[10] = a22;
+    out[11] = MATH_MATRIX_VALUES.ZERO;
+    out[12] = translateX;
+    out[13] = translateY;
+    out[14] = translateZ;
+    out[15] = MATH_MATRIX_VALUES.UNIT;
+    return out;
+  }
+  /**
+   * Checks whether the local transform has changed, since the last cached snapshot.
+   *
+   * @param {Object} position - Camera position vector.
+   * @param {Object} rotation - Camera rotation vector in radians.
+   * @param {Object} scale    - Camera scale vector.
+   * @returns {boolean}       - True, when local transform differs from cached snapshot.
+   * @private
+   */
+  #isTransformChanged(position, rotation, scale) {
+    if (this.#isPositionChanged(position) === true) {
+      return true;
+    }
+    if (this.#isRotationChanged(rotation) === true) {
+      return true;
+    }
+    if (this.#isScaleChanged(scale) === true) {
+      return true;
+    }
+    return false;
+  }
+  /* eslint-disable indent */
+  /**
+   * @param {Object} position - Position vector.
+   * @returns {boolean}       - True, when local position differs from the cached snapshot.
+   * @private
+   */
+  #isPositionChanged(position) {
+    return position.x !== this.#cachedPositionX || position.y !== this.#cachedPositionY || position.z !== this.#cachedPositionZ;
+  }
+  /**
+   * @param {Object} rotation - Rotation vector.
+   * @returns {boolean}       - True, when local rotation differs from the cached snapshot.
+   * @private
+   */
+  #isRotationChanged(rotation) {
+    return rotation.x !== this.#cachedRotationX || rotation.y !== this.#cachedRotationY || rotation.z !== this.#cachedRotationZ;
+  }
+  /**
+   * @param {Object} scale - Scale vector.
+   * @returns {boolean}    - True, when local scale differs from the cached snapshot.
+   * @private
+   */
+  #isScaleChanged(scale) {
+    return scale.x !== this.#cachedScaleX || scale.y !== this.#cachedScaleY || scale.z !== this.#cachedScaleZ;
+  }
+  /* eslint-enable indent */
+  /**
+   * Stores the current local transform components as a cached snapshot for future comparisons.
+   *
+   * @param {Object} position - Position vector.
+   * @param {Object} rotation - Rotation vector.
+   * @param {Object} scale    - Scale vector.
+   * @private
+   */
+  #cacheTransform(position, rotation, scale) {
+    this.#cachedPositionX = position.x;
+    this.#cachedPositionY = position.y;
+    this.#cachedPositionZ = position.z;
+    this.#cachedRotationX = rotation.x;
+    this.#cachedRotationY = rotation.y;
+    this.#cachedRotationZ = rotation.z;
+    this.#cachedScaleX = scale.x;
+    this.#cachedScaleY = scale.y;
+    this.#cachedScaleZ = scale.z;
+  }
+};
+
+// core/constants/light.js
+var LIGHT_DEFAULTS = Object.freeze({ ENABLED: true });
+var LIGHT_AMBIENT = Object.freeze({ DEFAULT_STRENGTH: 0.2 });
+var LIGHT_DIRECTIONAL = Object.freeze({
+  DEFAULT_DIRECTIONAL_STRENGTH: 1,
+  MIN_DIRECTIONAL_STRENGTH: 0,
+  MAX_DIRECTIONAL_STRENGTH: 3,
+  MIN_DIRECTION_LENGTH_SQUARED: 0,
+  INVERSE_LENGTH_NUMERATOR: 1,
+  DEFAULT_ROLL_RADIANS: 0,
+  ASIN_CLAMP_MIN: -1,
+  ASIN_CLAMP_MAX: 1
+});
+var LIGHT_DIRECTIONAL_DEFAULT_DIRECTION = Object.freeze([0.5, 0.7, 1]);
+var DEFAULT_DIRECTION_LENGTH = Math.hypot(
+  LIGHT_DIRECTIONAL_DEFAULT_DIRECTION[MATH_VECTOR3_INDEXES.X],
+  LIGHT_DIRECTIONAL_DEFAULT_DIRECTION[MATH_VECTOR3_INDEXES.Y],
+  LIGHT_DIRECTIONAL_DEFAULT_DIRECTION[MATH_VECTOR3_INDEXES.Z]
+);
+var LIGHT_DIRECTIONAL_DEFAULT_NORMALIZED_DIRECTION = Object.freeze([
+  LIGHT_DIRECTIONAL_DEFAULT_DIRECTION[MATH_VECTOR3_INDEXES.X] / DEFAULT_DIRECTION_LENGTH,
+  LIGHT_DIRECTIONAL_DEFAULT_DIRECTION[MATH_VECTOR3_INDEXES.Y] / DEFAULT_DIRECTION_LENGTH,
+  LIGHT_DIRECTIONAL_DEFAULT_DIRECTION[MATH_VECTOR3_INDEXES.Z] / DEFAULT_DIRECTION_LENGTH
+]);
+
+// core/constants/directional-light-material.js
+var DIRECTIONAL_LIGHT_MATERIAL_ATTRIBUTES = Object.freeze({
+  POSITION_LOCATION: MATERIAL_ATTRIBUTES.POSITION,
+  NORMAL_LOCATION: MATERIAL_ATTRIBUTES.NORMAL
+});
+var DIRECTIONAL_LIGHT_MATERIAL_UNIFORMS = Object.freeze({
+  FINAL_MATRIX: MATERIAL_UNIFORMS.MATRIX,
+  WORLD_INVERSE_TRANSPOSE_MATRIX: "u_worldInverseTranspose",
+  WORLD_MATRIX: "u_worldMatrix",
+  COLOR: MATERIAL_UNIFORMS.COLOR,
+  LIGHT_DIRECTION: "u_lightDirection",
+  CAMERA_POSITION: "u_cameraPosition",
+  AMBIENT_STRENGTH: "u_ambientStrength",
+  DIRECTIONAL_STRENGTH: "u_directionalStrength",
+  LIGHTING_ENABLED: "u_lightingEnabled",
+  OPACITY: MATERIAL_UNIFORMS.OPACITY
+});
+var DIRECTIONAL_LIGHT_MATERIAL_DEFAULT_COLOR = Object.freeze([0.85, 0.85, 0.85]);
+var DIRECTIONAL_LIGHT_MATERIAL_LIGHTING = Object.freeze({
+  DEFAULT_LIGHTING_ENABLED: MATERIAL_BOOLEAN_FLOATS.TRUE,
+  FLOAT_FALSE: MATERIAL_BOOLEAN_FLOATS.FALSE,
+  FLOAT_TRUE: MATERIAL_BOOLEAN_FLOATS.TRUE,
+  MIN_LIGHTING_ENABLED: MATERIAL_BOOLEAN_FLOATS.FALSE,
+  MAX_LIGHTING_ENABLED: MATERIAL_BOOLEAN_FLOATS.TRUE,
+  LIGHTING_ENABLED_THRESHOLD: 0.5
+});
+var DIRECTIONAL_LIGHT_MATERIAL_VECTOR3_ELEMENT_COUNT = MATH_LAYOUT.VECTOR3_ELEMENT_COUNT;
+var DIRECTIONAL_LIGHT_MATERIAL_CONTEXTS = Object.freeze({
+  CONSTRUCTOR: "`DirectionalLightMaterial`",
+  COLOR: "`DirectionalLightMaterial.setColor`",
+  LIGHT_DIRECTION: "`DirectionalLightMaterial.setLightDirection`"
+});
+var DIRECTIONAL_LIGHT_MATERIAL_METHOD_TOKEN = "{methodName}";
+
+// core/exception-messages/directional-light-material.js
+var DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES = Object.freeze({
+  WEBGL_CONTEXT_TYPE: "`DirectionalLightMaterial` expects a WebGL2RenderingContext.",
+  SHADER_PROGRAM_TYPE: "`DirectionalLightMaterial` expects a ShaderProgram instance.",
+  OWNS_SHADER_PROGRAM_TYPE: '`DirectionalLightMaterial` option "ownsShaderProgram" must be a boolean.',
+  LIGHT_DIRECTION_LENGTH: "`DirectionalLightMaterial.setLightDirection` expects a non-zero finite vector.",
+  AMBIENT_STRENGTH_TYPE: "`DirectionalLightMaterial.setAmbientStrength` expects a finite number.",
+  DIRECTIONAL_STRENGTH_TYPE: "`DirectionalLightMaterial.setDirectionalStrength` expects a finite number.",
+  DIRECTIONAL_ENABLED_TYPE: "`DirectionalLightMaterial.setDirectionalEnabled` expects a boolean.",
+  LIGHTING_ENABLED_TYPE: "`DirectionalLightMaterial.setLightingEnabled` expects a boolean or a finite number.",
+  LIGHTING_ENABLED_RANGE: "`DirectionalLightMaterial.setLightingEnabled` expects a value in [0..1].",
+  VECTOR3_TYPE: "{methodName} expects a number[] or Float32Array.",
+  VECTOR3_COMPONENTS: "{methodName} expects exactly 3 components [x, y, z].",
+  VECTOR3_COMPONENTS_FINITE: "{methodName} expects all components to be finite numbers.",
+  OPTIONS_OBJECT: "{methodName} expects an options object (plain object)."
+});
+
+// core/material/directional-light-material.js
+var DirectionalLightMaterial = class _DirectionalLightMaterial extends Material {
+  /**
+   * Diffuse/base color (RGB).
+   *
+   * @type {Float32Array}
+   * @private
+   */
+  #color = new Float32Array(DIRECTIONAL_LIGHT_MATERIAL_VECTOR3_ELEMENT_COUNT);
+  /**
+   * Directional light direction (world space, normalized).
+   *
+   * @type {Float32Array}
+   * @private
+   */
+  #lightDirection = new Float32Array(DIRECTIONAL_LIGHT_MATERIAL_VECTOR3_ELEMENT_COUNT);
+  /**
+   * Ambient term multiplier.
+   *
+   * @type {number}
+   * @private
+   */
+  #ambientStrength = LIGHT_AMBIENT.DEFAULT_STRENGTH;
+  /**
+   * Directional strength multiplier.
+   *
+   * @type {number}
+   * @private
+   */
+  #directionalStrength = LIGHT_DIRECTIONAL.DEFAULT_DIRECTIONAL_STRENGTH;
+  /**
+   * Lighting enabled flag stored as a float.
+   *
+   * @type {number}
+   * @private
+   */
+  #lightingEnabled = DIRECTIONAL_LIGHT_MATERIAL_LIGHTING.DEFAULT_LIGHTING_ENABLED;
+  /**
+   * Creates a new directional-light material.
+   *
+   * @param {WebGL2RenderingContext} webglContext                   - WebGL2 rendering context used to create the GPU resources.
+   * @param {ShaderProgram} shaderProgram                           - Compiled shader program instance.
+   * @param {DirectionalLightMaterialOptions} [options]             - Common material options.
+   * @param {DirectionalLightMaterialBaseOptions} [materialOptions] - Material base options.
+   */
+  constructor(webglContext, shaderProgram, options = {}, materialOptions = {}) {
+    if (!(webglContext instanceof WebGL2RenderingContext)) {
+      throw new TypeError(DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.WEBGL_CONTEXT_TYPE);
+    }
+    if (!(shaderProgram instanceof ShaderProgram)) {
+      throw new TypeError(DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.SHADER_PROGRAM_TYPE);
+    }
+    _DirectionalLightMaterial.#assertPlainObject(DIRECTIONAL_LIGHT_MATERIAL_CONTEXTS.CONSTRUCTOR, options);
+    _DirectionalLightMaterial.#assertPlainObject(DIRECTIONAL_LIGHT_MATERIAL_CONTEXTS.CONSTRUCTOR, materialOptions);
+    const { ownsShaderProgram = MATERIAL_DEFAULTS.OWNS_GENERATED_SHADER_PROGRAM } = materialOptions;
+    if (typeof ownsShaderProgram !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
+      throw new TypeError(DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.OWNS_SHADER_PROGRAM_TYPE);
+    }
+    super(webglContext, shaderProgram, { ownsShaderProgram });
+    try {
+      this.#initialize(options);
+    } catch (error) {
+      if (ownsShaderProgram) {
+        shaderProgram.dispose();
+      }
+      throw error;
+    }
+  }
+  /**
+   * Uploads per-object uniforms for a draw call. Unified contract for directional-light materials.
+   *
+   * Renderer passes:
+   * - finalMatrix (view projection * world)
+   * - worldMatrix
+   * - worldInverseTransposeMatrix
+   * - cameraPosition
+   *
+   * @param {Float32Array} finalMatrix                 - View projection * world matrix.
+   * @param {Float32Array} worldMatrix                 - World matrix.
+   * @param {Float32Array} worldInverseTransposeMatrix - `(world ^ -1) ^ T` used to transform normals.
+   * @param {Float32Array} cameraPosition              - Camera position, world space.
+   */
+  apply(finalMatrix, worldMatrix, worldInverseTransposeMatrix, cameraPosition) {
+    const shaderProgram = this.shaderProgram;
+    const uniforms = DIRECTIONAL_LIGHT_MATERIAL_UNIFORMS;
+    shaderProgram.setMatrix4(uniforms.FINAL_MATRIX, finalMatrix);
+    shaderProgram.setMatrix4(uniforms.WORLD_INVERSE_TRANSPOSE_MATRIX, worldInverseTransposeMatrix);
+    shaderProgram.setVector3(uniforms.COLOR, this.#color);
+    shaderProgram.setVector3(uniforms.LIGHT_DIRECTION, this.#lightDirection);
+    shaderProgram.setFloat(uniforms.AMBIENT_STRENGTH, this.#ambientStrength);
+    shaderProgram.setFloat(uniforms.DIRECTIONAL_STRENGTH, this.#directionalStrength);
+    shaderProgram.setFloat(uniforms.LIGHTING_ENABLED, this.#lightingEnabled);
+    shaderProgram.setFloat(uniforms.OPACITY, this.opacity);
+    this.applyAdditionalUniforms(worldMatrix, cameraPosition);
+  }
+  /**
+   * Hook for subclasses to upload additional per-object uniforms.
+   * Default implementation in this class does nothing.
+   *
+   * @param {Float32Array} worldMatrix    - World matrix.
+   * @param {Float32Array} cameraPosition - Camera position, world space.
+   * @protected
+   */
+  applyAdditionalUniforms(worldMatrix, cameraPosition) {
+    void worldMatrix;
+    void cameraPosition;
+  }
+  /**
+   * Sets the diffuse/base RGB color.
+   *
+   * @param {Float32Array | number[]} color - [red, green, blue] in [0..1] range.
+   */
+  setColor(color) {
+    _DirectionalLightMaterial.assertVector3(DIRECTIONAL_LIGHT_MATERIAL_CONTEXTS.COLOR, color);
+    this.#color.set(color);
+  }
+  /**
+   * Sets the light direction (world space). The direction is normalized internally.
+   *
+   * @param {Float32Array | number[]} direction - [x, y, z] direction vector (non-zero).
+   */
+  setLightDirection(direction) {
+    _DirectionalLightMaterial.assertVector3(DIRECTIONAL_LIGHT_MATERIAL_CONTEXTS.LIGHT_DIRECTION, direction);
+    const directionX = direction[MATH_VECTOR3_INDEXES.X];
+    const directionY = direction[MATH_VECTOR3_INDEXES.Y];
+    const directionZ = direction[MATH_VECTOR3_INDEXES.Z];
+    const directionLengthSquared = directionX * directionX + directionY * directionY + directionZ * directionZ;
+    if (!Number.isFinite(directionLengthSquared) || directionLengthSquared <= LIGHT_DIRECTIONAL.MIN_DIRECTION_LENGTH_SQUARED) {
+      throw new TypeError(DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.LIGHT_DIRECTION_LENGTH);
+    }
+    const inverseDirectionLength = LIGHT_DIRECTIONAL.INVERSE_LENGTH_NUMERATOR / Math.sqrt(directionLengthSquared);
+    this.#lightDirection[MATH_VECTOR3_INDEXES.X] = directionX * inverseDirectionLength;
+    this.#lightDirection[MATH_VECTOR3_INDEXES.Y] = directionY * inverseDirectionLength;
+    this.#lightDirection[MATH_VECTOR3_INDEXES.Z] = directionZ * inverseDirectionLength;
+  }
+  /**
+   * Sets ambient strength multiplier.
+   *
+   * @param {number} value - Ambient multiplier.
+   */
+  setAmbientStrength(value) {
+    if (typeof value !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(value)) {
+      throw new TypeError(DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.AMBIENT_STRENGTH_TYPE);
+    }
+    this.#ambientStrength = value;
+  }
+  /**
+   * Sets directional strength multiplier.
+   *
+   * @param {number} value - Directional strength multiplier.
+   * @returns {void}
+   * @throws {TypeError}     When the value is invalid.
+   */
+  setDirectionalStrength(value) {
+    if (typeof value !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(value)) {
+      throw new TypeError(DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.DIRECTIONAL_STRENGTH_TYPE);
+    }
+    this.#directionalStrength = value;
+  }
+  /**
+   * Enables or disables the directional light contribution.
+   *
+   * @param {boolean} enabled - Whether directional lighting should be enabled.
+   * @returns {void}
+   * @throws {TypeError}        When the value is invalid.
+   */
+  setDirectionalEnabled(enabled) {
+    if (typeof enabled !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
+      throw new TypeError(DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.DIRECTIONAL_ENABLED_TYPE);
+    }
+    const light = LIGHT_DIRECTIONAL;
+    this.#directionalStrength = enabled ? light.DEFAULT_DIRECTIONAL_STRENGTH : light.MIN_DIRECTIONAL_STRENGTH;
+  }
+  /**
+   * Sets lighting enabled state.
+   *
+   * @param {boolean | number} enabled - Boolean or a [0..1] numeric flag.
+   * @returns {void}
+   * @throws {TypeError}                 When the value type is invalid.
+   * @throws {RangeError}                When the value is outside [0..1].
+   */
+  setLightingEnabled(enabled) {
+    if (typeof enabled === ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
+      const floatFlags = MATERIAL_BOOLEAN_FLOATS;
+      this.#lightingEnabled = enabled ? floatFlags.TRUE : floatFlags.FALSE;
+      return;
+    }
+    if (typeof enabled !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(enabled)) {
+      throw new TypeError(DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.LIGHTING_ENABLED_TYPE);
+    }
+    if (enabled < DIRECTIONAL_LIGHT_MATERIAL_LIGHTING.MIN_LIGHTING_ENABLED || enabled > DIRECTIONAL_LIGHT_MATERIAL_LIGHTING.MAX_LIGHTING_ENABLED) {
+      throw new RangeError(DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.LIGHTING_ENABLED_RANGE);
+    }
+    this.#lightingEnabled = enabled;
+  }
+  /**
+   * @returns {boolean} - Returns current lighting enabled state.
+   */
+  isLightingEnabled() {
+    return this.#lightingEnabled > DIRECTIONAL_LIGHT_MATERIAL_LIGHTING.LIGHTING_ENABLED_THRESHOLD;
+  }
+  /**
+   * @returns {Float32Array} - Returns the internal diffuse/base color buffer.
+   */
+  get color() {
+    return this.#color;
+  }
+  /**
+   * @returns {Float32Array} - Returns the internal normalized light direction buffer.
+   */
+  get lightDirection() {
+    return this.#lightDirection;
+  }
+  /**
+   * @returns {number} - Ambient strength multiplier.
+   */
+  get ambientStrength() {
+    return this.#ambientStrength;
+  }
+  /**
+   * @returns {number} - Returns the directional strength multiplier value.
+   */
+  getDirectionalStrength() {
+    return this.#directionalStrength;
+  }
+  /**
+   * @returns {number} - Getter for the directional strength multiplier.
+   */
+  get directionalStrength() {
+    return this.#directionalStrength;
+  }
+  /**
+   * Formats a directional-light material exception message template.
+   *
+   * @param {string} messageTemplate - Message template with a `{methodName}` token.
+   * @param {string} methodName      - Method name to inject.
+   * @returns {string}               - Formatted exception message.
+   * @private
+   */
+  static #formatExceptionMessage(messageTemplate, methodName) {
+    return messageTemplate.replace(DIRECTIONAL_LIGHT_MATERIAL_METHOD_TOKEN, () => methodName);
+  }
+  /**
+   * Validates a vector3-like input.
+   *
+   * @param {string} methodName               - Method name for error messages.
+   * @param {Float32Array | number[]} vector3 - Vector to validate.
+   */
+  static assertVector3(methodName, vector3) {
+    if (!Array.isArray(vector3) && !(vector3 instanceof Float32Array)) {
+      throw new TypeError(_DirectionalLightMaterial.#formatExceptionMessage(
+        DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.VECTOR3_TYPE,
+        methodName
+      ));
+    }
+    if (vector3.length !== DIRECTIONAL_LIGHT_MATERIAL_VECTOR3_ELEMENT_COUNT) {
+      throw new TypeError(_DirectionalLightMaterial.#formatExceptionMessage(
+        DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.VECTOR3_COMPONENTS,
+        methodName
+      ));
+    }
+    if (!Number.isFinite(vector3[MATH_VECTOR3_INDEXES.X]) || !Number.isFinite(vector3[MATH_VECTOR3_INDEXES.Y]) || !Number.isFinite(vector3[MATH_VECTOR3_INDEXES.Z])) {
+      throw new TypeError(_DirectionalLightMaterial.#formatExceptionMessage(
+        DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.VECTOR3_COMPONENTS_FINITE,
+        methodName
+      ));
+    }
+  }
+  /**
+   * Validates a plain options object.
+   *
+   * @param {string} methodName - Method or class name for error messages.
+   * @param {Object} object     - Object to validate.
+   * @private
+   */
+  static #assertPlainObject(methodName, object) {
+    if (object === null || typeof object !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(object)) {
+      throw new TypeError(_DirectionalLightMaterial.#formatExceptionMessage(
+        DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.OPTIONS_OBJECT,
+        methodName
+      ));
+    }
+  }
+  /**
+   * Initializes common colors and lighting before applying option overrides.
+   *
+   * @param {DirectionalLightMaterialOptions} options - Initial lighting settings.
+   * @private
+   */
+  #initialize(options) {
+    this.#color.set(DIRECTIONAL_LIGHT_MATERIAL_DEFAULT_COLOR);
+    this.setLightDirection(LIGHT_DIRECTIONAL_DEFAULT_DIRECTION);
+    this.#applyOptions(options);
+  }
+  /**
+   * Applies only the lighting values supplied by the caller.
+   *
+   * @param {DirectionalLightMaterialOptions} options - Initial lighting settings.
+   * @private
+   */
+  #applyOptions(options) {
+    const {
+      color,
+      lightDirection,
+      ambientStrength,
+      directionalStrength,
+      lightingEnabled
+    } = options;
+    if (color !== void 0) {
+      this.setColor(color);
+    }
+    if (lightDirection !== void 0) {
+      this.setLightDirection(lightDirection);
+    }
+    if (ambientStrength !== void 0) {
+      this.setAmbientStrength(ambientStrength);
+    }
+    if (directionalStrength !== void 0) {
+      this.setDirectionalStrength(directionalStrength);
+    }
+    if (lightingEnabled !== void 0) {
+      this.setLightingEnabled(lightingEnabled);
+    }
+  }
+};
+
+// core/exception-messages/light.js
+var LIGHT_EXCEPTION_MESSAGES = Object.freeze({
+  ABSTRACT_CONSTRUCTOR: "`Light` is an abstract class and cannot be instantiated directly.",
+  ENABLED_TYPE: "`Light.setEnabled` expects a boolean.",
+  AMBIENT_STRENGTH_TYPE: "`AmbientLight.setStrength` expects a finite number.",
+  DIRECTION_TYPE: "`DirectionalLight.setDirection` expects a number[] or `Float32Array`.",
+  DIRECTION_COMPONENTS: "`DirectionalLight.setDirection` expects exactly 3 components.",
+  DIRECTION_COMPONENTS_FINITE: "`DirectionalLight.setDirection` expects finite components.",
+  DIRECTION_LENGTH: "`DirectionalLight.setDirection` expects a non-zero direction vector.",
+  DIRECTIONAL_STRENGTH_TYPE: "`DirectionalLight.setStrength` expects a finite number."
+});
+
+// core/light/light.js
+var Light = class _Light extends Object3D {
+  /**
+   * Whether this light is enabled.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #enabled = LIGHT_DEFAULTS.ENABLED;
+  /**
+   * Creates a new light. This class is abstract and cannot be instantiated directly.
+   *
+   * @throws {Error} When attempting to instantiate the abstract `Light` class.
+   */
+  constructor() {
+    super();
+    if (new.target === _Light) {
+      throw new Error(LIGHT_EXCEPTION_MESSAGES.ABSTRACT_CONSTRUCTOR);
+    }
+  }
+  /**
+   * Enables or disables this light.
+   *
+   * @param {boolean} enabled - When true, the light contributes to rendering.
+   * @returns {void}
+   * @throws {TypeError} When the value is not a boolean.
+   */
+  setEnabled(enabled) {
+    if (typeof enabled !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
+      throw new TypeError(LIGHT_EXCEPTION_MESSAGES.ENABLED_TYPE);
+    }
+    this.#enabled = enabled;
+  }
+  /**
+   * Returns true when the light is enabled.
+   *
+   * @returns {boolean}
+   */
+  isEnabled() {
+    return this.#enabled;
+  }
+};
+
+// core/light/directional-light.js
+var DirectionalLight = class _DirectionalLight extends Light {
+  /**
+   * Cached normalized direction buffer.
+   *
+   * @type {Float32Array}
+   * @private
+   */
+  #direction = new Float32Array(MATH_LAYOUT.VECTOR3_ELEMENT_COUNT);
+  /**
+   * Directional light strength multiplier.
+   *
+   * @type {number}
+   * @private
+   */
+  #strength = LIGHT_DIRECTIONAL.DEFAULT_DIRECTIONAL_STRENGTH;
+  /**
+   * Creates a new directional light with the default direction.
+   */
+  constructor() {
+    super();
+    this.setDirection(LIGHT_DIRECTIONAL_DEFAULT_DIRECTION);
+    this.#strength = LIGHT_DIRECTIONAL.DEFAULT_DIRECTIONAL_STRENGTH;
+  }
+  /**
+   * Sets the light direction by updating the light rotation.
+   *
+   * @param {Float32Array | number[]} direction - Direction vector (world space).
+   * @returns {void}
+   * @throws {TypeError} When the direction is invalid.
+   */
+  setDirection(direction) {
+    _DirectionalLight.#assertVector3(direction);
+    const directionX = direction[MATH_VECTOR3_INDEXES.X];
+    const directionY = direction[MATH_VECTOR3_INDEXES.Y];
+    const directionZ = direction[MATH_VECTOR3_INDEXES.Z];
+    const lengthSquared = directionX * directionX + directionY * directionY + directionZ * directionZ;
+    if (!Number.isFinite(lengthSquared) || lengthSquared <= LIGHT_DIRECTIONAL.MIN_DIRECTION_LENGTH_SQUARED) {
+      throw new TypeError(LIGHT_EXCEPTION_MESSAGES.DIRECTION_LENGTH);
+    }
+    const inverseLength = LIGHT_DIRECTIONAL.INVERSE_LENGTH_NUMERATOR / Math.sqrt(lengthSquared);
+    const normalizedX = directionX * inverseLength;
+    const normalizedY = directionY * inverseLength;
+    const normalizedZ = directionZ * inverseLength;
+    const clampedY = Math.min(LIGHT_DIRECTIONAL.ASIN_CLAMP_MAX, Math.max(LIGHT_DIRECTIONAL.ASIN_CLAMP_MIN, normalizedY));
+    const rotationX = -Math.asin(clampedY);
+    const rotationY = Math.atan2(normalizedX, normalizedZ);
+    this.rotation.x = rotationX;
+    this.rotation.y = rotationY;
+    this.rotation.z = LIGHT_DIRECTIONAL.DEFAULT_ROLL_RADIANS;
+  }
+  /**
+   * Returns the normalized light direction in world space.
+   *
+   * @returns {Float32Array}
+   */
+  getDirection() {
+    const worldMatrix = this.worldMatrix;
+    const axisX = worldMatrix[MATH_MATRIX4_INDEXES.WORLD_Z_AXIS_X];
+    const axisY = worldMatrix[MATH_MATRIX4_INDEXES.WORLD_Z_AXIS_Y];
+    const axisZ = worldMatrix[MATH_MATRIX4_INDEXES.WORLD_Z_AXIS_Z];
+    const lengthSquared = axisX * axisX + axisY * axisY + axisZ * axisZ;
+    if (!Number.isFinite(lengthSquared) || lengthSquared <= LIGHT_DIRECTIONAL.MIN_DIRECTION_LENGTH_SQUARED) {
+      this.#direction.set(LIGHT_DIRECTIONAL_DEFAULT_NORMALIZED_DIRECTION);
+      return this.#direction;
+    }
+    const inverseLength = LIGHT_DIRECTIONAL.INVERSE_LENGTH_NUMERATOR / Math.sqrt(lengthSquared);
+    this.#direction[MATH_VECTOR3_INDEXES.X] = axisX * inverseLength;
+    this.#direction[MATH_VECTOR3_INDEXES.Y] = axisY * inverseLength;
+    this.#direction[MATH_VECTOR3_INDEXES.Z] = axisZ * inverseLength;
+    return this.#direction;
+  }
+  /**
+   * Sets the directional light strength multiplier.
+   *
+   * @param {number} strength - Directional strength multiplier.
+   * @returns {void}
+   * @throws {TypeError} When the strength is invalid.
+   */
+  setStrength(strength) {
+    if (typeof strength !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(strength)) {
+      throw new TypeError(LIGHT_EXCEPTION_MESSAGES.DIRECTIONAL_STRENGTH_TYPE);
+    }
+    this.#strength = Math.min(LIGHT_DIRECTIONAL.MAX_DIRECTIONAL_STRENGTH, Math.max(LIGHT_DIRECTIONAL.MIN_DIRECTIONAL_STRENGTH, strength));
+  }
+  /**
+   * Returns the directional light strength multiplier.
+   *
+   * @returns {number}
+   */
+  getStrength() {
+    return this.#strength;
+  }
+  /**
+   * Validates a vector3-like input.
+   *
+   * @param {Float32Array | number[]} vector - Vector to validate.
+   * @returns {void}
+   * @throws {TypeError} When the vector is invalid.
+   * @private
+   */
+  static #assertVector3(vector) {
+    if (!Array.isArray(vector) && !(vector instanceof Float32Array)) {
+      throw new TypeError(LIGHT_EXCEPTION_MESSAGES.DIRECTION_TYPE);
+    }
+    if (vector.length !== MATH_LAYOUT.VECTOR3_ELEMENT_COUNT) {
+      throw new TypeError(LIGHT_EXCEPTION_MESSAGES.DIRECTION_COMPONENTS);
+    }
+    if (!Number.isFinite(vector[MATH_VECTOR3_INDEXES.X]) || !Number.isFinite(vector[MATH_VECTOR3_INDEXES.Y]) || !Number.isFinite(vector[MATH_VECTOR3_INDEXES.Z])) {
+      throw new TypeError(LIGHT_EXCEPTION_MESSAGES.DIRECTION_COMPONENTS_FINITE);
+    }
+  }
+};
+
+// core/light/ambient-light.js
+var AmbientLight = class extends Light {
+  /**
+   * Ambient strength multiplier.
+   *
+   * @type {number}
+   * @private
+   */
+  #strength = LIGHT_AMBIENT.DEFAULT_STRENGTH;
+  /**
+   * Creates a new ambient light.
+   */
+  constructor() {
+    super();
+  }
+  /**
+   * Sets the ambient strength multiplier.
+   *
+   * @param {number} strength - Ambient strength.
+   * @returns {void}
+   * @throws {TypeError} When the strength is invalid.
+   */
+  setStrength(strength) {
+    if (typeof strength !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(strength)) {
+      throw new TypeError(LIGHT_EXCEPTION_MESSAGES.AMBIENT_STRENGTH_TYPE);
+    }
+    this.#strength = strength;
+  }
+  /**
+   * Returns the ambient strength multiplier.
+   *
+   * @returns {number}
+   */
+  getStrength() {
+    return this.#strength;
+  }
+};
+
+// core/render/renderer.js
+var Renderer = class {
+  /**
+   * Wrapper around the underlying WebGL2 rendering context.
+   * @type {WebGLContext}
+   * @private
+   */
+  #contextWrapper;
+  /**
+   * Raw WebGL2 rendering context.
+   * @type {WebGL2RenderingContext}
+   * @private
+   */
+  #webglRenderingContext;
+  /**
+   * Reused buffer for the view-projection matrix.
+   * @type {Float32Array}
+   * @private
+   */
+  #viewProjectionMatrix;
+  /**
+   * Reused buffer for the per-mesh final matrix (viewProjection * world).
+   * @type {Float32Array}
+   * @private
+   */
+  #finalMatrix;
+  /**
+   * Reused buffer for per-mesh inverse world matrix (world ^ -1).
+   * Only computed when the current material requires normal-matrix support.
+   *
+   * @type {Float32Array}
+   * @private
+   */
+  #worldMatrixInverse;
+  /**
+   * Reused buffer for per-mesh world inverse transpose matrix ((world ^ -1) ^ T).
+   * Used for correct normal transformation under non-uniform scale.
+   * Only computed when the current material requires normal-matrix support.
+   *
+   * @type {Float32Array}
+   * @private
+   */
+  #worldInverseTransposeMatrix;
+  /**
+   * Reused buffer for the camera position of the current frame.
+   *
+   * @type {Float32Array}
+   * @private
+   */
+  #cameraPosition;
+  /**
+   * Reference to the view-projection matrix of the current frame.
+   * This is a pointer to a reused `Float32Array`.
+   *
+   * @type {Float32Array}
+   * @private
+   */
+  #frameViewProjectionMatrix;
+  /**
+   * Reference to the camera position of the current frame.
+   * This is a pointer to a reused `Float32Array`.
+   *
+   * @type {Float32Array}
+   * @private
+   */
+  #frameCameraPosition;
+  /**
+   * Cached traversal callback to avoid allocating an inline function every frame.
+   *
+   * @type {function(Object3D): void}
+   * @private
+   */
+  #traverseCallback;
+  /**
+   * Reused stack for the light search traversal.
+   *
+   * @type {Object3D[]}
+   * @private
+   */
+  #lightSearchStack;
+  /**
+   * Cached active directional light for the current frame.
+   *
+   * @type {DirectionalLight | null}
+   * @private
+   */
+  #activeDirectionalLight = null;
+  /**
+   * Cached active ambient light for the current frame.
+   *
+   * @type {AmbientLight | null}
+   * @private
+   */
+  #activeAmbientLight = null;
+  /**
+   * @param {WebGLContext} webglContext - Wrapper around the underlying WebGL2 rendering context.
+   */
+  constructor(webglContext) {
+    if (!(webglContext instanceof WebGLContext)) {
+      throw new TypeError("Renderer expects a WebGLContext instance.");
+    }
+    this.#contextWrapper = webglContext;
+    this.#webglRenderingContext = this.#contextWrapper.context;
+    this.#viewProjectionMatrix = new Float32Array(MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT);
+    this.#finalMatrix = new Float32Array(MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT);
+    this.#worldMatrixInverse = new Float32Array(MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT);
+    this.#worldInverseTransposeMatrix = new Float32Array(MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT);
+    this.#cameraPosition = new Float32Array(MATH_LAYOUT.VECTOR3_ELEMENT_COUNT);
+    this.#frameViewProjectionMatrix = this.#viewProjectionMatrix;
+    this.#frameCameraPosition = this.#cameraPosition;
+    this.#lightSearchStack = [];
+    this.#traverseCallback = (x) => this.#renderVisitedObject(x);
+  }
+  /**
+   * Renders the given scene from the point of view of the given camera.
+   *
+   * @param {Scene} scene                                - Scene graph containing all objects that should be rendered.
+   * @param {Camera} camera                              - Camera defining view and projection used for rendering.
+   * @param {ResizeToDisplaySizeOptions} [resizeOptions] - Optional canvas resize options.
+   */
+  render(scene, camera, resizeOptions) {
+    if (!(scene instanceof Scene)) {
+      throw new TypeError("`Renderer.render` expects a `Scene` instance.");
+    }
+    if (!(camera instanceof Camera)) {
+      throw new TypeError("`Renderer.render` expects a `Camera` derived-instance.");
+    }
+    const renderingContext = this.#webglRenderingContext;
+    this.#contextWrapper.resizeToDisplaySize(resizeOptions);
+    this.#contextWrapper.clear();
+    const canvas = renderingContext.canvas;
+    const aspectRatio = canvas.width / canvas.height;
+    camera.setAspectRatio(aspectRatio);
+    const projectionMatrix = camera.getProjectionMatrix();
+    const viewMatrix = camera.getViewMatrix();
+    this.#frameViewProjectionMatrix = Matrix4.multiplyTo(
+      this.#viewProjectionMatrix,
+      projectionMatrix,
+      viewMatrix
+    );
+    const cameraPosition = camera.position;
+    this.#cameraPosition[0] = cameraPosition.x;
+    this.#cameraPosition[1] = cameraPosition.y;
+    this.#cameraPosition[2] = cameraPosition.z;
+    this.#frameCameraPosition = this.#cameraPosition;
+    scene.updateWorldMatrix({ parentWorldMatrix: null });
+    this.#findActiveLights(scene);
+    scene.traverse(this.#traverseCallback);
+  }
+  /**
+   * Renders a single visited scene node during traversal.
+   *
+   * Only `Mesh` instances are rendered. Other `Object3D` nodes are skipped.
+   *
+   * @param {Object3D} visitedObject - Visited scene node.
+   * @private
+   */
+  #renderVisitedObject(visitedObject) {
+    if (!(visitedObject instanceof Object3D)) {
+      return;
+    }
+    if (!(visitedObject instanceof Mesh)) {
+      return;
+    }
+    const mesh = visitedObject;
+    if (mesh.isDisposed) {
+      return;
+    }
+    const renderingContext = this.#webglRenderingContext;
+    const geometry = mesh.geometry;
+    const material = mesh.material;
+    const worldMatrix = mesh.worldMatrix;
+    Matrix4.multiplyTo(
+      this.#finalMatrix,
+      this.#frameViewProjectionMatrix,
+      worldMatrix
+    );
+    if (material instanceof DirectionalLightMaterial) {
+      if (this.#activeDirectionalLight) {
+        material.setLightDirection(this.#activeDirectionalLight.getDirection());
+        material.setDirectionalStrength(this.#activeDirectionalLight.getStrength());
+      }
+      if (this.#activeAmbientLight) {
+        material.setAmbientStrength(this.#activeAmbientLight.getStrength());
+      }
+    }
+    material.use();
+    const materialOpacity = material.opacity;
+    const isTransparent = materialOpacity < RENDERER_OPACITY.OPAQUE_THRESHOLD;
+    if (isTransparent) {
+      renderingContext.enable(renderingContext.BLEND);
+      renderingContext.blendFunc(renderingContext.SRC_ALPHA, renderingContext.ONE_MINUS_SRC_ALPHA);
+      renderingContext.depthMask(false);
+    } else {
+      renderingContext.disable(renderingContext.BLEND);
+      renderingContext.depthMask(true);
+    }
+    const applyParameterCount = material.apply.length;
+    const wantsWorldMatrix = applyParameterCount >= RENDERER_MATERIAL_APPLY_PARAM_COUNTS.WORLD_MATRIX;
+    const wantsNormalMatrix = applyParameterCount >= RENDERER_MATERIAL_APPLY_PARAM_COUNTS.WORLD_INVERSE_TRANSPOSE;
+    const wantsCameraPosition = applyParameterCount >= RENDERER_MATERIAL_APPLY_PARAM_COUNTS.CAMERA_POSITION;
+    if (!wantsWorldMatrix) {
+      material.apply(this.#finalMatrix);
+    } else if (!wantsNormalMatrix) {
+      material.apply(this.#finalMatrix, worldMatrix);
+    } else {
+      Matrix4.invertTo(this.#worldMatrixInverse, worldMatrix);
+      Matrix4.transposeTo(this.#worldInverseTransposeMatrix, this.#worldMatrixInverse);
+      if (!wantsCameraPosition) {
+        material.apply(this.#finalMatrix, worldMatrix, this.#worldInverseTransposeMatrix);
+      } else {
+        material.apply(this.#finalMatrix, worldMatrix, this.#worldInverseTransposeMatrix, this.#frameCameraPosition);
+      }
+    }
+    geometry.bind();
+    const isWireframeEnabled = material.isWireframeEnabled();
+    geometry.bindIndexBuffer(isWireframeEnabled);
+    const primitive = geometry.getPrimitive(isWireframeEnabled);
+    const mode = resolvePrimitiveMode(renderingContext, primitive);
+    const indexCount = geometry.getIndexCount(isWireframeEnabled);
+    renderingContext.drawElements(
+      mode,
+      indexCount,
+      geometry.getIndexComponentType(isWireframeEnabled),
+      RENDERER_DRAW.INDEX_BUFFER_OFFSET_BYTES
+    );
+  }
+  /**
+   * Finds the active lights for the current frame.
+   *
+   * @param {Scene} scene - Scene to search.
+   * @returns {void}
+   * @private
+   */
+  #findActiveLights(scene) {
+    this.#activeDirectionalLight = null;
+    this.#activeAmbientLight = null;
+    const stack = this.#lightSearchStack;
+    stack.length = RENDERER_TRAVERSAL.STACK_EMPTY_LENGTH;
+    stack.push(scene);
+    while (stack.length > RENDERER_TRAVERSAL.STACK_EMPTY_LENGTH && (this.#activeDirectionalLight === null || this.#activeAmbientLight === null)) {
+      const node = stack.pop();
+      if (this.#activeDirectionalLight === null && node instanceof DirectionalLight && node.isEnabled()) {
+        this.#activeDirectionalLight = node;
+      } else if (this.#activeAmbientLight === null && node instanceof AmbientLight && node.isEnabled()) {
+        this.#activeAmbientLight = node;
+      }
+      const children = node.children;
+      for (let index = RENDERER_TRAVERSAL.CHILD_LOOP_START_INDEX; index < children.length; index += RENDERER_TRAVERSAL.CHILD_LOOP_INCREMENT) {
+        stack.push(children[index]);
+      }
+    }
+  }
+};
+function resolvePrimitiveMode(renderingContext, primitive) {
+  switch (primitive) {
+    case PRIMITIVE_TRIANGLES:
+      return renderingContext.TRIANGLES;
+    case PRIMITIVE_LINES:
+      return renderingContext.LINES;
+    case PRIMITIVE_LINE_STRIP:
+      return renderingContext.LINE_STRIP;
+    case PRIMITIVE_LINE_LOOP:
+      return renderingContext.LINE_LOOP;
+    case PRIMITIVE_POINTS:
+      return renderingContext.POINTS;
+    default:
+      throw new Error(RENDERER_EXCEPTION_MESSAGES.UNKNOWN_PRIMITIVE);
+  }
+}
+
+// core/constants/perspective-camera.js
+var PERSPECTIVE_CAMERA_DEFAULTS = Object.freeze({ DIRTY: true });
+var PERSPECTIVE_CAMERA_ERRORS = Object.freeze({
+  FIELD_OF_VIEW_TYPE: "`PerspectiveCamera` expects `fieldOfViewRadians` as a number.",
+  ASPECT_RATIO_TYPE: "`PerspectiveCamera` expects `aspectRatio` as a number.",
+  NEAR_TYPE: "`PerspectiveCamera` expects `near` as a number.",
+  FAR_TYPE: "`PerspectiveCamera` expects `far` as a number.",
+  FIELD_OF_VIEW_RANGE: "`PerspectiveCamera` expects `0 < fieldOfViewRadians < Math.PI`.",
+  ASPECT_RATIO_RANGE: "`PerspectiveCamera` expects a positive `aspect ratio`.",
+  CLIPPING_PLANES: "`PerspectiveCamera` expects `0 < near < far`.",
+  SET_ASPECT_TYPE: "`PerspectiveCamera.setAspectRatio` expects `aspectRatio` as a number.",
+  SET_ASPECT_RANGE: "`PerspectiveCamera.setAspectRatio` expects a positive number."
+});
+
+// core/scene/perspective-camera.js
+var PerspectiveCamera = class extends Camera {
+  /**
+   * Vertical field of view in radians.
+   *
+   * @type {number}
+   * @private
+   */
+  #fieldOfViewRadians;
+  /**
+   * Viewport aspect ratio (width / height).
+   *
+   * @type {number}
+   * @private
+   */
+  #aspectRatio;
+  /**
+   * Distance to the near clipping plane.
+   *
+   * @type {number}
+   * @private
+   */
+  #near;
+  /**
+   * Distance to the far clipping plane.
+   *
+   * @type {number}
+   * @private
+   */
+  #far;
+  /**
+   * Cached perspective projection matrix.
+   *
+   * Reused between calls to avoid allocations.
+   *
+   * @type {Float32Array}
+   * @private
+   */
+  #projectionMatrix;
+  /**
+   * Indicates that the cached projection matrix must be rebuilt.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #isProjectionMatrixDirty = PERSPECTIVE_CAMERA_DEFAULTS.DIRTY;
+  /**
+   * Validation messages selected by the concrete camera class.
+   *
+   * @type {Object}
+   * @private
+   */
+  #validationMessages;
+  /**
+   * Creates a perspective camera.
+   *
+   * @param {number} fieldOfViewRadians - Vertical field of view in radians.
+   * @param {number} aspectRatio        - Viewport aspect ratio (width / height).
+   * @param {number} near               - Distance to the near clipping plane, must be greater than 0.
+   * @param {number} far                - Distance to the far clipping plane, must be greater than near.
+   * @throws {TypeError}                - If any argument is not a finite number.
+   * @throws {RangeError}               - If the field of view, aspect ratio or clipping distances are invalid.
+   */
+  constructor(fieldOfViewRadians, aspectRatio, near, far) {
+    super();
+    this.#validationMessages = new.target.validationMessages;
+    if (typeof fieldOfViewRadians !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(fieldOfViewRadians)) {
+      throw new TypeError(this.#validationMessages.FIELD_OF_VIEW_TYPE);
+    }
+    if (typeof aspectRatio !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(aspectRatio)) {
+      throw new TypeError(this.#validationMessages.ASPECT_RATIO_TYPE);
+    }
+    if (typeof near !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(near)) {
+      throw new TypeError(this.#validationMessages.NEAR_TYPE);
+    }
+    if (typeof far !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(far)) {
+      throw new TypeError(this.#validationMessages.FAR_TYPE);
+    }
+    if (fieldOfViewRadians <= MATH_CAMERA_LIMITS.MINIMUM_FIELD_OF_VIEW_RADIANS || fieldOfViewRadians >= MATH_CAMERA_LIMITS.MAXIMUM_FIELD_OF_VIEW_RADIANS) {
+      throw new RangeError(this.#validationMessages.FIELD_OF_VIEW_RANGE);
+    }
+    if (aspectRatio <= MATH_CAMERA_LIMITS.MINIMUM_ASPECT_RATIO) {
+      throw new RangeError(this.#validationMessages.ASPECT_RATIO_RANGE);
+    }
+    if (near <= MATH_CAMERA_LIMITS.MINIMUM_NEAR_CLIP_DISTANCE || far <= near) {
+      throw new RangeError(this.#validationMessages.CLIPPING_PLANES);
+    }
+    this.#fieldOfViewRadians = fieldOfViewRadians;
+    this.#aspectRatio = aspectRatio;
+    this.#near = near;
+    this.#far = far;
+    this.#projectionMatrix = new Float32Array(MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT);
+  }
+  /**
+   * Validation messages for the concrete perspective camera type.
+   *
+   * @protected
+   * @returns {Object} - Camera-specific validation messages.
+   */
+  static get validationMessages() {
+    return PERSPECTIVE_CAMERA_ERRORS;
+  }
+  /**
+   * Updates the viewport aspect ratio and invalidates the projection cache, when the value changes.
+   *
+   * @param {number} aspectRatio - New viewport aspect ratio (canvas width divided by canvas height).
+   * @returns {void}
+   * @throws {TypeError}         - If the aspect ratio is not a finite number.
+   * @throws {RangeError}        - If the aspect ratio is not positive.
+   */
+  setAspectRatio(aspectRatio) {
+    if (typeof aspectRatio !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(aspectRatio)) {
+      throw new TypeError(this.#validationMessages.SET_ASPECT_TYPE);
+    }
+    if (aspectRatio <= MATH_CAMERA_LIMITS.MINIMUM_ASPECT_RATIO) {
+      throw new RangeError(this.#validationMessages.SET_ASPECT_RANGE);
+    }
+    if (aspectRatio === this.#aspectRatio) {
+      return;
+    }
+    this.#aspectRatio = aspectRatio;
+    this.#isProjectionMatrixDirty = true;
+  }
+  /**
+   * Returns the cached projection matrix, rebuilding it when needed.
+   *
+   * @returns {Float32Array} - Cached projection matrix.
+   */
+  getProjectionMatrix() {
+    if (this.#isProjectionMatrixDirty === true) {
+      Matrix4.writePerspectiveTo(
+        this.#projectionMatrix,
+        this.#fieldOfViewRadians,
+        this.#aspectRatio,
+        this.#near,
+        this.#far
+      );
+      this.#isProjectionMatrixDirty = false;
+    }
+    return this.#projectionMatrix;
+  }
+};
+
+// core/constants/geometry-utils.js
+var GEOMETRY_COLORS = Object.freeze({
+  COMPONENT_COUNT: GEOMETRY_LAYOUT.COLOR_COMPONENT_COUNT,
+  AUTO_LENGTH: 0
+});
+var GEOMETRY_INDICES = Object.freeze({
+  MAX_UINT16_INDEX_VALUE: 65535,
+  VERTEX_COUNT_TO_MAX_INDEX_OFFSET: 1,
+  MIN_VERTEX_COUNT: 0,
+  FIRST_VERTEX_INDEX: 0,
+  SEQUENTIAL_INDEX_INCREMENT: 1,
+  TRIANGLE_INDEX_STRIDE: GEOMETRY_LAYOUT.TRIANGLE_INDEX_COUNT
+});
+var GEOMETRY_EDGE_KEY_SEPARATOR = ",";
+
+// core/geometry/geometry-utils.js
+var GeometryUtils = class _GeometryUtils {
+  /**
+   * Creates a per-vertex RGB buffer from a uniform color or an existing color buffer.
+   * A positive `expectedPerVertexLength` overrides the length derived from `vertexCount`.
+   *
+   * @param {number} vertexCount                   - Total vertex count.
+   * @param {Float32Array} colors                  - Uniform RGB color or per-vertex colors.
+   * @param {number} [expectedPerVertexLength = 0] - Optional explicit expected buffer length.
+   * @returns {Float32Array}                       - A new uniform-color buffer or the supplied per-vertex buffer.
+   * @throws {TypeError}                             When colors have an unsupported type or length.
+   */
+  static createColorsFromSpec(vertexCount, colors, expectedPerVertexLength = GEOMETRY_COLORS.AUTO_LENGTH) {
+    if (!(colors instanceof Float32Array)) {
+      throw new TypeError("GeometryUtils.createColorsFromSpec expects colors as a Float32Array.");
+    }
+    const colorConstants = GEOMETRY_COLORS;
+    const colorIndexes = GEOMETRY_COLOR_INDEXES;
+    const indexConstants = GEOMETRY_INDICES;
+    const perVertexLength = expectedPerVertexLength > colorConstants.AUTO_LENGTH ? expectedPerVertexLength : vertexCount * colorConstants.COMPONENT_COUNT;
+    if (colors.length === colorConstants.COMPONENT_COUNT) {
+      const colorBuffer = new Float32Array(perVertexLength);
+      for (let index = indexConstants.FIRST_VERTEX_INDEX; index < vertexCount; index += indexConstants.SEQUENTIAL_INDEX_INCREMENT) {
+        const baseIndex = index * colorConstants.COMPONENT_COUNT;
+        colorBuffer[baseIndex + colorIndexes.RED] = colors[colorIndexes.RED];
+        colorBuffer[baseIndex + colorIndexes.GREEN] = colors[colorIndexes.GREEN];
+        colorBuffer[baseIndex + colorIndexes.BLUE] = colors[colorIndexes.BLUE];
+      }
+      return colorBuffer;
+    }
+    if (colors.length === perVertexLength) {
+      return colors;
+    }
+    throw new TypeError(
+      "GeometryUtils.createColorsFromSpec expects colors length to be {uniform} (uniform) or {vertex} (per-vertex).".replace("{uniform}", String(colorConstants.COMPONENT_COUNT)).replace("{vertex}", String(perVertexLength))
+    );
+  }
+  /**
+   * Creates an index buffer using the smallest type required by the vertex count.
+   * The largest vertex index is `vertexCount - 1`.
+   *
+   * @param {number} vertexCount          - Total vertex count.
+   * @param {number[]} indices            - Index list.
+   * @returns {Uint16Array | Uint32Array} - A new typed index buffer.
+   * @throws {TypeError}                    When indices are not an ordinary array.
+   */
+  static createIndexArray(vertexCount, indices) {
+    if (!Array.isArray(indices)) {
+      throw new TypeError("GeometryUtils.createIndexArray expects indices as an array of numbers.");
+    }
+    const indexConstants = GEOMETRY_INDICES;
+    const requiresUint32 = vertexCount - indexConstants.VERTEX_COUNT_TO_MAX_INDEX_OFFSET > indexConstants.MAX_UINT16_INDEX_VALUE;
+    if (requiresUint32) {
+      return new Uint32Array(indices);
+    }
+    return new Uint16Array(indices);
+  }
+  /**
+   * Creates a sequential index buffer without an intermediate JavaScript array.
+   * The buffer contains every vertex index, from zero through `vertexCount - 1`.
+   *
+   * @param {number} vertexCount          - Total vertex count.
+   * @returns {Uint16Array | Uint32Array} - A new sequential index buffer.
+   * @throws {TypeError}                    When `vertexCount` is not a finite number.
+   * @throws {RangeError}                   When `vertexCount` is negative or non-integer.
+   */
+  static createSequentialIndexArray(vertexCount) {
+    if (typeof vertexCount !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(vertexCount)) {
+      throw new TypeError("GeometryUtils.createSequentialIndexArray expects vertexCount as a finite number.");
+    }
+    const indexConstants = GEOMETRY_INDICES;
+    if (!Number.isInteger(vertexCount) || vertexCount < indexConstants.MIN_VERTEX_COUNT) {
+      throw new RangeError("GeometryUtils.createSequentialIndexArray expects vertexCount as a non-negative integer.");
+    }
+    if (vertexCount === indexConstants.MIN_VERTEX_COUNT) {
+      return new Uint16Array(indexConstants.MIN_VERTEX_COUNT);
+    }
+    const requiresUint32 = vertexCount - indexConstants.VERTEX_COUNT_TO_MAX_INDEX_OFFSET > indexConstants.MAX_UINT16_INDEX_VALUE;
+    const indexArray = requiresUint32 ? new Uint32Array(vertexCount) : new Uint16Array(vertexCount);
+    for (let index = indexConstants.FIRST_VERTEX_INDEX; index < vertexCount; index += indexConstants.SEQUENTIAL_INDEX_INCREMENT) {
+      indexArray[index] = index;
+    }
+    return indexArray;
+  }
+  /**
+   * Creates a wireframe line index buffer from a solid triangle index buffer.
+   * Shared edges are included once, regardless of their direction in each triangle.
+   *
+   * @param {number} vertexCount                        - Total vertex count.
+   * @param {Uint16Array | Uint32Array} triangleIndices - Solid triangle indexes.
+   * @returns {Uint16Array | Uint32Array}               - Wireframe indexes, with two indexes per edge.
+   * @throws {TypeError}                                  When triangle indices have an unsupported type.
+   */
+  static createWireframeIndicesFromSolidIndices(vertexCount, triangleIndices) {
+    if (!(triangleIndices instanceof Uint16Array) && !(triangleIndices instanceof Uint32Array)) {
+      throw new TypeError("GeometryUtils.createWireframeIndicesFromSolidIndices expects indices as Uint16Array or Uint32Array.");
+    }
+    const indexConstants = GEOMETRY_INDICES;
+    const triangleIndexes = GEOMETRY_TRIANGLE_INDEXES;
+    const edgeSet = /* @__PURE__ */ new Set();
+    const lines = [];
+    for (let index = indexConstants.FIRST_VERTEX_INDEX; index < triangleIndices.length; index += indexConstants.TRIANGLE_INDEX_STRIDE) {
+      const firstVertexIndex = triangleIndices[index + triangleIndexes.FIRST];
+      const secondVertexIndex = triangleIndices[index + triangleIndexes.SECOND];
+      const thirdVertexIndex = triangleIndices[index + triangleIndexes.THIRD];
+      _GeometryUtils.#addEdge(edgeSet, lines, firstVertexIndex, secondVertexIndex);
+      _GeometryUtils.#addEdge(edgeSet, lines, secondVertexIndex, thirdVertexIndex);
+      _GeometryUtils.#addEdge(edgeSet, lines, thirdVertexIndex, firstVertexIndex);
+    }
+    return _GeometryUtils.createIndexArray(vertexCount, lines);
+  }
+  /**
+   * Floors a finite segment count and checks the minimum required by a geometry.
+   *
+   * @param {number} value        - Requested segment count.
+   * @param {string} optionName   - Option name included in errors.
+   * @param {number} minimumValue - Minimum supported count.
+   * @param {string} geometryName - Geometry class name included in errors.
+   * @returns {number}            - Validated integer segment count.
+   * @throws {TypeError}            When the value is not a finite number.
+   * @throws {RangeError}           When the rounded count is below the minimum.
+   */
+  static normalizeSegmentCount(value, optionName, minimumValue, geometryName) {
+    if (typeof value !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(value)) {
+      throw new TypeError(`${geometryName} expects ${optionName} as a finite number.`);
+    }
+    const segmentCount = Math.floor(value);
+    if (segmentCount < minimumValue) {
+      throw new RangeError(`${geometryName} expects ${optionName} to be >= ${minimumValue}.`);
+    }
+    return segmentCount;
+  }
+  /**
+   * Adds an undirected edge to the line list, if it has not already been added.
+   * Stores the smaller vertex index first so reversed edges have the same key.
+   *
+   * @param {Set<string>} edgeSet - Keys of edges already added to the buffer.
+   * @param {number[]} lines      - Output line index list.
+   * @param {number} indexA       - First vertex index.
+   * @param {number} indexB       - Second vertex index.
+   * @private
+   */
+  static #addEdge(edgeSet, lines, indexA, indexB) {
+    const minVertexIndex = Math.min(indexA, indexB);
+    const maxVertexIndex = Math.max(indexA, indexB);
+    const edgeKey = String(minVertexIndex) + GEOMETRY_EDGE_KEY_SEPARATOR + String(maxVertexIndex);
+    if (edgeSet.has(edgeKey)) {
+      return;
+    }
+    edgeSet.add(edgeKey);
+    lines.push(minVertexIndex, maxVertexIndex);
+  }
+  /**
+   * Appends triangles for a rectangular vertex grid in row order.
+   * Dimensions and offsets come from normalized geometry options.
+   *
+   * @param {number[]} indices          - Output triangle indexes.
+   * @param {number} columnSegments     - Number of cells per row.
+   * @param {number} rowSegments        - Number of cell rows.
+   * @param {number} [vertexOffset = 0] - First vertex in the grid.
+   * @param {boolean} [reverse = false] - Whether to reverse each triangle's winding.
+   */
+  static appendGridTriangleIndices(indices, columnSegments, rowSegments, vertexOffset = GEOMETRY_INDICES.FIRST_VERTEX_INDEX, reverse = false) {
+    const firstIndex = GEOMETRY_INDICES.FIRST_VERTEX_INDEX;
+    const increment = GEOMETRY_INDICES.SEQUENTIAL_INDEX_INCREMENT;
+    const rowVertexCount = columnSegments + GEOMETRY_GRID.VERTEX_INCREMENT;
+    const nextOffset = GEOMETRY_GRID.NEXT_VERTEX_OFFSET;
+    for (let rowIndex = firstIndex; rowIndex < rowSegments; rowIndex += increment) {
+      for (let columnIndex = firstIndex; columnIndex < columnSegments; columnIndex += increment) {
+        const topLeft = vertexOffset + rowIndex * rowVertexCount + columnIndex;
+        const topRight = topLeft + nextOffset;
+        const bottomLeft = topLeft + rowVertexCount;
+        const bottomRight = bottomLeft + nextOffset;
+        if (reverse) {
+          indices.push(topLeft, topRight, bottomLeft);
+          indices.push(topRight, bottomRight, bottomLeft);
+        } else {
+          indices.push(topLeft, bottomLeft, topRight);
+          indices.push(topRight, bottomLeft, bottomRight);
+        }
+      }
+    }
+  }
+};
+
+// core/geometry/generated-geometry.js
+var GeneratedGeometry = class extends Geometry {
+  /**
+   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
+   * @param {...*} args                           - Arguments passed to the subclass generator.
+   */
+  constructor(webglContext, ...args) {
+    const data = new.target.createGeometryData(...args);
+    super(
+      webglContext,
+      data.positions,
+      data.colors,
+      data.indicesSolid,
+      data.indicesWireframe,
+      data.uvs,
+      data.normals,
+      data.primitiveOptions
+    );
+  }
+  /**
+   * Generates CPU buffers before any GPU resources are created.
+   * Subclasses define their own input arguments.
+   *
+   * @returns {GeneratedGeometryData} - Buffers passed to `Geometry`.
+   * @throws {Error} When a subclass has not implemented the generator.
+   * @abstract
+   * @protected
+   */
+  static createGeometryData() {
+    throw new Error("GeneratedGeometry.createGeometryData must be implemented by a subclass.");
+  }
+};
+
+// core/constants/box-geometry.js
+var BOX_DEFAULTS = Object.freeze({
+  SIZE: 1,
+  SEGMENT_COUNT: 1
+});
+var BOX_LAYOUT = Object.freeze({
+  FACE_COUNT: 6,
+  COLORS_PER_FACE_LENGTH: 6 * GEOMETRY_LAYOUT.COLOR_COMPONENT_COUNT
+});
+var BOX_LIMITS = Object.freeze({ MIN_SEGMENT_COUNT: 1 });
+var BOX_FACES = Object.freeze([
+  // Front (+Z)
+  Object.freeze({
+    axisU: GEOMETRY_DIRECTIONS.POSITIVE_X,
+    axisV: GEOMETRY_DIRECTIONS.POSITIVE_Y,
+    normal: GEOMETRY_DIRECTIONS.POSITIVE_Z,
+    fixedDimension: "depth",
+    sizeU: "width",
+    sizeV: "height",
+    segmentsU: "widthSegments",
+    segmentsV: "heightSegments"
+  }),
+  // Back (-Z)
+  Object.freeze({
+    axisU: GEOMETRY_DIRECTIONS.NEGATIVE_X,
+    axisV: GEOMETRY_DIRECTIONS.POSITIVE_Y,
+    normal: GEOMETRY_DIRECTIONS.NEGATIVE_Z,
+    fixedDimension: "depth",
+    sizeU: "width",
+    sizeV: "height",
+    segmentsU: "widthSegments",
+    segmentsV: "heightSegments"
+  }),
+  // Top (+Y)
+  Object.freeze({
+    axisU: GEOMETRY_DIRECTIONS.POSITIVE_X,
+    axisV: GEOMETRY_DIRECTIONS.NEGATIVE_Z,
+    normal: GEOMETRY_DIRECTIONS.POSITIVE_Y,
+    fixedDimension: "height",
+    sizeU: "width",
+    sizeV: "depth",
+    segmentsU: "widthSegments",
+    segmentsV: "depthSegments"
+  }),
+  // Bottom (-Y)
+  Object.freeze({
+    axisU: GEOMETRY_DIRECTIONS.POSITIVE_X,
+    axisV: GEOMETRY_DIRECTIONS.POSITIVE_Z,
+    normal: GEOMETRY_DIRECTIONS.NEGATIVE_Y,
+    fixedDimension: "height",
+    sizeU: "width",
+    sizeV: "depth",
+    segmentsU: "widthSegments",
+    segmentsV: "depthSegments"
+  }),
+  // Right (+X)
+  Object.freeze({
+    axisU: GEOMETRY_DIRECTIONS.NEGATIVE_Z,
+    axisV: GEOMETRY_DIRECTIONS.POSITIVE_Y,
+    normal: GEOMETRY_DIRECTIONS.POSITIVE_X,
+    fixedDimension: "width",
+    sizeU: "depth",
+    sizeV: "height",
+    segmentsU: "depthSegments",
+    segmentsV: "heightSegments"
+  }),
+  // Left (-X)
+  Object.freeze({
+    axisU: GEOMETRY_DIRECTIONS.POSITIVE_Z,
+    axisV: GEOMETRY_DIRECTIONS.POSITIVE_Y,
+    normal: GEOMETRY_DIRECTIONS.NEGATIVE_X,
+    fixedDimension: "width",
+    sizeU: "depth",
+    sizeV: "height",
+    segmentsU: "depthSegments",
+    segmentsV: "heightSegments"
+  })
+]);
+
+// core/geometry/box-geometry.js
+var BoxGeometry = class _BoxGeometry extends GeneratedGeometry {
+  /**
+   * Normalizes constructor input to a `BoxGeometryOptions` object.
+   *
+   * @param {BoxGeometryOptions | number} optionsOrSize - Options object or numeric size.
+   * @returns {Required<BoxGeometryOptions>}            - Normalized options.
+   * @private
+   */
+  static #normalizeOptions(optionsOrSize) {
+    if (typeof optionsOrSize === ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+      return {
+        size: optionsOrSize,
+        width: optionsOrSize,
+        height: optionsOrSize,
+        depth: optionsOrSize,
+        widthSegments: BOX_DEFAULTS.SEGMENT_COUNT,
+        heightSegments: BOX_DEFAULTS.SEGMENT_COUNT,
+        depthSegments: BOX_DEFAULTS.SEGMENT_COUNT,
+        colors: DEFAULT_VERTEX_COLOR
+      };
+    }
+    if (optionsOrSize === null || typeof optionsOrSize !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT) {
+      throw new TypeError("BoxGeometry expects options as an object or a number.");
+    }
+    const {
+      size = BOX_DEFAULTS.SIZE,
+      width = size,
+      height = size,
+      depth = size,
+      widthSegments = BOX_DEFAULTS.SEGMENT_COUNT,
+      heightSegments = BOX_DEFAULTS.SEGMENT_COUNT,
+      depthSegments = BOX_DEFAULTS.SEGMENT_COUNT,
+      colors = DEFAULT_VERTEX_COLOR
+    } = optionsOrSize;
+    if (typeof width !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || typeof height !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || typeof depth !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+      throw new TypeError("BoxGeometry expects width, height or depth as numbers.");
+    }
+    if (!Number.isFinite(width) || !Number.isFinite(height) || !Number.isFinite(depth)) {
+      throw new RangeError("BoxGeometry expects finite width, height or depth.");
+    }
+    if (!(colors instanceof Float32Array)) {
+      throw new TypeError("BoxGeometry expects colors as a Float32Array.");
+    }
+    return {
+      size,
+      width,
+      height,
+      depth,
+      widthSegments: GeometryUtils.normalizeSegmentCount(widthSegments, "widthSegments", BOX_LIMITS.MIN_SEGMENT_COUNT, "BoxGeometry"),
+      heightSegments: GeometryUtils.normalizeSegmentCount(heightSegments, "heightSegments", BOX_LIMITS.MIN_SEGMENT_COUNT, "BoxGeometry"),
+      depthSegments: GeometryUtils.normalizeSegmentCount(depthSegments, "depthSegments", BOX_LIMITS.MIN_SEGMENT_COUNT, "BoxGeometry"),
+      colors
+    };
+  }
+  /**
+   * Generates vertex and index buffers from construction options.
+   *
+   * @param {BoxGeometryOptions | number} [options] - Geometry options.
+   * @returns {BoxGeometryData}                     - Generated CPU buffers.
+   * @protected
+   */
+  static createGeometryData(options = {}) {
+    const normalized = _BoxGeometry.#normalizeOptions(options);
+    const faces = _BoxGeometry.#createFaces(normalized);
+    const positions = [];
+    const normals = [];
+    const uvs = [];
+    const faceVertexCounts = [];
+    const indicesSolid = [];
+    let vertexOffset = MATH_COMMON_VALUES.ZERO;
+    for (let faceIndex = MATH_COMMON_VALUES.ZERO; faceIndex < faces.length; faceIndex += MATH_COMMON_VALUES.UNIT) {
+      const face = faces[faceIndex];
+      const localVertexCount = _BoxGeometry.#appendFaceGrid(
+        positions,
+        normals,
+        uvs,
+        indicesSolid,
+        vertexOffset,
+        face
+      );
+      faceVertexCounts.push(localVertexCount);
+      vertexOffset += localVertexCount;
+    }
+    const vertexCount = vertexOffset;
+    const colors = _BoxGeometry.#createColors(normalized.colors, vertexCount, faceVertexCounts);
+    const indicesSolidTyped = GeometryUtils.createIndexArray(vertexCount, indicesSolid);
+    const indicesWireframe = GeometryUtils.createWireframeIndicesFromSolidIndices(vertexCount, indicesSolidTyped);
+    return {
+      positions: new Float32Array(positions),
+      normals: new Float32Array(normals),
+      uvs: new Float32Array(uvs),
+      colors,
+      indicesSolid: indicesSolidTyped,
+      indicesWireframe
+    };
+  }
+  /**
+   * Appends a single face grid to the output buffers.
+   *
+   * @param {number[]} positions     - Output positions.
+   * @param {number[]} normals       - Output normals.
+   * @param {number[]} uvs           - Output UVs.
+   * @param {number[]} indicesSolid  - Output solid indices (triangles).
+   * @param {number} vertexOffset    - Starting vertex index for this face.
+   * @param {BoxFaceDefinition} face - Face definition.
+   * @returns {number}               - Number of vertices appended for this face.
+   * @private
+   */
+  static #appendFaceGrid(positions, normals, uvs, indicesSolid, vertexOffset, face) {
+    const centerOffset = GEOMETRY_GRID.CENTER_OFFSET;
+    const xComponentIndex = MATH_VECTOR3_INDEXES.X;
+    const yComponentIndex = MATH_VECTOR3_INDEXES.Y;
+    const zComponentIndex = MATH_VECTOR3_INDEXES.Z;
+    const segmentsU = face.segmentsU;
+    const segmentsV = face.segmentsV;
+    const uVertexCount = segmentsU + GEOMETRY_GRID.VERTEX_INCREMENT;
+    const vVertexCount = segmentsV + GEOMETRY_GRID.VERTEX_INCREMENT;
+    for (let vIndex = MATH_COMMON_VALUES.ZERO; vIndex < vVertexCount; vIndex += MATH_COMMON_VALUES.UNIT) {
+      const vNormalized = vIndex / segmentsV;
+      const vLocalOffset = (vNormalized - centerOffset) * face.sizeV;
+      for (let uIndex = MATH_COMMON_VALUES.ZERO; uIndex < uVertexCount; uIndex += MATH_COMMON_VALUES.UNIT) {
+        const uNormalized = uIndex / segmentsU;
+        const uLocalOffset = (uNormalized - centerOffset) * face.sizeU;
+        const positionX = face.axisU[xComponentIndex] * uLocalOffset + face.axisV[xComponentIndex] * vLocalOffset + face.normal[xComponentIndex] * face.fixed;
+        const positionY = face.axisU[yComponentIndex] * uLocalOffset + face.axisV[yComponentIndex] * vLocalOffset + face.normal[yComponentIndex] * face.fixed;
+        const positionZ = face.axisU[zComponentIndex] * uLocalOffset + face.axisV[zComponentIndex] * vLocalOffset + face.normal[zComponentIndex] * face.fixed;
+        positions.push(positionX, positionY, positionZ);
+        normals.push(face.normal[xComponentIndex], face.normal[yComponentIndex], face.normal[zComponentIndex]);
+        uvs.push(uNormalized, GEOMETRY_UV.V_FLIP_BASE - vNormalized);
+      }
+    }
+    GeometryUtils.appendGridTriangleIndices(indicesSolid, segmentsU, segmentsV, vertexOffset, true);
+    return uVertexCount * vVertexCount;
+  }
+  /**
+   * Creates a per-vertex color buffer for the final vertex count.
+   *
+   * @param {Float32Array} colorsSpec   - Color specification.
+   * @param {number} vertexCount        - Total vertex count.
+   * @param {number[]} faceVertexCounts - Vertex count for each face, in face order.
+   * @returns {Float32Array}            - Per-vertex RGB buffer.
+   * @private
+   */
+  static #createColors(colorsSpec, vertexCount, faceVertexCounts) {
+    const colorComponentCount = GEOMETRY_LAYOUT.COLOR_COMPONENT_COUNT;
+    const redIndex = GEOMETRY_COLOR_INDEXES.RED;
+    const greenIndex = GEOMETRY_COLOR_INDEXES.GREEN;
+    const blueIndex = GEOMETRY_COLOR_INDEXES.BLUE;
+    if (colorsSpec.length === BOX_LAYOUT.COLORS_PER_FACE_LENGTH) {
+      const colorBuffer = new Float32Array(vertexCount * colorComponentCount);
+      let vertexBase = MATH_COMMON_VALUES.ZERO;
+      for (let faceIndex = MATH_COMMON_VALUES.ZERO; faceIndex < BOX_LAYOUT.FACE_COUNT; faceIndex += MATH_COMMON_VALUES.UNIT) {
+        const faceVertexCount = faceVertexCounts[faceIndex];
+        const faceColorBase = faceIndex * colorComponentCount;
+        const red = colorsSpec[faceColorBase + redIndex];
+        const green = colorsSpec[faceColorBase + greenIndex];
+        const blue = colorsSpec[faceColorBase + blueIndex];
+        for (let i = MATH_COMMON_VALUES.ZERO; i < faceVertexCount; i += MATH_COMMON_VALUES.UNIT) {
+          const destinationComponentOffset = (vertexBase + i) * colorComponentCount;
+          colorBuffer[destinationComponentOffset + redIndex] = red;
+          colorBuffer[destinationComponentOffset + greenIndex] = green;
+          colorBuffer[destinationComponentOffset + blueIndex] = blue;
+        }
+        vertexBase += faceVertexCount;
+      }
+      return colorBuffer;
+    }
+    return GeometryUtils.createColorsFromSpec(vertexCount, colorsSpec);
+  }
+  /**
+   * Describes the six outward-facing box grids in their existing face order.
+   *
+   * @param {Required<BoxGeometryOptions>} normalized - Normalized geometry options.
+   * @returns {BoxFaceDefinition[]}
+   * @private
+   */
+  static #createFaces(normalized) {
+    const faces = [];
+    for (const definition of BOX_FACES) {
+      faces.push({
+        axisU: definition.axisU,
+        axisV: definition.axisV,
+        normal: definition.normal,
+        fixed: normalized[definition.fixedDimension] / GEOMETRY_SIZES.HALF_SIZE_DIVISOR,
+        sizeU: normalized[definition.sizeU],
+        sizeV: normalized[definition.sizeV],
+        segmentsU: normalized[definition.segmentsU],
+        segmentsV: normalized[definition.segmentsV]
+      });
+    }
+    return faces;
+  }
+};
+
+// core/constants/vertex-color-material.js
+var VERTEX_COLOR_MATERIAL_SHADERS = Object.freeze({
+  VERTEX: `
+#version 300 es
+precision mediump float;
+layout(location = ${MATERIAL_ATTRIBUTES.POSITION}) in vec3 a_position;
+layout(location = ${MATERIAL_ATTRIBUTES.COLOR}) in vec3 a_color;
+uniform mat4 ${MATERIAL_UNIFORMS.MATRIX};
+out vec3 v_color;
+
+void main() {
+    gl_Position = ${MATERIAL_UNIFORMS.MATRIX} * vec4(a_position, 1.0);
+    v_color     = a_color;
+}
+`,
+  FRAGMENT: `
+#version 300 es
+precision mediump float;
+in vec3 v_color;
+uniform float ${MATERIAL_UNIFORMS.OPACITY};
+out vec4 outColor;
+
+void main() {
+    outColor = vec4(v_color, ${MATERIAL_UNIFORMS.OPACITY});
+}
+`
+});
+
+// core/material/vertex-color-material.js
+var VertexColorMaterial = class extends Material {
+  /**
+   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context used to compile shaders.
+   */
+  constructor(webglContext) {
+    const sources = VERTEX_COLOR_MATERIAL_SHADERS;
+    const shaderProgram = new ShaderProgram(webglContext, sources.VERTEX, sources.FRAGMENT);
+    super(webglContext, shaderProgram, {
+      ownsShaderProgram: MATERIAL_DEFAULTS.OWNS_GENERATED_SHADER_PROGRAM
+    });
+  }
+  /**
+   * Applies per-object uniforms.
+   *
+   * @param {Float32Array} matrix4 - Transformation matrix passed as `u_matrix`.
+   */
+  apply(matrix4) {
+    const shaderProgram = this.shaderProgram;
+    const uniforms = MATERIAL_UNIFORMS;
+    shaderProgram.setMatrix4(uniforms.MATRIX, matrix4);
+    shaderProgram.setFloat(uniforms.OPACITY, this.opacity);
+  }
+};
+
+// core/constants/engine.js
+var ENGINE_CAMERA_DEFAULTS = Object.freeze({
+  FIELD_OF_VIEW_RADIANS: Math.PI / 4,
+  NEAR_CLIPPING_PLANE: 0.1,
+  FAR_CLIPPING_PLANE: 100,
+  INITIAL_CAMERA_Z: 5,
+  INITIAL_CAMERA_ASPECT_RATIO: 1
+});
+var ENGINE_CANVAS_DEFAULTS = Object.freeze({ FIT_TO_WINDOW: false });
+var ENGINE_HELPER_DEFAULTS = Object.freeze({ BOX_SIZE: 1 });
+var ENGINE_VALIDATION_LIMITS = Object.freeze({
+  MIN_BOX_SIZE_EXCLUSIVE: 0,
+  MIN_NUMBER_EXCLUSIVE: 0
+});
+var ENGINE_TIME = Object.freeze({ MILLISECONDS_TO_SECONDS: 1e-3 });
+var ENGINE_STATE_RESET = Object.freeze({
+  ANIMATION_FRAME_ID: 0,
+  TIME_SECONDS: 0
+});
+
+// core/engine/engine.js
+var Engine = class _Engine {
+  /**
+   * WebGL context wrapper used by the engine.
+   *
+   * @type {WebGLContext}
+   * @private
+   */
+  #contextWrapper;
+  /**
+   * Renderer instance used to draw the scene.
+   *
+   * @type {Renderer}
+   * @private
+   */
+  #renderer;
+  /**
+   * Root scene node used by the engine.
+   *
+   * @type {Scene}
+   * @private
+   */
+  #scene;
+  /**
+   * Active camera used by the engine renderer.
+   *
+   * @type {Camera}
+   * @private
+   */
+  #camera;
+  /**
+   * When true, the engine uses the browser window size as the render target size source.
+   * This is passed to the renderer via resize options on each frame.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #fitToWindow;
+  /**
+   * Each start creates a distinct animation callback that identifies the active loop.
+   *
+   * @type {FrameRequestCallback | null}
+   * @private
+   */
+  #activeLoop = null;
+  /**
+   * Stores the active `requestAnimationFrame` id.
+   * A reset value (usually `0`) indicates, that no frame is currently scheduled.
+   *
+   * @type {number}
+   * @private
+   */
+  #requestAnimationFrameId = ENGINE_STATE_RESET.ANIMATION_FRAME_ID;
+  /**
+   * Timestamp (in seconds) of the previous frame.
+   * Used to compute deltaTimeSeconds.
+   *
+   * @type {number}
+   * @private
+   */
+  #lastTimeSeconds = ENGINE_STATE_RESET.TIME_SECONDS;
+  /**
+   * Start timestamp (in seconds) of the engine loop.
+   * Used to compute `engineTimeSeconds`.
+   *
+   * @type {number}
+   * @private
+   */
+  #startTimeSeconds = ENGINE_STATE_RESET.TIME_SECONDS;
+  /**
+   * Optional per-frame callback invoked by `Engine.start(callback)`.
+   *
+   * @type {EngineFrameCallback | null}
+   * @private
+   */
+  #frameCallback = null;
+  /**
+   * Cached resize options object passed to the renderer.
+   * Reused between frames to avoid unnecessary allocations.
+   *
+   * @type {{ fitToWindow: boolean }}
+   * @private
+   */
+  #resizeOptions = { fitToWindow: ENGINE_CANVAS_DEFAULTS.FIT_TO_WINDOW };
+  /**
+   * @param {HTMLCanvasElement} canvas - Canvas used for rendering.
+   * @param {EngineOptions} [options]  - Engine options.
+   */
+  constructor(canvas, options = {}) {
+    if (!(canvas instanceof HTMLCanvasElement)) {
+      throw new TypeError("Engine expects an HTMLCanvasElement.");
+    }
+    if (options === null || typeof options !== "object" || Array.isArray(options)) {
+      throw new TypeError("Engine expects an options object (plain object).");
+    }
+    const {
+      fieldOfViewRadians = ENGINE_CAMERA_DEFAULTS.FIELD_OF_VIEW_RADIANS,
+      near = ENGINE_CAMERA_DEFAULTS.NEAR_CLIPPING_PLANE,
+      far = ENGINE_CAMERA_DEFAULTS.FAR_CLIPPING_PLANE,
+      initialCameraZ = ENGINE_CAMERA_DEFAULTS.INITIAL_CAMERA_Z,
+      fitToWindow = ENGINE_CANVAS_DEFAULTS.FIT_TO_WINDOW
+    } = options;
+    if (typeof fieldOfViewRadians !== "number" || fieldOfViewRadians <= ENGINE_VALIDATION_LIMITS.MIN_NUMBER_EXCLUSIVE) {
+      throw new RangeError("Engine option `fieldOfViewRadians` must be a positive number.");
+    }
+    if (typeof near !== "number" || typeof far !== "number" || near <= ENGINE_VALIDATION_LIMITS.MIN_NUMBER_EXCLUSIVE || far <= ENGINE_VALIDATION_LIMITS.MIN_NUMBER_EXCLUSIVE || near >= far) {
+      throw new RangeError("Engine options `near` and `far` must be positive numbers and near < far.");
+    }
+    if (!Number.isFinite(initialCameraZ)) {
+      throw new TypeError("Engine option `initialCameraZ` must be a number.");
+    }
+    if (typeof fitToWindow !== "boolean") {
+      throw new TypeError("Engine option `fitToWindow` must be a boolean.");
+    }
+    this.#fitToWindow = fitToWindow;
+    this.#contextWrapper = new WebGLContext(canvas);
+    this.#renderer = new Renderer(this.#contextWrapper);
+    this.#scene = new Scene();
+    this.#camera = new PerspectiveCamera(fieldOfViewRadians, ENGINE_CAMERA_DEFAULTS.INITIAL_CAMERA_ASPECT_RATIO, near, far);
+    this.#camera.position.z = initialCameraZ;
+  }
+  /**
+   * Creates an engine for the supplied canvas. Also available as `GeraWebGL.createEngine`.
+   *
+   * @param {HTMLCanvasElement} canvas - Canvas used for rendering.
+   * @param {EngineOptions} [options]  - Engine options.
+   * @returns {Engine}                 - A new engine instance.
+   */
+  static create(canvas, options) {
+    return new _Engine(canvas, options);
+  }
+  /** @returns {WebGLContext} */
+  get context() {
+    return this.#contextWrapper;
+  }
+  /** @returns {WebGL2RenderingContext} */
+  get webglRenderingContext() {
+    return this.#contextWrapper.context;
+  }
+  /** @returns {Renderer} */
+  get renderer() {
+    return this.#renderer;
+  }
+  /** @returns {Scene} */
+  get scene() {
+    return this.#scene;
+  }
+  /** @returns {Camera} */
+  get camera() {
+    return this.#camera;
+  }
+  /**
+   * Creates a box mesh using: `BoxGeometry` + `VertexColorMaterial` by default.
+   *
+   * Ownership rules: geometry is created internally => mesh owns geometry.
+   * Material: if not provided then Mesh owns created `VertexColorMaterial`,
+   * if provided then Mesh does NOT own the material (shared user resource).
+   *
+   * @param {CreateBoxMeshOptions} [options] - Box mesh options.
+   * @returns {Mesh}
+   */
+  createBoxMesh(options = {}) {
+    if (options === null || typeof options !== "object" || Array.isArray(options)) {
+      throw new TypeError("`Engine.createBoxMesh` expects an options object (plain object).");
+    }
+    const { size = ENGINE_HELPER_DEFAULTS.BOX_SIZE, material } = options;
+    if (typeof size !== "number" || size <= ENGINE_VALIDATION_LIMITS.MIN_BOX_SIZE_EXCLUSIVE) {
+      throw new RangeError("`Engine.createBoxMesh` option `size` must be a positive number.");
+    }
+    if (material !== void 0 && !(material instanceof Material)) {
+      throw new TypeError("`Engine.createBoxMesh` option `material` must be a `Material` instance.");
+    }
+    const geometry = new BoxGeometry(this.webglRenderingContext, { size });
+    const isUserMaterial = material !== void 0;
+    const usedMaterial = isUserMaterial ? material : new VertexColorMaterial(this.webglRenderingContext);
+    const meshOwnershipFlags = { ownsGeometry: true, ownsMaterial: !isUserMaterial };
+    return new Mesh(geometry, usedMaterial, meshOwnershipFlags);
+  }
+  /**
+   * Renders a single frame.
+   */
+  render() {
+    this.#resizeOptions.fitToWindow = this.#fitToWindow;
+    this.#renderer.render(this.#scene, this.#camera, this.#resizeOptions);
+  }
+  /**
+   * Starts the `requestAnimationFrame` loop.
+   * Restarting inside the frame callback skips the old frame and resets timing for the new loop.
+   *
+   * @param {EngineFrameCallback} [frameCallback] - Optional per-frame callback.
+   */
+  start(frameCallback) {
+    if (frameCallback !== void 0 && typeof frameCallback !== "function") {
+      throw new TypeError("Engine.start expects a function callback or undefined.");
+    }
+    if (this.#activeLoop) {
+      return;
+    }
+    const loop = (timestampMilliseconds) => this.#renderFrame(timestampMilliseconds, loop);
+    this.#activeLoop = loop;
+    this.#frameCallback = frameCallback || null;
+    this.#lastTimeSeconds = ENGINE_STATE_RESET.TIME_SECONDS;
+    this.#startTimeSeconds = ENGINE_STATE_RESET.TIME_SECONDS;
+    this.#scheduleFrame(loop);
+  }
+  /**
+   * Stops the `requestAnimationFrame` loop.
+   */
+  stop() {
+    if (!this.#activeLoop) {
+      return;
+    }
+    window.cancelAnimationFrame(this.#requestAnimationFrameId);
+    this.#requestAnimationFrameId = ENGINE_STATE_RESET.ANIMATION_FRAME_ID;
+    this.#activeLoop = null;
+    this.#frameCallback = null;
+  }
+  /**
+   * Sets the active camera used by the engine renderer.
+   *
+   * @param {Camera} camera - New active camera instance.
+   */
+  setCamera(camera) {
+    if (!(camera instanceof Camera)) {
+      throw new TypeError("`Engine.setCamera` expects a `Camera` instance (including the derived types).");
+    }
+    this.#camera = camera;
+  }
+  /**
+   * Schedules a frame only if the loop still owns the engine after rendering.
+   *
+   * @param {FrameRequestCallback} loop - Animation callback for this run.
+   * @private
+   */
+  #scheduleFrame(loop) {
+    if (this.#activeLoop === loop) {
+      this.#requestAnimationFrameId = window.requestAnimationFrame(loop);
+    }
+  }
+  /**
+   * @param {number} timestampMilliseconds - `requestAnimationFrame` timestamp in milliseconds.
+   * @param {FrameRequestCallback} loop    - Callback that scheduled this frame.
+   * @private
+   */
+  #renderFrame(timestampMilliseconds, loop) {
+    if (this.#activeLoop !== loop) {
+      return;
+    }
+    const timeSeconds = timestampMilliseconds * ENGINE_TIME.MILLISECONDS_TO_SECONDS;
+    if (this.#startTimeSeconds === ENGINE_STATE_RESET.TIME_SECONDS) {
+      this.#startTimeSeconds = timeSeconds;
+      this.#lastTimeSeconds = timeSeconds;
+    }
+    const engineTimeSeconds = timeSeconds - this.#startTimeSeconds;
+    const deltaTimeSeconds = timeSeconds - this.#lastTimeSeconds;
+    this.#lastTimeSeconds = timeSeconds;
+    if (this.#frameCallback) {
+      this.#frameCallback(deltaTimeSeconds, engineTimeSeconds, this);
+    }
+    if (this.#activeLoop !== loop) {
+      return;
+    }
+    this.render();
+    this.#scheduleFrame(loop);
+  }
+};
+
+// core/constants/orthographic-camera.js
+var ORTHOGRAPHIC_CAMERA_DEFAULTS = Object.freeze({
+  VIEW_SIZE: null,
+  ASPECT_RATIO: MATH_COMMON_VALUES.UNIT,
+  DIRTY: true
+});
+var ORTHOGRAPHIC_CAMERA_VALUES = Object.freeze({
+  MINIMUM_VIEW_SIZE: MATH_COMMON_VALUES.ZERO,
+  HALF_MULTIPLIER: 0.5
+});
+var ORTHOGRAPHIC_CAMERA_OPTION_KEYS = Object.freeze({ VIEW_SIZE: "viewSize" });
+var ORTHOGRAPHIC_CAMERA_ERRORS = Object.freeze({
+  OPTIONS_ARRAY: "`OrthographicCamera` expects options as a plain object, not an array.",
+  OPTIONS_TYPE: "`OrthographicCamera` expects options as a plain object.",
+  BOUNDS_TYPE: "`OrthographicCamera` expects numeric arguments in bounds mode.",
+  BOUNDS_WIDTH: "`OrthographicCamera` expects `left !== right`.",
+  BOUNDS_HEIGHT: "`OrthographicCamera` expects `bottom !== top`.",
+  BOUNDS_DEPTH: "`OrthographicCamera` expects `near < far`.",
+  VIEW_SIZE_TYPE: "`OrthographicCamera` expects numeric arguments in view-size mode.",
+  VIEW_SIZE: "`OrthographicCamera` expects `viewSize` to be a positive number.",
+  ASPECT_RATIO: "`OrthographicCamera` expects `aspectRatio` to be a positive number.",
+  VIEW_SIZE_DEPTH: "`OrthographicCamera` expects `near < far`.",
+  VIEW_SIZE_EXTENTS: "`OrthographicCamera` expects finite view-size bounds.",
+  SET_ASPECT_TYPE: "`OrthographicCamera.setAspectRatio` expects `aspectRatio` as a number.",
+  SET_ASPECT_RANGE: "`OrthographicCamera.setAspectRatio` expects `aspectRatio` to be a positive number.",
+  PROJECTION_NONFINITE: "`OrthographicCamera.getProjectionMatrix` expects a finite projection matrix."
+});
+
+// core/scene/orthographic-camera.js
+var OrthographicCamera = class extends Camera {
+  /**
+   * Projection bounds: left plane.
+   *
+   * @type {number}
+   * @private
+   */
+  #left;
+  /**
+   * Projection bounds: right plane.
+   *
+   * @type {number}
+   * @private
+   */
+  #right;
+  /**
+   * Projection bounds: bottom plane.
+   *
+   * @type {number}
+   * @private
+   */
+  #bottom;
+  /**
+   * Projection bounds: top plane.
+   *
+   * @type {number}
+   * @private
+   */
+  #top;
+  /**
+   * Near clipping plane distance.
+   *
+   * @type {number}
+   * @private
+   */
+  #near;
+  /**
+   * Far clipping plane distance.
+   *
+   * @type {number}
+   * @private
+   */
+  #far;
+  /**
+   * When not null, camera uses view-size mode.
+   * Represents the height of the orthographic volume in world units.
+   *
+   * @type {number | null}
+   * @private
+   */
+  #viewSize = ORTHOGRAPHIC_CAMERA_DEFAULTS.VIEW_SIZE;
+  /**
+   * Aspect ratio used in view-size mode (width / height).
+   *
+   * @type {number}
+   * @private
+   */
+  #aspectRatio = ORTHOGRAPHIC_CAMERA_DEFAULTS.ASPECT_RATIO;
+  /**
+   * Cached projection matrix buffer.
+   * Reused between frames to avoid allocations.
+   *
+   * @type {Float32Array}
+   * @private
+   */
+  #projectionMatrix;
+  /**
+   * When true, projection matrix must be recomputed.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #isProjectionMatrixDirty = ORTHOGRAPHIC_CAMERA_DEFAULTS.DIRTY;
+  /**
+   * Creates an orthographic camera.
+   *
+   * @param {number | Object} leftOrOptions - Either left bound (number) or an options object.
+   * @param {number} [right]                - Right bound (explicit bounds mode).
+   * @param {number} [bottom]               - Bottom bound (explicit bounds mode).
+   * @param {number} [top]                  - Top bound (explicit bounds mode).
+   * @param {number} [near]                 - Near clipping plane distance.
+   * @param {number} [far]                  - Far clipping plane distance.
+   */
+  constructor(leftOrOptions, right, bottom, top, near, far) {
+    super();
+    this.#projectionMatrix = new Float32Array(MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT);
+    if (leftOrOptions !== null && typeof leftOrOptions === "object") {
+      if (Array.isArray(leftOrOptions) === true) {
+        throw new TypeError(ORTHOGRAPHIC_CAMERA_ERRORS.OPTIONS_ARRAY);
+      }
+      const optionsPrototype = Object.getPrototypeOf(leftOrOptions);
+      if (optionsPrototype !== Object.prototype && optionsPrototype !== null) {
+        throw new TypeError(ORTHOGRAPHIC_CAMERA_ERRORS.OPTIONS_TYPE);
+      }
+      this.#initFromOptions(leftOrOptions);
+      return;
+    }
+    this.#initFromBounds(
+      leftOrOptions,
+      right,
+      bottom,
+      top,
+      near,
+      far
+    );
+  }
+  /**
+   * Updates the aspect ratio (width / height). Only affects the camera in view-size mode.
+   *
+   * @param {number} aspectRatio - New viewport aspect ratio (canvas width divided by canvas height).
+   */
+  setAspectRatio(aspectRatio) {
+    if (!Number.isFinite(aspectRatio)) {
+      throw new TypeError(ORTHOGRAPHIC_CAMERA_ERRORS.SET_ASPECT_TYPE);
+    }
+    if (aspectRatio <= MATH_CAMERA_LIMITS.MINIMUM_ASPECT_RATIO) {
+      throw new RangeError(ORTHOGRAPHIC_CAMERA_ERRORS.SET_ASPECT_RANGE);
+    }
+    if (this.#viewSize === ORTHOGRAPHIC_CAMERA_DEFAULTS.VIEW_SIZE) {
+      return;
+    }
+    if (aspectRatio === this.#aspectRatio) {
+      return;
+    }
+    this.#validateViewExtents(this.#viewSize, aspectRatio);
+    this.#aspectRatio = aspectRatio;
+    this.#recomputeBoundsFromViewSize();
+    this.#isProjectionMatrixDirty = true;
+  }
+  /**
+   * Returns the projection matrix for this camera.
+   * The returned matrix is cached and reused between calls.
+   *
+   * @returns {Float32Array} - Cached projection matrix.
+   */
+  getProjectionMatrix() {
+    if (this.#isProjectionMatrixDirty === true) {
+      Matrix4.writeOrthographicTo(
+        this.#projectionMatrix,
+        this.#left,
+        this.#right,
+        this.#bottom,
+        this.#top,
+        this.#near,
+        this.#far
+      );
+      if (!this.#projectionMatrix.every(Number.isFinite)) {
+        throw new RangeError(ORTHOGRAPHIC_CAMERA_ERRORS.PROJECTION_NONFINITE);
+      }
+      this.#isProjectionMatrixDirty = false;
+    }
+    return this.#projectionMatrix;
+  }
+  /**
+   * @param {Object} options - Initialization options.
+   * @private
+   */
+  #initFromOptions(options) {
+    const hasViewSize = Object.prototype.hasOwnProperty.call(options, ORTHOGRAPHIC_CAMERA_OPTION_KEYS.VIEW_SIZE);
+    if (hasViewSize === true) {
+      this.#initFromViewSize(
+        options.viewSize,
+        options.aspectRatio,
+        options.near,
+        options.far
+      );
+      return;
+    }
+    this.#initFromBounds(
+      options.left,
+      options.right,
+      options.bottom,
+      options.top,
+      options.near,
+      options.far
+    );
+  }
+  /**
+   * @param {number} left   - Left plane.
+   * @param {number} right  - Right plane.
+   * @param {number} bottom - Bottom plane.
+   * @param {number} top    - Top plane.
+   * @param {number} near   - Near clipping plane distance.
+   * @param {number} far    - Far clipping plane distance.
+   * @private
+   */
+  #initFromBounds(left, right, bottom, top, near, far) {
+    if (!Number.isFinite(left) || !Number.isFinite(right) || !Number.isFinite(bottom) || !Number.isFinite(top) || !Number.isFinite(near) || !Number.isFinite(far)) {
+      throw new TypeError(ORTHOGRAPHIC_CAMERA_ERRORS.BOUNDS_TYPE);
+    }
+    if (left === right) {
+      throw new RangeError(ORTHOGRAPHIC_CAMERA_ERRORS.BOUNDS_WIDTH);
+    }
+    if (bottom === top) {
+      throw new RangeError(ORTHOGRAPHIC_CAMERA_ERRORS.BOUNDS_HEIGHT);
+    }
+    if (far <= near) {
+      throw new RangeError(ORTHOGRAPHIC_CAMERA_ERRORS.BOUNDS_DEPTH);
+    }
+    this.#viewSize = ORTHOGRAPHIC_CAMERA_DEFAULTS.VIEW_SIZE;
+    this.#left = left;
+    this.#right = right;
+    this.#bottom = bottom;
+    this.#top = top;
+    this.#near = near;
+    this.#far = far;
+    this.#isProjectionMatrixDirty = true;
+  }
+  /**
+   * @param {number} viewSize    - Height of the view volume in world units.
+   * @param {number} aspectRatio - Viewport aspect ratio (width / height).
+   * @param {number} near        - Near clipping plane distance.
+   * @param {number} far         - Far clipping plane distance.
+   * @private
+   */
+  #initFromViewSize(viewSize, aspectRatio, near, far) {
+    if (!Number.isFinite(viewSize) || !Number.isFinite(aspectRatio) || !Number.isFinite(near) || !Number.isFinite(far)) {
+      throw new TypeError(ORTHOGRAPHIC_CAMERA_ERRORS.VIEW_SIZE_TYPE);
+    }
+    if (viewSize <= ORTHOGRAPHIC_CAMERA_VALUES.MINIMUM_VIEW_SIZE) {
+      throw new RangeError(ORTHOGRAPHIC_CAMERA_ERRORS.VIEW_SIZE);
+    }
+    if (aspectRatio <= MATH_CAMERA_LIMITS.MINIMUM_ASPECT_RATIO) {
+      throw new RangeError(ORTHOGRAPHIC_CAMERA_ERRORS.ASPECT_RATIO);
+    }
+    if (far <= near) {
+      throw new RangeError(ORTHOGRAPHIC_CAMERA_ERRORS.VIEW_SIZE_DEPTH);
+    }
+    this.#validateViewExtents(viewSize, aspectRatio);
+    this.#viewSize = viewSize;
+    this.#aspectRatio = aspectRatio;
+    this.#near = near;
+    this.#far = far;
+    this.#recomputeBoundsFromViewSize();
+    this.#isProjectionMatrixDirty = true;
+  }
+  /**
+   * Validates that the view-size mode produces finite horizontal and vertical extents.
+   *
+   * @param {number} viewSize    - View height in world units.
+   * @param {number} aspectRatio - View width-to-height ratio.
+   * @returns {void}
+   * @private
+   */
+  #validateViewExtents(viewSize, aspectRatio) {
+    const halfHeight = viewSize * ORTHOGRAPHIC_CAMERA_VALUES.HALF_MULTIPLIER;
+    const halfWidth = halfHeight * aspectRatio;
+    if (!Number.isFinite(halfWidth) || halfHeight <= ORTHOGRAPHIC_CAMERA_VALUES.MINIMUM_VIEW_SIZE || halfWidth <= ORTHOGRAPHIC_CAMERA_VALUES.MINIMUM_VIEW_SIZE) {
+      throw new RangeError(ORTHOGRAPHIC_CAMERA_ERRORS.VIEW_SIZE_EXTENTS);
+    }
+  }
+  /**
+   * Recomputes `left/right/top/bottom` based on current `viewSize` and `aspectRatio`.
+   *
+   * @returns {void}
+   * @private
+   */
+  #recomputeBoundsFromViewSize() {
+    const halfHeight = this.#viewSize * ORTHOGRAPHIC_CAMERA_VALUES.HALF_MULTIPLIER;
+    const halfWidth = halfHeight * this.#aspectRatio;
+    this.#left = -halfWidth;
+    this.#right = halfWidth;
+    this.#bottom = -halfHeight;
+    this.#top = halfHeight;
+  }
+};
+
+// core/constants/person-camera.js
+var PERSON_CAMERA_MODES = Object.freeze({
+  NORMAL: 0,
+  BOBBING: 1
+});
+var PERSON_CAMERA_ALLOWED_MODES = Object.freeze(
+  Object.values(PERSON_CAMERA_MODES)
+);
+
+// core/constants/first-person-camera.js
+var FIRST_PERSON_CAMERA_DEFAULTS = Object.freeze({
+  FIELD_OF_VIEW_RADIANS: Math.PI / 4,
+  ASPECT_RATIO: MATH_COMMON_VALUES.UNIT,
+  NEAR: 0.1,
+  FAR: 200,
+  MODE: PERSON_CAMERA_MODES.NORMAL
+});
+var FIRST_PERSON_CAMERA_ERRORS = Object.freeze({
+  OPTIONS_TYPE: "`FirstPersonCamera` expects `options` as a plain object.",
+  FIELD_OF_VIEW_TYPE: "`FirstPersonCamera` expects `fieldOfViewRadians` as a number.",
+  ASPECT_RATIO_TYPE: "`FirstPersonCamera` expects `aspectRatio` as a number.",
+  NEAR_TYPE: "`FirstPersonCamera` expects `near` as a number.",
+  FAR_TYPE: "`FirstPersonCamera` expects `far` as a number.",
+  FIELD_OF_VIEW_RANGE: "`FirstPersonCamera` expects `0 < fieldOfViewRadians < Math.PI`.",
+  ASPECT_RATIO_RANGE: "`FirstPersonCamera` expects `aspectRatio` to be a positive number.",
+  CLIPPING_PLANES: "`FirstPersonCamera` expects `0 < near < far`.",
+  MODE: "`FirstPersonCamera` expects `mode` to be a valid value from `FirstPersonCamera.Modes`.",
+  SET_MODE: "`FirstPersonCamera.setMode` expects a valid mode from `FirstPersonCamera.Modes`.",
+  SET_ASPECT_TYPE: "`FirstPersonCamera.setAspectRatio` expects `aspectRatio` as a number.",
+  SET_ASPECT_RANGE: "`FirstPersonCamera.setAspectRatio` expects a positive number."
+});
+
+// core/scene/person-camera.js
+var PersonCamera = class extends PerspectiveCamera {
+  /**
+   * Current operating mode.
+   *
+   * @type {PersonCameraMode}
+   * @private
+   */
+  #mode;
+  /**
+   * Error message for invalid updates of the camera mode.
+   *
+   * @type {string}
+   * @private
+   */
+  #setModeError;
+  /**
+   * Initializes a perspective camera with shared mode handling.
+   *
+   * @param {Object} options  - Camera options.
+   * @param {Object} defaults - Defaults for the concrete camera class.
+   * @throws {TypeError}      - If options or projection parameters are invalid.
+   * @throws {RangeError}     - If projection parameters or the mode are out of range.
+   */
+  constructor(options, defaults) {
+    const errors = new.target.validationMessages;
+    if (options === null || typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(options)) {
+      throw new TypeError(errors.OPTIONS_TYPE);
+    }
+    const optionsPrototype = Object.getPrototypeOf(options);
+    if (optionsPrototype !== Object.prototype && optionsPrototype !== null) {
+      throw new TypeError(errors.OPTIONS_TYPE);
+    }
+    const {
+      fieldOfViewRadians = defaults.FIELD_OF_VIEW_RADIANS,
+      aspectRatio = defaults.ASPECT_RATIO,
+      near = defaults.NEAR,
+      far = defaults.FAR,
+      mode = defaults.MODE
+    } = options;
+    super(fieldOfViewRadians, aspectRatio, near, far);
+    if (!PERSON_CAMERA_ALLOWED_MODES.includes(mode)) {
+      throw new RangeError(errors.MODE);
+    }
+    this.#mode = mode;
+    this.#setModeError = errors.SET_MODE;
+  }
+  /**
+   * Supported first-person and third-person camera modes.
+   *
+   * @returns {{ NORMAL: PersonCameraMode, BOBBING: PersonCameraMode }} - Shared mode values.
+   */
+  static get Modes() {
+    return PERSON_CAMERA_MODES;
+  }
+  /**
+   * Returns the current operating mode.
+   *
+   * @returns {PersonCameraMode} - Current camera mode.
+   */
+  get mode() {
+    return this.#mode;
+  }
+  /**
+   * Updates the operating mode without affecting projection or view matrices.
+   *
+   * @param {PersonCameraMode} mode - New camera mode.
+   * @returns {void}
+   * @throws {RangeError}           - If the mode is unsupported.
+   */
+  setMode(mode) {
+    if (!PERSON_CAMERA_ALLOWED_MODES.includes(mode)) {
+      throw new RangeError(this.#setModeError);
+    }
+    this.#mode = mode;
+  }
+};
+
+// core/scene/first-person-camera.js
+var FirstPersonCamera = class extends PersonCamera {
+  /**
+   * Creates a first-person perspective camera.
+   *
+   * @param {FirstPersonCameraOptions} [options = {}] - Camera options.
+   * @throws {TypeError}                              - If options are not a plain object or a numeric value is not finite.
+   * @throws {RangeError}                             - If projection parameters or camera mode are invalid.
+   */
+  constructor(options = {}) {
+    super(options, FIRST_PERSON_CAMERA_DEFAULTS);
+  }
+  /**
+   * Validation messages for first-person camera parameters.
+   *
+   * @protected
+   * @returns {Object} - Camera-specific validation messages.
+   */
+  static get validationMessages() {
+    return FIRST_PERSON_CAMERA_ERRORS;
+  }
+  /**
+   * Supported first-person camera modes.
+   *
+   * @returns {{ NORMAL: PersonCameraMode, BOBBING: PersonCameraMode }} - Supported mode values.
+   */
+  static get Modes() {
+    return super.Modes;
+  }
+};
+
+// core/constants/third-person-camera.js
+var THIRD_PERSON_CAMERA_DEFAULTS = Object.freeze({
+  FIELD_OF_VIEW_RADIANS: Math.PI / 4,
+  ASPECT_RATIO: MATH_COMMON_VALUES.UNIT,
+  NEAR: 0.1,
+  FAR: 200,
+  MODE: PERSON_CAMERA_MODES.NORMAL
+});
+var THIRD_PERSON_CAMERA_ERRORS = Object.freeze({
+  OPTIONS_TYPE: "`ThirdPersonCamera` expects `options` as a plain object.",
+  FIELD_OF_VIEW_TYPE: "`ThirdPersonCamera` expects `fieldOfViewRadians` as a number.",
+  ASPECT_RATIO_TYPE: "`ThirdPersonCamera` expects `aspectRatio` as a number.",
+  NEAR_TYPE: "`ThirdPersonCamera` expects `near` as a number.",
+  FAR_TYPE: "`ThirdPersonCamera` expects `far` as a number.",
+  FIELD_OF_VIEW_RANGE: "`ThirdPersonCamera` expects `0 < fieldOfViewRadians < Math.PI`.",
+  ASPECT_RATIO_RANGE: "`ThirdPersonCamera` expects `aspectRatio` to be a positive number.",
+  CLIPPING_PLANES: "`ThirdPersonCamera` expects `0 < near < far`.",
+  MODE: "`ThirdPersonCamera` expects `mode` to be a valid value from `ThirdPersonCamera.Modes`.",
+  SET_MODE: "`ThirdPersonCamera.setMode` expects a valid mode from `ThirdPersonCamera.Modes`.",
+  SET_ASPECT_TYPE: "`ThirdPersonCamera.setAspectRatio` expects `aspectRatio` as a number.",
+  SET_ASPECT_RANGE: "`ThirdPersonCamera.setAspectRatio` expects a positive number."
+});
+
+// core/scene/third-person-camera.js
+var ThirdPersonCamera = class extends PersonCamera {
+  /**
+   * Creates a third-person perspective camera.
+   *
+   * @param {ThirdPersonCameraOptions} [options = {}] - Camera options.
+   * @throws {TypeError}                              - If options are not a plain object or a numeric value is not finite.
+   * @throws {RangeError}                             - If projection parameters or camera mode are invalid.
+   */
+  constructor(options = {}) {
+    super(options, THIRD_PERSON_CAMERA_DEFAULTS);
+  }
+  /**
+   * Validation messages for third-person camera parameters.
+   *
+   * @protected
+   * @returns {Object} - Camera-specific validation messages.
+   */
+  static get validationMessages() {
+    return THIRD_PERSON_CAMERA_ERRORS;
+  }
+  /**
+   * Supported third-person camera modes.
+   *
+   * @returns {{ NORMAL: PersonCameraMode, BOBBING: PersonCameraMode }} - Supported mode values.
+   */
+  static get Modes() {
+    return super.Modes;
+  }
+};
+
+// core/constants/raycaster.js
+var RAYCASTER_DEFAULTS = Object.freeze({
+  RECURSIVE: true,
+  FILTER: null,
+  SORT: true
+});
+var RAYCASTER_OPTION_KEYS = Object.freeze({
+  RECURSIVE: "recursive",
+  FILTER: "filter",
+  SORT: "sort"
+});
+var RAYCASTER_NDC = Object.freeze({
+  NEAR: -1,
+  FAR: MATH_COMMON_VALUES.UNIT,
+  W: MATH_COMMON_VALUES.UNIT
+});
+var RAYCASTER_RAY = Object.freeze({
+  MIN_PARAMETER: MATH_COMMON_VALUES.ZERO,
+  MAX_PARAMETER: Number.POSITIVE_INFINITY,
+  DIRECTION_EPSILON: 1e-8,
+  INVERSE_NUMERATOR: MATH_COMMON_VALUES.UNIT
+});
+var RAYCASTER_AXES = Object.freeze([
+  Object.freeze({ name: "x", index: MATH_VECTOR3_INDEXES.X }),
+  Object.freeze({ name: "y", index: MATH_VECTOR3_INDEXES.Y }),
+  Object.freeze({ name: "z", index: MATH_VECTOR3_INDEXES.Z })
+]);
+var RAYCASTER_MATRIX_INDEXES = Object.freeze({
+  XX: MATH_VECTOR3_INDEXES.X,
+  XY: MATH_LAYOUT.MATRIX_STRIDE + MATH_VECTOR3_INDEXES.X,
+  XZ: MATH_LAYOUT.MATRIX_STRIDE * MATH_VECTOR3_INDEXES.Z + MATH_VECTOR3_INDEXES.X,
+  XW: MATH_LAYOUT.MATRIX_STRIDE * MATH_LAYOUT.VECTOR3_ELEMENT_COUNT + MATH_VECTOR3_INDEXES.X,
+  YX: MATH_VECTOR3_INDEXES.Y,
+  YY: MATH_LAYOUT.MATRIX_STRIDE + MATH_VECTOR3_INDEXES.Y,
+  YZ: MATH_LAYOUT.MATRIX_STRIDE * MATH_VECTOR3_INDEXES.Z + MATH_VECTOR3_INDEXES.Y,
+  YW: MATH_LAYOUT.MATRIX_STRIDE * MATH_LAYOUT.VECTOR3_ELEMENT_COUNT + MATH_VECTOR3_INDEXES.Y,
+  ZX: MATH_VECTOR3_INDEXES.Z,
+  ZY: MATH_LAYOUT.MATRIX_STRIDE + MATH_VECTOR3_INDEXES.Z,
+  ZZ: MATH_LAYOUT.MATRIX_STRIDE * MATH_VECTOR3_INDEXES.Z + MATH_VECTOR3_INDEXES.Z,
+  ZW: MATH_LAYOUT.MATRIX_STRIDE * MATH_LAYOUT.VECTOR3_ELEMENT_COUNT + MATH_VECTOR3_INDEXES.Z,
+  WX: MATH_LAYOUT.MATRIX_ROW_COUNT - MATH_COMMON_VALUES.UNIT,
+  WY: MATH_LAYOUT.MATRIX_STRIDE + MATH_LAYOUT.MATRIX_ROW_COUNT - MATH_COMMON_VALUES.UNIT,
+  WZ: MATH_LAYOUT.MATRIX_STRIDE * MATH_VECTOR3_INDEXES.Z + MATH_LAYOUT.MATRIX_ROW_COUNT - MATH_COMMON_VALUES.UNIT,
+  WW: MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT - MATH_COMMON_VALUES.UNIT
+});
+var RAYCASTER_ERRORS = Object.freeze({
+  SCENE_TYPE: "`Raycaster.raycast` expects scene as a `Scene` instance.",
+  CAMERA_TYPE: "`Raycaster.raycast` expects camera as a `Camera` instance.",
+  MOUSE_NDC_TYPE: "`Raycaster.raycast` expects `mouseNdc` as an object with numeric x/y.",
+  OPTIONS_TYPE: "`Raycaster.raycast` expects options as a plain object.",
+  RECURSIVE_TYPE: "`Raycaster.raycast` option recursive must be a boolean.",
+  FILTER_TYPE: "`Raycaster.raycast` option filter must be a function or null.",
+  SORT_TYPE: "`Raycaster.raycast` option sort must be a boolean.",
+  UNPROJECT_W_ZERO: "`Raycaster.raycast` failed to unproject, `W component` is zero."
+});
+
+// core/interaction/raycaster.js
+var Raycaster = class _Raycaster {
+  /**
+   * Casts a ray through a point in normalized device coordinates.
+   *
+   * @param {Scene} scene                     - Scene to query.
+   * @param {Camera} camera                   - Camera defining the ray.
+   * @param {{x: number, y: number}} mouseNdc - Normalized device coordinates.
+   * @param {RaycastOptions} [options]        - Raycast options.
+   * @returns {Intersection[]}                - Bounding-box intersections.
+   */
+  raycast(scene, camera, mouseNdc, options = {}) {
+    const { recursive, filter, sort } = _Raycaster.#validateArguments(scene, camera, mouseNdc, options);
+    if (!Number.isFinite(mouseNdc.x) || !Number.isFinite(mouseNdc.y)) {
+      return [];
+    }
+    scene.updateWorldMatrix({ parentWorldMatrix: null });
+    const viewProjectionMatrix = Matrix4.multiply(camera.getProjectionMatrix(), camera.getViewMatrix());
+    const inverseMatrix = Matrix4.invert(viewProjectionMatrix);
+    const ray = _Raycaster.#createRay(inverseMatrix, mouseNdc.x, mouseNdc.y);
+    const intersections = [];
+    if (ray.direction.x === MATH_COMMON_VALUES.ZERO && ray.direction.y === MATH_COMMON_VALUES.ZERO && ray.direction.z === MATH_COMMON_VALUES.ZERO) {
+      return [];
+    }
+    if (recursive) {
+      scene.traverse((object) => _Raycaster.#collectIntersection(object, ray, filter, intersections));
+    } else {
+      for (const object of scene.children) {
+        _Raycaster.#collectIntersection(object, ray, filter, intersections);
+      }
+    }
+    if (sort) {
+      intersections.sort((left, right) => left.distance - right.distance);
+    }
+    return intersections;
+  }
+  /**
+   * Validates raycast input and resolves its default options.
+   *
+   * @param {Scene} scene            - Scene argument.
+   * @param {Camera} camera          - Camera argument.
+   * @param {Object} mouseNdc        - Mouse coordinates.
+   * @param {RaycastOptions} options - Raycast options.
+   * @returns {RaycastOptions}       - Validated option values.
+   * @private
+   */
+  static #validateArguments(scene, camera, mouseNdc, options) {
+    const errors = RAYCASTER_ERRORS;
+    const types = ECMASCRIPT_TYPEOF_RESULTS;
+    if (!(scene instanceof Scene)) {
+      throw new TypeError(errors.SCENE_TYPE);
+    }
+    if (!(camera instanceof Camera)) {
+      throw new TypeError(errors.CAMERA_TYPE);
+    }
+    if (mouseNdc === null || typeof mouseNdc !== types.OBJECT || Array.isArray(mouseNdc) || typeof mouseNdc.x !== types.NUMBER || typeof mouseNdc.y !== types.NUMBER) {
+      throw new TypeError(errors.MOUSE_NDC_TYPE);
+    }
+    if (options === null || typeof options !== types.OBJECT || Array.isArray(options)) {
+      throw new TypeError(errors.OPTIONS_TYPE);
+    }
+    const optionsPrototype = Object.getPrototypeOf(options);
+    if (optionsPrototype !== Object.prototype && optionsPrototype !== null) {
+      throw new TypeError(errors.OPTIONS_TYPE);
+    }
+    const defaults = RAYCASTER_DEFAULTS;
+    const optionKeys = RAYCASTER_OPTION_KEYS;
+    const recursive = optionKeys.RECURSIVE in options ? options[optionKeys.RECURSIVE] : defaults.RECURSIVE;
+    const filter = optionKeys.FILTER in options ? options[optionKeys.FILTER] : defaults.FILTER;
+    const sort = optionKeys.SORT in options ? options[optionKeys.SORT] : defaults.SORT;
+    if (typeof recursive !== types.BOOLEAN) {
+      throw new TypeError(errors.RECURSIVE_TYPE);
+    }
+    if (filter !== null && typeof filter !== types.FUNCTION) {
+      throw new TypeError(errors.FILTER_TYPE);
+    }
+    if (typeof sort !== types.BOOLEAN) {
+      throw new TypeError(errors.SORT_TYPE);
+    }
+    return { recursive, filter, sort };
+  }
+  /**
+   * Collects an intersection if the object is an eligible mesh and its bounds are hit.
+   *
+   * @param {Object} object          - Scene graph node.
+   * @param {Ray} ray                - Ray in world space.
+   * @param {Function | null} filter - Optional mesh filter.
+   * @param {Intersection[]} output  - Intersection results.
+   * @returns {void}
+   * @private
+   */
+  static #collectIntersection(object, ray, filter, output) {
+    if (!(object instanceof Mesh) || object.isDisposed || filter && filter(object) === false) {
+      return;
+    }
+    const geometry = object.geometry;
+    const boundingBoxMin = geometry.getBoundingBoxMin();
+    const boundingBoxMax = geometry.getBoundingBoxMax();
+    const inverseWorldMatrix = Matrix4.invert(object.worldMatrix);
+    const localOrigin = _Raycaster.#transformPoint(inverseWorldMatrix, ray.origin, RAYCASTER_NDC.W);
+    const localDirection = _Raycaster.#transformPoint(inverseWorldMatrix, ray.direction, MATH_COMMON_VALUES.ZERO);
+    const parameter = _Raycaster.#intersectRayAabb(
+      localOrigin,
+      localDirection,
+      boundingBoxMin,
+      boundingBoxMax
+    );
+    if (parameter === null) {
+      return;
+    }
+    const localPoint = {
+      x: localOrigin.x + localDirection.x * parameter,
+      y: localOrigin.y + localDirection.y * parameter,
+      z: localOrigin.z + localDirection.z * parameter
+    };
+    const worldPoint = _Raycaster.#transformPoint(object.worldMatrix, localPoint, RAYCASTER_NDC.W);
+    output.push({
+      object,
+      distance: _Raycaster.#distanceBetween(ray.origin, worldPoint),
+      point: worldPoint
+    });
+  }
+  /**
+   * Creates a world-space ray from the near and far clip planes.
+   *
+   * @param {Float32Array} inverseMatrix - Inverse view-projection matrix.
+   * @param {number} ndcX                - Horizontal NDC coordinate.
+   * @param {number} ndcY                - Vertical NDC coordinate.
+   * @returns {Ray}                      - Ray with normalized direction.
+   * @private
+   */
+  static #createRay(inverseMatrix, ndcX, ndcY) {
+    const ndc = RAYCASTER_NDC;
+    const nearPoint = _Raycaster.#unproject(inverseMatrix, ndcX, ndcY, ndc.NEAR);
+    const farPoint = _Raycaster.#unproject(inverseMatrix, ndcX, ndcY, ndc.FAR);
+    const direction = _Raycaster.#normalizeVector({
+      x: farPoint.x - nearPoint.x,
+      y: farPoint.y - nearPoint.y,
+      z: farPoint.z - nearPoint.z
+    });
+    return { origin: nearPoint, direction };
+  }
+  /**
+   * Converts clip-space coordinates into a world-space point.
+   *
+   * @param {Float32Array} matrix - Inverse view-projection matrix.
+   * @param {number} ndcX         - Horizontal NDC coordinate.
+   * @param {number} ndcY         - Vertical NDC coordinate.
+   * @param {number} ndcZ         - Depth NDC coordinate.
+   * @returns {RaycastPoint}      - Unprojected point.
+   * @private
+   */
+  static #unproject(matrix, ndcX, ndcY, ndcZ) {
+    const indexes = RAYCASTER_MATRIX_INDEXES;
+    const clipW = RAYCASTER_NDC.W;
+    const point = { x: ndcX, y: ndcY, z: ndcZ };
+    const world = _Raycaster.#transformPoint(matrix, point, clipW);
+    const worldW = matrix[indexes.WX] * ndcX + matrix[indexes.WY] * ndcY + matrix[indexes.WZ] * ndcZ + matrix[indexes.WW] * clipW;
+    if (worldW === MATH_COMMON_VALUES.ZERO) {
+      throw new Error(RAYCASTER_ERRORS.UNPROJECT_W_ZERO);
+    }
+    const inverseW = RAYCASTER_RAY.INVERSE_NUMERATOR / worldW;
+    return {
+      x: world.x * inverseW,
+      y: world.y * inverseW,
+      z: world.z * inverseW
+    };
+  }
+  /**
+   * Multiplies a point or direction by a column-major transformation matrix.
+   *
+   * @param {Float32Array} matrix - Transformation matrix.
+   * @param {RaycastPoint} point  - Source point.
+   * @param {number} w            - Homogeneous component.
+   * @returns {RaycastPoint}      - Transformed point.
+   * @private
+   */
+  static #transformPoint(matrix, point, w) {
+    const indexes = RAYCASTER_MATRIX_INDEXES;
+    return {
+      x: matrix[indexes.XX] * point.x + matrix[indexes.XY] * point.y + matrix[indexes.XZ] * point.z + matrix[indexes.XW] * w,
+      y: matrix[indexes.YX] * point.x + matrix[indexes.YY] * point.y + matrix[indexes.YZ] * point.z + matrix[indexes.YW] * w,
+      z: matrix[indexes.ZX] * point.x + matrix[indexes.ZY] * point.y + matrix[indexes.ZZ] * point.z + matrix[indexes.ZW] * w
+    };
+  }
+  /**
+   * Returns a normalized direction, or zero for a degenerate ray.
+   *
+   * @param {RaycastPoint} vector - Direction vector.
+   * @returns {RaycastPoint}      - Normalized vector.
+   * @private
+   */
+  static #normalizeVector(vector) {
+    const length = Math.sqrt(vector.x * vector.x + vector.y * vector.y + vector.z * vector.z);
+    if (length === MATH_COMMON_VALUES.ZERO) {
+      return {
+        x: MATH_COMMON_VALUES.ZERO,
+        y: MATH_COMMON_VALUES.ZERO,
+        z: MATH_COMMON_VALUES.ZERO
+      };
+    }
+    const inverseLength = RAYCASTER_RAY.INVERSE_NUMERATOR / length;
+    return {
+      x: vector.x * inverseLength,
+      y: vector.y * inverseLength,
+      z: vector.z * inverseLength
+    };
+  }
+  /**
+   * Intersects a local-space ray with a local axis-aligned bounding box.
+   *
+   * @param {RaycastPoint} origin    - Local ray origin.
+   * @param {RaycastPoint} direction - Local ray direction.
+   * @param {Float32Array} min       - Minimum bounds.
+   * @param {Float32Array} max       - Maximum bounds.
+   * @returns {number | null}        - Ray parameter or null when the bounds are missed.
+   * @private
+   */
+  static #intersectRayAabb(origin, direction, min, max) {
+    const ray = RAYCASTER_RAY;
+    let entry = ray.MIN_PARAMETER;
+    let exit = ray.MAX_PARAMETER;
+    for (const axis of RAYCASTER_AXES) {
+      const range = _Raycaster.#getAxisRange(
+        origin[axis.name],
+        direction[axis.name],
+        min[axis.index],
+        max[axis.index]
+      );
+      if (range === null) {
+        return null;
+      }
+      entry = Math.max(entry, range.entry);
+      exit = Math.min(exit, range.exit);
+      if (entry > exit) {
+        return null;
+      }
+    }
+    return entry;
+  }
+  /**
+   * Returns the entry and exit parameters for a single AABB slab.
+   *
+   * @param {number} origin                          - Ray origin on one axis.
+   * @param {number} direction                       - Ray direction on that axis.
+   * @param {number} min                             - Minimum bound.
+   * @param {number} max                             - Maximum bound.
+   * @returns {{entry: number, exit: number} | null} - Slab interval or null.
+   * @private
+   */
+  static #getAxisRange(origin, direction, min, max) {
+    const ray = RAYCASTER_RAY;
+    if (Math.abs(direction) < ray.DIRECTION_EPSILON) {
+      return origin < min || origin > max ? null : { entry: ray.MIN_PARAMETER, exit: ray.MAX_PARAMETER };
+    }
+    const inverseDirection = ray.INVERSE_NUMERATOR / direction;
+    const first = (min - origin) * inverseDirection;
+    const second = (max - origin) * inverseDirection;
+    return first > second ? { entry: second, exit: first } : { entry: first, exit: second };
+  }
+  /**
+   * Returns the world-space distance from the ray origin to the intersection.
+   *
+   * @param {RaycastPoint} from - Ray origin.
+   * @param {RaycastPoint} to   - Intersection point.
+   * @returns {number}          - Euclidean distance.
+   * @private
+   */
+  static #distanceBetween(from, to) {
+    const deltaX = to.x - from.x;
+    const deltaY = to.y - from.y;
+    const deltaZ = to.z - from.z;
+    return Math.sqrt(deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ);
   }
 };
 
@@ -2047,1272 +7384,6 @@ var Path3D = class _Path3D {
     const deltaY = pointB.y - pointA.y;
     const deltaZ = pointB.z - pointA.z;
     return Math.sqrt(deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ);
-  }
-};
-
-// core/constants/geometry.js
-var GEOMETRY_DIRECTIONS = Object.freeze({
-  POSITIVE_X: Object.freeze([1, 0, 0]),
-  NEGATIVE_X: Object.freeze([-1, 0, 0]),
-  POSITIVE_Y: Object.freeze([0, 1, 0]),
-  NEGATIVE_Y: Object.freeze([0, -1, 0]),
-  POSITIVE_Z: Object.freeze([0, 0, 1]),
-  NEGATIVE_Z: Object.freeze([0, 0, -1])
-});
-var GEOMETRY_LAYOUT = Object.freeze({
-  POSITION_COMPONENT_COUNT: MATH_LAYOUT.VECTOR3_ELEMENT_COUNT,
-  NORMAL_COMPONENT_COUNT: MATH_LAYOUT.VECTOR3_ELEMENT_COUNT,
-  COLOR_COMPONENT_COUNT: 3,
-  UV_COMPONENT_COUNT: 2,
-  TRIANGLE_INDEX_COUNT: 3,
-  LINE_INDEX_COUNT: 2
-});
-var GEOMETRY_COLOR_INDEXES = Object.freeze({
-  RED: 0,
-  GREEN: 1,
-  BLUE: 2
-});
-var GEOMETRY_UV_INDEXES = Object.freeze({ U: 0, V: 1 });
-var GEOMETRY_TRIANGLE_INDEXES = Object.freeze({
-  FIRST: 0,
-  SECOND: 1,
-  THIRD: 2
-});
-var GEOMETRY_GRID = Object.freeze({
-  VERTEX_INCREMENT: 1,
-  NEXT_VERTEX_OFFSET: 1,
-  CENTER_OFFSET: 0.5
-});
-var GEOMETRY_UV = Object.freeze({ CENTER: 0.5, V_FLIP_BASE: 1 });
-var GEOMETRY_SIZES = Object.freeze({
-  HALF_SIZE_DIVISOR: 2,
-  DOUBLE_SIZE_MULTIPLIER: 2
-});
-var GEOMETRY_ANGLES = Object.freeze({ FULL_TURN: Math.PI * 2 });
-var GEOMETRY_DEFAULTS = Object.freeze({
-  COLORS: null,
-  UVS: null,
-  NORMALS: null,
-  WIREFRAME_INDICES: null,
-  CAPPED: true
-});
-var GEOMETRY_DEFAULT_VERTEX_COLOR = Object.freeze([1, 1, 1]);
-var DEFAULT_VERTEX_COLOR = new Float32Array(GEOMETRY_DEFAULT_VERTEX_COLOR);
-var GEOMETRY_BUFFER_LAYOUT = Object.freeze({
-  POSITION_ATTRIBUTE_LOCATION: 0,
-  COLOR_ATTRIBUTE_LOCATION: 1,
-  UV_ATTRIBUTE_LOCATION: 2,
-  ATTRIBUTE_NORMALIZED: false,
-  ATTRIBUTE_NO_STRIDE: 0,
-  ATTRIBUTE_NO_OFFSET: 0,
-  NORMAL_ATTRIBUTE_LOCATION: 3,
-  MODULO_ALIGNED_VALUE: 0,
-  POSITION_START_INDEX: 0,
-  EMPTY_BOUND_COMPONENT: 0,
-  BOUND_MIN_INIT: Number.POSITIVE_INFINITY,
-  BOUND_MAX_INIT: Number.NEGATIVE_INFINITY
-});
-var GEOMETRY_ERRORS = Object.freeze({
-  INVALID_PRIMITIVE: "Geometry expects the primitive options to use known primitive constants."
-});
-var PRIMITIVE_TRIANGLES = "triangles";
-var PRIMITIVE_LINES = "lines";
-var PRIMITIVE_LINE_STRIP = "line_strip";
-var PRIMITIVE_LINE_LOOP = "line_loop";
-var PRIMITIVE_POINTS = "points";
-var GEOMETRY_PRIMITIVE_DEFAULTS = Object.freeze({
-  SOLID_PRIMITIVE: PRIMITIVE_TRIANGLES,
-  WIREFRAME_PRIMITIVE: PRIMITIVE_LINES
-});
-var GEOMETRY_LIMITS = Object.freeze({ MIN_LINE_STRIP_INDEX_COUNT: 2 });
-var SUPPORTED_PRIMITIVES = /* @__PURE__ */ new Set([
-  PRIMITIVE_TRIANGLES,
-  PRIMITIVE_LINES,
-  PRIMITIVE_LINE_STRIP,
-  PRIMITIVE_LINE_LOOP,
-  PRIMITIVE_POINTS
-]);
-
-// core/geometry/geometry.js
-var Geometry = class _Geometry {
-  /**
-   * WebGL2 rendering context used to create and manage GPU resources.
-   *
-   * @type {WebGL2RenderingContext}
-   * @private
-   */
-  #webglContext;
-  /**
-   * Vertex Array Object (VAO) that stores vertex attribute bindings for this geometry.
-   *
-   * @type {WebGLVertexArrayObject}
-   * @private
-   */
-  #vertexArrayObject;
-  /**
-   * GPU buffer that stores vertex positions.
-   *
-   * @type {WebGLBuffer}
-   * @private
-   */
-  #positionBuffer;
-  /**
-   * Optional GPU buffer, that stores vertex colors.
-   * Used by materials that read `a_color` attribute.
-   *
-   * @type {WebGLBuffer | null}
-   * @private
-   */
-  #colorBuffer;
-  /**
-   * Optional GPU buffer that stores texture coordinates.
-   * Used by textured materials, that read `a_uv` attribute.
-   *
-   * @type {WebGLBuffer | null}
-   * @private
-   */
-  #uvBuffer;
-  /**
-   * Optional GPU buffer, that stores the vertex normals.
-   * Used by lit materials, that read `a_normal` attribute.
-   *
-   * @type {WebGLBuffer | null}
-   * @private
-   */
-  #normalBuffer;
-  /**
-   * Index buffer for solid rendering mode (triangles).
-   *
-   * @type {WebGLBuffer}
-   * @private
-   */
-  #indexBufferSolid;
-  /**
-   * Index buffer for wireframe rendering mode (lines).
-   *
-   * @type {WebGLBuffer}
-   * @private
-   */
-  #indexBufferWireframe;
-  /**
-   * Number of indices in the solid index buffer.
-   *
-   * @type {number}
-   * @private
-   */
-  #solidIndexCount;
-  /**
-   * Number of indices in the wireframe index buffer.
-   *
-   * @type {number}
-   * @private
-   */
-  #wireframeIndexCount;
-  /**
-   * Index component type used for solid rendering.
-   *
-   * @type {number}
-   * @private
-   */
-  #solidIndexComponentType;
-  /**
-   * Index component type used for wireframe rendering.
-   *
-   * @type {number}
-   * @private
-   */
-  #wireframeIndexComponentType;
-  /**
-   * Local-space AABB minimum.
-   *
-   * @type {Float32Array}
-   * @private
-   */
-  #boundingBoxMin;
-  /**
-   * Local-space AABB maximum.
-   *
-   * @type {Float32Array}
-   * @private
-   */
-  #boundingBoxMax;
-  /**
-   * Indicates whether this geometry instance has been disposed.
-   * Disposed geometries must not be used for rendering.
-   *
-   * @type {boolean}
-   * @private
-   */
-  #isDisposed = false;
-  /**
-   * Solid primitive type, used for rendering (triangles, lines, points, etc...).
-   *
-   * @type {string}
-   * @private
-   */
-  #solidPrimitive;
-  /**
-   * Wireframe primitive type, used for rendering (lines, points, etc...).
-   *
-   * @type {string}
-   * @private
-   */
-  #wireframePrimitive;
-  /**
-   * @param {WebGL2RenderingContext} webglContext        - WebGL2 rendering context used to create and manage the GPU resources.
-   * @param {Float32Array} positions                     - [x, y, z] triples.
-   * @param {Float32Array | null} colors                 - [red, green, blue] triples or null.
-   * @param {Uint16Array | Uint32Array} indicesSolid     - Indices for solid triangles.
-   * @param {Uint16Array | Uint32Array} indicesWireframe - Indices for wireframe lines.
-   * @param {Float32Array | null} [uvs = null]           - [u, v] pairs or null.
-   * @param {Float32Array | null} [normals = null]       - [x, y, z] triples or null.
-   * @param {GeometryPrimitiveOptions | null} [options]  - Primitive overrides.
-   */
-  constructor(webglContext, positions, colors, indicesSolid, indicesWireframe, uvs = null, normals = null, options = null) {
-    if (!(webglContext instanceof WebGL2RenderingContext)) {
-      throw new TypeError("Geometry expects a WebGL2RenderingContext.");
-    }
-    if (!(positions instanceof Float32Array)) {
-      throw new TypeError("Geometry expects positions as Float32Array.");
-    }
-    if (colors !== null && !(colors instanceof Float32Array)) {
-      throw new TypeError("Geometry expects colors as Float32Array or null.");
-    }
-    if (uvs !== null && !(uvs instanceof Float32Array)) {
-      throw new TypeError("Geometry expects uvs as Float32Array or null.");
-    }
-    if (normals !== null && !(normals instanceof Float32Array)) {
-      throw new TypeError("Geometry expects normals as Float32Array or null.");
-    }
-    if (!_Geometry.#isSupportedIndexArray(indicesSolid) || !_Geometry.#isSupportedIndexArray(indicesWireframe)) {
-      throw new TypeError("Geometry expects indices as Uint16Array or Uint32Array.");
-    }
-    if (options !== null && (typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(options))) {
-      throw new TypeError("Geometry expects options as a plain object or null.");
-    }
-    const {
-      solidPrimitive = GEOMETRY_PRIMITIVE_DEFAULTS.SOLID_PRIMITIVE,
-      wireframePrimitive = GEOMETRY_PRIMITIVE_DEFAULTS.WIREFRAME_PRIMITIVE
-    } = options || {};
-    _Geometry.#assertPrimitiveName(solidPrimitive);
-    _Geometry.#assertPrimitiveName(wireframePrimitive);
-    this.#validateAttributeSizes(positions, colors, uvs, normals);
-    this.#validateIndexSizes(indicesSolid, indicesWireframe, solidPrimitive, wireframePrimitive);
-    this.#webglContext = webglContext;
-    this.#solidIndexCount = indicesSolid.length;
-    this.#wireframeIndexCount = indicesWireframe.length;
-    this.#solidIndexComponentType = _Geometry.#resolveIndexComponentType(webglContext, indicesSolid);
-    this.#wireframeIndexComponentType = _Geometry.#resolveIndexComponentType(webglContext, indicesWireframe);
-    this.#vertexArrayObject = this.#createVertexArrayObject();
-    this.#positionBuffer = this.#createStaticArrayBuffer(positions);
-    this.#colorBuffer = colors ? this.#createStaticArrayBuffer(colors) : null;
-    this.#uvBuffer = uvs ? this.#createStaticArrayBuffer(uvs) : null;
-    this.#normalBuffer = normals ? this.#createStaticArrayBuffer(normals) : null;
-    this.#indexBufferSolid = this.#createIndexBuffer(indicesSolid);
-    this.#indexBufferWireframe = this.#createIndexBuffer(indicesWireframe);
-    this.#boundingBoxMin = new Float32Array(GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT);
-    this.#boundingBoxMax = new Float32Array(GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT);
-    this.#solidPrimitive = solidPrimitive;
-    this.#wireframePrimitive = wireframePrimitive;
-    _Geometry.#writeBoundingBox(positions, this.#boundingBoxMin, this.#boundingBoxMax);
-    this.#configureVertexArray();
-  }
-  /**
-   * Binds the VAO of this geometry.
-   */
-  bind() {
-    this.#assertNotDisposed();
-    this.#webglContext.bindVertexArray(this.#vertexArrayObject);
-  }
-  /**
-   * Binds the appropriate index buffer depending on the wireframe flag.
-   *
-   * @param {boolean} wireframe - Flag indicating whether the geometry should be drawn in wireframe mode.
-   */
-  bindIndexBuffer(wireframe) {
-    this.#assertNotDisposed();
-    const buffer = wireframe ? this.#indexBufferWireframe : this.#indexBufferSolid;
-    this.#webglContext.bindBuffer(this.#webglContext.ELEMENT_ARRAY_BUFFER, buffer);
-  }
-  /**
-   * Returns the index count depending on the wireframe flag.
-   *
-   * @param {boolean} wireframe - Flag indicating whether the geometry should be drawn in wireframe mode.
-   * @returns {number}
-   */
-  getIndexCount(wireframe) {
-    this.#assertNotDisposed();
-    return wireframe ? this.#wireframeIndexCount : this.#solidIndexCount;
-  }
-  /**
-   * Returns index component type constant used by `drawElements()`.
-   * This depends on whether the index buffer is `Uint16Array` or `Uint32Array`.
-   *
-   * @param {boolean} wireframe - When true, returns wireframe index component type.
-   * @returns {number}          - WebGL component type constant.
-   */
-  getIndexComponentType(wireframe) {
-    this.#assertNotDisposed();
-    return wireframe ? this.#wireframeIndexComponentType : this.#solidIndexComponentType;
-  }
-  /**
-   * Returns the primitive type for solid or wireframe rendering.
-   *
-   * @param {boolean} wireframe - When true, returns wireframe primitive type.
-   * @returns {string}
-   */
-  getPrimitive(wireframe) {
-    this.#assertNotDisposed();
-    return wireframe ? this.#wireframePrimitive : this.#solidPrimitive;
-  }
-  /**
-   * Returns local-space AABB minimum.
-   *
-   * @returns {Float32Array}
-   */
-  getBoundingBoxMin() {
-    this.#assertNotDisposed();
-    return this.#boundingBoxMin;
-  }
-  /**
-   * Returns local-space AABB maximum.
-   *
-   * @returns {Float32Array}
-   */
-  getBoundingBoxMax() {
-    this.#assertNotDisposed();
-    return this.#boundingBoxMax;
-  }
-  /**
-   * Releases all GPU resources owned by this geometry (VAO and buffers).
-   * After calling dispose, this geometry instance must not be used for rendering.
-   */
-  dispose() {
-    if (this.#isDisposed) {
-      return;
-    }
-    const webglContext = this.#webglContext;
-    webglContext.deleteBuffer(this.#positionBuffer);
-    if (this.#colorBuffer) {
-      webglContext.deleteBuffer(this.#colorBuffer);
-      this.#colorBuffer = null;
-    }
-    if (this.#uvBuffer) {
-      webglContext.deleteBuffer(this.#uvBuffer);
-      this.#uvBuffer = null;
-    }
-    if (this.#normalBuffer) {
-      webglContext.deleteBuffer(this.#normalBuffer);
-      this.#normalBuffer = null;
-    }
-    webglContext.deleteBuffer(this.#indexBufferSolid);
-    webglContext.deleteBuffer(this.#indexBufferWireframe);
-    webglContext.deleteVertexArray(this.#vertexArrayObject);
-    this.#isDisposed = true;
-  }
-  /**
-   * Creates a vertex array object (VAO).
-   *
-   * @returns {WebGLVertexArrayObject}
-   * @private
-   */
-  #createVertexArrayObject() {
-    const vao = this.#webglContext.createVertexArray();
-    if (!vao) {
-      throw new Error("Failed to create vertex array object (VAO).");
-    }
-    return vao;
-  }
-  /**
-   * Creates a static `ARRAY_BUFFER` and uploads the given data.
-   *
-   * @param {Float32Array} data - Vertex attribute data stored as a flat array of numeric components.
-   * @returns {WebGLBuffer}
-   * @private
-   */
-  #createStaticArrayBuffer(data) {
-    const buffer = this.#webglContext.createBuffer();
-    if (!buffer) {
-      throw new Error("Failed to create ARRAY_BUFFER.");
-    }
-    this.#webglContext.bindBuffer(this.#webglContext.ARRAY_BUFFER, buffer);
-    this.#webglContext.bufferData(this.#webglContext.ARRAY_BUFFER, data, this.#webglContext.STATIC_DRAW);
-    return buffer;
-  }
-  /**
-   * Creates an `ELEMENT_ARRAY_BUFFER` and uploads the given index data.
-   *
-   * @param {Uint16Array | Uint32Array} indices - Index data referencing vertices in the associated vertex buffers.
-   * @returns {WebGLBuffer}
-   * @private
-   */
-  #createIndexBuffer(indices) {
-    const buffer = this.#webglContext.createBuffer();
-    if (!buffer) {
-      throw new Error("Failed to create ELEMENT_ARRAY_BUFFER.");
-    }
-    this.#webglContext.bindBuffer(this.#webglContext.ELEMENT_ARRAY_BUFFER, buffer);
-    this.#webglContext.bufferData(this.#webglContext.ELEMENT_ARRAY_BUFFER, indices, this.#webglContext.STATIC_DRAW);
-    return buffer;
-  }
-  /**
-   * Checks whether an index array type is supported by `Geometry`.
-   *
-   * @param {unknown} indices - Value to test.
-   * @returns {boolean}       - True if indices is `Uint16Array` or `Uint32Array`.
-   * @private
-   */
-  static #isSupportedIndexArray(indices) {
-    return indices instanceof Uint16Array || indices instanceof Uint32Array;
-  }
-  /**
-   * Resolves WebGL index component type constant for the given index array.
-   *
-   * @param {WebGL2RenderingContext} webglContext - WebGL2 context, that provides constants.
-   * @param {Uint16Array | Uint32Array} indices   - Index buffer array.
-   * @returns {number}                            - `UNSIGNED_SHORT` or `UNSIGNED_INT`.
-   * @private
-   */
-  static #resolveIndexComponentType(webglContext, indices) {
-    return indices instanceof Uint32Array ? webglContext.UNSIGNED_INT : webglContext.UNSIGNED_SHORT;
-  }
-  /**
-   * Validates vertex attribute array sizes (positions, colors, uvs, normals).
-   *
-   * @param {Float32Array} positions      - Flat array of positions: `[x, y, z] * vertexCount`.
-   * @param {Float32Array | null} colors  - Optional flat array of colors: `[red, green, blue] * vertexCount`.
-   * @param {Float32Array | null} uvs     - Optional flat array of UVs: `[u, v] * vertexCount`.
-   * @param {Float32Array | null} normals - Optional flat array of normals: `[x, y, z] * vertexCount`.
-   * @private
-   */
-  #validateAttributeSizes(positions, colors, uvs, normals) {
-    if (positions.length % GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT !== GEOMETRY_BUFFER_LAYOUT.MODULO_ALIGNED_VALUE) {
-      throw new Error("Geometry positions length must be a multiple of POSITION_COMPONENT_COUNT.");
-    }
-    const vertexCount = positions.length / GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT;
-    if (colors !== null) {
-      if (colors.length % GEOMETRY_LAYOUT.COLOR_COMPONENT_COUNT !== GEOMETRY_BUFFER_LAYOUT.MODULO_ALIGNED_VALUE) {
-        throw new Error("Geometry colors length must be a multiple of COLOR_COMPONENT_COUNT.");
-      }
-      const colorVertexCount = colors.length / GEOMETRY_LAYOUT.COLOR_COMPONENT_COUNT;
-      if (colorVertexCount !== vertexCount) {
-        throw new Error("Geometry colors vertex count must match positions vertex count.");
-      }
-    }
-    if (uvs !== null) {
-      if (uvs.length % GEOMETRY_LAYOUT.UV_COMPONENT_COUNT !== GEOMETRY_BUFFER_LAYOUT.MODULO_ALIGNED_VALUE) {
-        throw new Error("Geometry uvs length must be a multiple of UV_COMPONENT_COUNT.");
-      }
-      const uvVertexCount = uvs.length / GEOMETRY_LAYOUT.UV_COMPONENT_COUNT;
-      if (uvVertexCount !== vertexCount) {
-        throw new Error("Geometry uvs vertex count must match positions vertex count.");
-      }
-    }
-    if (normals !== null) {
-      if (normals.length % GEOMETRY_LAYOUT.NORMAL_COMPONENT_COUNT !== GEOMETRY_BUFFER_LAYOUT.MODULO_ALIGNED_VALUE) {
-        throw new Error("Geometry normals length must be a multiple of NORMAL_COMPONENT_COUNT.");
-      }
-      const normalVertexCount = normals.length / GEOMETRY_LAYOUT.NORMAL_COMPONENT_COUNT;
-      if (normalVertexCount !== vertexCount) {
-        throw new Error("Geometry normals vertex count must match positions vertex count.");
-      }
-    }
-  }
-  /**
-   * Validates basic index array structure (triangles + lines).
-   *
-   * @param {Uint16Array | Uint32Array} indicesSolid     - Triangle index buffer data (3 indices per triangle).
-   * @param {Uint16Array | Uint32Array} indicesWireframe - Line index buffer data (2 indices per line segment).
-   * @private
-   */
-  #validateIndexSizes(indicesSolid, indicesWireframe, solidPrimitive, wireframePrimitive) {
-    _Geometry.#validateIndexSizeForPrimitive(indicesSolid, solidPrimitive, "solid");
-    _Geometry.#validateIndexSizeForPrimitive(indicesWireframe, wireframePrimitive, "wireframe");
-  }
-  /**
-   * Validates the index buffer length based on the primitive type.
-   *
-   * @param {Uint16Array | Uint32Array} indices - Index buffer.
-   * @param {string} primitive                  - Primitive type name.
-   * @param {string} label                      - Buffer label for error messages.
-   * @private
-   */
-  static #validateIndexSizeForPrimitive(indices, primitive, label) {
-    switch (primitive) {
-      case PRIMITIVE_TRIANGLES:
-        if (indices.length % GEOMETRY_LAYOUT.TRIANGLE_INDEX_COUNT !== GEOMETRY_BUFFER_LAYOUT.MODULO_ALIGNED_VALUE) {
-          throw new Error(`Geometry ${label} indices length must be a multiple of TRIANGLE_INDEX_COMPONENT_COUNT.`);
-        }
-        return;
-      case PRIMITIVE_LINES:
-        if (indices.length % GEOMETRY_LAYOUT.LINE_INDEX_COUNT !== GEOMETRY_BUFFER_LAYOUT.MODULO_ALIGNED_VALUE) {
-          throw new Error(`Geometry ${label} indices length must be a multiple of LINE_INDEX_COMPONENT_COUNT.`);
-        }
-        return;
-      case PRIMITIVE_LINE_STRIP:
-      case PRIMITIVE_LINE_LOOP:
-        if (indices.length < GEOMETRY_LIMITS.MIN_LINE_STRIP_INDEX_COUNT) {
-          throw new Error(`Geometry ${label} indices length must be at least ${GEOMETRY_LIMITS.MIN_LINE_STRIP_INDEX_COUNT}.`);
-        }
-        return;
-      case PRIMITIVE_POINTS:
-        return;
-      default:
-        throw new Error(GEOMETRY_ERRORS.INVALID_PRIMITIVE);
-    }
-  }
-  /**
-   * Validates primitive name.
-   *
-   * @param {string} value - Primitive name.
-   * @private
-   */
-  static #assertPrimitiveName(value) {
-    if (typeof value !== ECMASCRIPT_TYPEOF_RESULTS.STRING || !SUPPORTED_PRIMITIVES.has(value)) {
-      throw new TypeError(GEOMETRY_ERRORS.INVALID_PRIMITIVE);
-    }
-  }
-  /**
-   * Writes local AABB bounds into the provided buffers.
-   *
-   * @param {Float32Array} positions - Flat vertex positions [x, y, z].
-   * @param {Float32Array} outMin    - Output min buffer.
-   * @param {Float32Array} outMax    - Output max buffer.
-   * @private
-   */
-  static #writeBoundingBox(positions, outMin, outMax) {
-    if (positions.length === GEOMETRY_BUFFER_LAYOUT.POSITION_START_INDEX) {
-      outMin[MATH_VECTOR3_INDEXES.X] = GEOMETRY_BUFFER_LAYOUT.EMPTY_BOUND_COMPONENT;
-      outMin[MATH_VECTOR3_INDEXES.Y] = GEOMETRY_BUFFER_LAYOUT.EMPTY_BOUND_COMPONENT;
-      outMin[MATH_VECTOR3_INDEXES.Z] = GEOMETRY_BUFFER_LAYOUT.EMPTY_BOUND_COMPONENT;
-      outMax[MATH_VECTOR3_INDEXES.X] = GEOMETRY_BUFFER_LAYOUT.EMPTY_BOUND_COMPONENT;
-      outMax[MATH_VECTOR3_INDEXES.Y] = GEOMETRY_BUFFER_LAYOUT.EMPTY_BOUND_COMPONENT;
-      outMax[MATH_VECTOR3_INDEXES.Z] = GEOMETRY_BUFFER_LAYOUT.EMPTY_BOUND_COMPONENT;
-      return;
-    }
-    let minX = GEOMETRY_BUFFER_LAYOUT.BOUND_MIN_INIT;
-    let minY = GEOMETRY_BUFFER_LAYOUT.BOUND_MIN_INIT;
-    let minZ = GEOMETRY_BUFFER_LAYOUT.BOUND_MIN_INIT;
-    let maxX = GEOMETRY_BUFFER_LAYOUT.BOUND_MAX_INIT;
-    let maxY = GEOMETRY_BUFFER_LAYOUT.BOUND_MAX_INIT;
-    let maxZ = GEOMETRY_BUFFER_LAYOUT.BOUND_MAX_INIT;
-    for (let index = GEOMETRY_BUFFER_LAYOUT.POSITION_START_INDEX; index < positions.length; index += GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT) {
-      const x = positions[index + MATH_VECTOR3_INDEXES.X];
-      const y = positions[index + MATH_VECTOR3_INDEXES.Y];
-      const z = positions[index + MATH_VECTOR3_INDEXES.Z];
-      if (x < minX) {
-        minX = x;
-      }
-      if (y < minY) {
-        minY = y;
-      }
-      if (z < minZ) {
-        minZ = z;
-      }
-      if (x > maxX) {
-        maxX = x;
-      }
-      if (y > maxY) {
-        maxY = y;
-      }
-      if (z > maxZ) {
-        maxZ = z;
-      }
-    }
-    outMin[MATH_VECTOR3_INDEXES.X] = minX;
-    outMin[MATH_VECTOR3_INDEXES.Y] = minY;
-    outMin[MATH_VECTOR3_INDEXES.Z] = minZ;
-    outMax[MATH_VECTOR3_INDEXES.X] = maxX;
-    outMax[MATH_VECTOR3_INDEXES.Y] = maxY;
-    outMax[MATH_VECTOR3_INDEXES.Z] = maxZ;
-  }
-  /**
-   * Configures the VAO with position (and optional color/uv) attribute pointers.
-   *
-   * @private
-   */
-  #configureVertexArray() {
-    const webglContext = this.#webglContext;
-    webglContext.bindVertexArray(this.#vertexArrayObject);
-    this.#configureAttribute(
-      this.#positionBuffer,
-      GEOMETRY_BUFFER_LAYOUT.POSITION_ATTRIBUTE_LOCATION,
-      GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT
-    );
-    if (this.#colorBuffer) {
-      this.#configureAttribute(
-        this.#colorBuffer,
-        GEOMETRY_BUFFER_LAYOUT.COLOR_ATTRIBUTE_LOCATION,
-        GEOMETRY_LAYOUT.COLOR_COMPONENT_COUNT
-      );
-    }
-    if (this.#uvBuffer) {
-      this.#configureAttribute(
-        this.#uvBuffer,
-        GEOMETRY_BUFFER_LAYOUT.UV_ATTRIBUTE_LOCATION,
-        GEOMETRY_LAYOUT.UV_COMPONENT_COUNT
-      );
-    }
-    if (this.#normalBuffer) {
-      this.#configureAttribute(
-        this.#normalBuffer,
-        GEOMETRY_BUFFER_LAYOUT.NORMAL_ATTRIBUTE_LOCATION,
-        GEOMETRY_LAYOUT.NORMAL_COMPONENT_COUNT
-      );
-    }
-    webglContext.bindBuffer(webglContext.ELEMENT_ARRAY_BUFFER, this.#indexBufferSolid);
-    webglContext.bindVertexArray(null);
-  }
-  /**
-   * Connects one vertex buffer to its attribute location in the current VAO.
-   *
-   * @param {WebGLBuffer} buffer    - Attribute buffer.
-   * @param {number} location       - Shader attribute location.
-   * @param {number} componentCount - Components per vertex.
-   * @private
-   */
-  #configureAttribute(buffer, location, componentCount) {
-    const webglContext = this.#webglContext;
-    webglContext.bindBuffer(webglContext.ARRAY_BUFFER, buffer);
-    webglContext.enableVertexAttribArray(location);
-    webglContext.vertexAttribPointer(
-      location,
-      componentCount,
-      webglContext.FLOAT,
-      GEOMETRY_BUFFER_LAYOUT.ATTRIBUTE_NORMALIZED,
-      GEOMETRY_BUFFER_LAYOUT.ATTRIBUTE_NO_STRIDE,
-      GEOMETRY_BUFFER_LAYOUT.ATTRIBUTE_NO_OFFSET
-    );
-  }
-  /**
-   * @private
-   */
-  #assertNotDisposed() {
-    if (this.#isDisposed) {
-      throw new Error("Geometry has been disposed and can no longer be used.");
-    }
-  }
-};
-
-// core/geometry/generated-geometry.js
-var GeneratedGeometry = class extends Geometry {
-  /**
-   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
-   * @param {...*} args                           - Arguments passed to the subclass generator.
-   */
-  constructor(webglContext, ...args) {
-    const data = new.target.createGeometryData(...args);
-    super(
-      webglContext,
-      data.positions,
-      data.colors,
-      data.indicesSolid,
-      data.indicesWireframe,
-      data.uvs,
-      data.normals,
-      data.primitiveOptions
-    );
-  }
-  /**
-   * Generates CPU buffers before any GPU resources are created.
-   * Subclasses define their own input arguments.
-   *
-   * @returns {GeneratedGeometryData} - Buffers passed to `Geometry`.
-   * @throws {Error} When a subclass has not implemented the generator.
-   * @abstract
-   * @protected
-   */
-  static createGeometryData() {
-    throw new Error("GeneratedGeometry.createGeometryData must be implemented by a subclass.");
-  }
-};
-
-// core/constants/geometry-utils.js
-var GEOMETRY_COLORS = Object.freeze({
-  COMPONENT_COUNT: GEOMETRY_LAYOUT.COLOR_COMPONENT_COUNT,
-  AUTO_LENGTH: 0
-});
-var GEOMETRY_INDICES = Object.freeze({
-  MAX_UINT16_INDEX_VALUE: 65535,
-  VERTEX_COUNT_TO_MAX_INDEX_OFFSET: 1,
-  MIN_VERTEX_COUNT: 0,
-  FIRST_VERTEX_INDEX: 0,
-  SEQUENTIAL_INDEX_INCREMENT: 1,
-  TRIANGLE_INDEX_STRIDE: GEOMETRY_LAYOUT.TRIANGLE_INDEX_COUNT
-});
-var GEOMETRY_EDGE_KEY_SEPARATOR = ",";
-
-// core/geometry/geometry-utils.js
-var GeometryUtils = class _GeometryUtils {
-  /**
-   * Creates a per-vertex RGB buffer from a uniform color or an existing color buffer.
-   * A positive `expectedPerVertexLength` overrides the length derived from `vertexCount`.
-   *
-   * @param {number} vertexCount                   - Total vertex count.
-   * @param {Float32Array} colors                  - Uniform RGB color or per-vertex colors.
-   * @param {number} [expectedPerVertexLength = 0] - Optional explicit expected buffer length.
-   * @returns {Float32Array}                       - A new uniform-color buffer or the supplied per-vertex buffer.
-   * @throws {TypeError}                             When colors have an unsupported type or length.
-   */
-  static createColorsFromSpec(vertexCount, colors, expectedPerVertexLength = GEOMETRY_COLORS.AUTO_LENGTH) {
-    if (!(colors instanceof Float32Array)) {
-      throw new TypeError("GeometryUtils.createColorsFromSpec expects colors as a Float32Array.");
-    }
-    const colorConstants = GEOMETRY_COLORS;
-    const colorIndexes = GEOMETRY_COLOR_INDEXES;
-    const indexConstants = GEOMETRY_INDICES;
-    const perVertexLength = expectedPerVertexLength > colorConstants.AUTO_LENGTH ? expectedPerVertexLength : vertexCount * colorConstants.COMPONENT_COUNT;
-    if (colors.length === colorConstants.COMPONENT_COUNT) {
-      const colorBuffer = new Float32Array(perVertexLength);
-      for (let index = indexConstants.FIRST_VERTEX_INDEX; index < vertexCount; index += indexConstants.SEQUENTIAL_INDEX_INCREMENT) {
-        const baseIndex = index * colorConstants.COMPONENT_COUNT;
-        colorBuffer[baseIndex + colorIndexes.RED] = colors[colorIndexes.RED];
-        colorBuffer[baseIndex + colorIndexes.GREEN] = colors[colorIndexes.GREEN];
-        colorBuffer[baseIndex + colorIndexes.BLUE] = colors[colorIndexes.BLUE];
-      }
-      return colorBuffer;
-    }
-    if (colors.length === perVertexLength) {
-      return colors;
-    }
-    throw new TypeError(
-      "GeometryUtils.createColorsFromSpec expects colors length to be {uniform} (uniform) or {vertex} (per-vertex).".replace("{uniform}", String(colorConstants.COMPONENT_COUNT)).replace("{vertex}", String(perVertexLength))
-    );
-  }
-  /**
-   * Creates an index buffer using the smallest type required by the vertex count.
-   * The largest vertex index is `vertexCount - 1`.
-   *
-   * @param {number} vertexCount          - Total vertex count.
-   * @param {number[]} indices            - Index list.
-   * @returns {Uint16Array | Uint32Array} - A new typed index buffer.
-   * @throws {TypeError}                    When indices are not an ordinary array.
-   */
-  static createIndexArray(vertexCount, indices) {
-    if (!Array.isArray(indices)) {
-      throw new TypeError("GeometryUtils.createIndexArray expects indices as an array of numbers.");
-    }
-    const indexConstants = GEOMETRY_INDICES;
-    const requiresUint32 = vertexCount - indexConstants.VERTEX_COUNT_TO_MAX_INDEX_OFFSET > indexConstants.MAX_UINT16_INDEX_VALUE;
-    if (requiresUint32) {
-      return new Uint32Array(indices);
-    }
-    return new Uint16Array(indices);
-  }
-  /**
-   * Creates a sequential index buffer without an intermediate JavaScript array.
-   * The buffer contains every vertex index, from zero through `vertexCount - 1`.
-   *
-   * @param {number} vertexCount          - Total vertex count.
-   * @returns {Uint16Array | Uint32Array} - A new sequential index buffer.
-   * @throws {TypeError}                    When `vertexCount` is not a finite number.
-   * @throws {RangeError}                   When `vertexCount` is negative or non-integer.
-   */
-  static createSequentialIndexArray(vertexCount) {
-    if (typeof vertexCount !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(vertexCount)) {
-      throw new TypeError("GeometryUtils.createSequentialIndexArray expects vertexCount as a finite number.");
-    }
-    const indexConstants = GEOMETRY_INDICES;
-    if (!Number.isInteger(vertexCount) || vertexCount < indexConstants.MIN_VERTEX_COUNT) {
-      throw new RangeError("GeometryUtils.createSequentialIndexArray expects vertexCount as a non-negative integer.");
-    }
-    if (vertexCount === indexConstants.MIN_VERTEX_COUNT) {
-      return new Uint16Array(indexConstants.MIN_VERTEX_COUNT);
-    }
-    const requiresUint32 = vertexCount - indexConstants.VERTEX_COUNT_TO_MAX_INDEX_OFFSET > indexConstants.MAX_UINT16_INDEX_VALUE;
-    const indexArray = requiresUint32 ? new Uint32Array(vertexCount) : new Uint16Array(vertexCount);
-    for (let index = indexConstants.FIRST_VERTEX_INDEX; index < vertexCount; index += indexConstants.SEQUENTIAL_INDEX_INCREMENT) {
-      indexArray[index] = index;
-    }
-    return indexArray;
-  }
-  /**
-   * Creates a wireframe line index buffer from a solid triangle index buffer.
-   * Shared edges are included once, regardless of their direction in each triangle.
-   *
-   * @param {number} vertexCount                        - Total vertex count.
-   * @param {Uint16Array | Uint32Array} triangleIndices - Solid triangle indexes.
-   * @returns {Uint16Array | Uint32Array}               - Wireframe indexes, with two indexes per edge.
-   * @throws {TypeError}                                  When triangle indices have an unsupported type.
-   */
-  static createWireframeIndicesFromSolidIndices(vertexCount, triangleIndices) {
-    if (!(triangleIndices instanceof Uint16Array) && !(triangleIndices instanceof Uint32Array)) {
-      throw new TypeError("GeometryUtils.createWireframeIndicesFromSolidIndices expects indices as Uint16Array or Uint32Array.");
-    }
-    const indexConstants = GEOMETRY_INDICES;
-    const triangleIndexes = GEOMETRY_TRIANGLE_INDEXES;
-    const edgeSet = /* @__PURE__ */ new Set();
-    const lines = [];
-    for (let index = indexConstants.FIRST_VERTEX_INDEX; index < triangleIndices.length; index += indexConstants.TRIANGLE_INDEX_STRIDE) {
-      const firstVertexIndex = triangleIndices[index + triangleIndexes.FIRST];
-      const secondVertexIndex = triangleIndices[index + triangleIndexes.SECOND];
-      const thirdVertexIndex = triangleIndices[index + triangleIndexes.THIRD];
-      _GeometryUtils.#addEdge(edgeSet, lines, firstVertexIndex, secondVertexIndex);
-      _GeometryUtils.#addEdge(edgeSet, lines, secondVertexIndex, thirdVertexIndex);
-      _GeometryUtils.#addEdge(edgeSet, lines, thirdVertexIndex, firstVertexIndex);
-    }
-    return _GeometryUtils.createIndexArray(vertexCount, lines);
-  }
-  /**
-   * Floors a finite segment count and checks the minimum required by a geometry.
-   *
-   * @param {number} value        - Requested segment count.
-   * @param {string} optionName   - Option name included in errors.
-   * @param {number} minimumValue - Minimum supported count.
-   * @param {string} geometryName - Geometry class name included in errors.
-   * @returns {number}            - Validated integer segment count.
-   * @throws {TypeError}            When the value is not a finite number.
-   * @throws {RangeError}           When the rounded count is below the minimum.
-   */
-  static normalizeSegmentCount(value, optionName, minimumValue, geometryName) {
-    if (typeof value !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(value)) {
-      throw new TypeError(`${geometryName} expects ${optionName} as a finite number.`);
-    }
-    const segmentCount = Math.floor(value);
-    if (segmentCount < minimumValue) {
-      throw new RangeError(`${geometryName} expects ${optionName} to be >= ${minimumValue}.`);
-    }
-    return segmentCount;
-  }
-  /**
-   * Adds an undirected edge to the line list, if it has not already been added.
-   * Stores the smaller vertex index first so reversed edges have the same key.
-   *
-   * @param {Set<string>} edgeSet - Keys of edges already added to the buffer.
-   * @param {number[]} lines      - Output line index list.
-   * @param {number} indexA       - First vertex index.
-   * @param {number} indexB       - Second vertex index.
-   * @private
-   */
-  static #addEdge(edgeSet, lines, indexA, indexB) {
-    const minVertexIndex = Math.min(indexA, indexB);
-    const maxVertexIndex = Math.max(indexA, indexB);
-    const edgeKey = String(minVertexIndex) + GEOMETRY_EDGE_KEY_SEPARATOR + String(maxVertexIndex);
-    if (edgeSet.has(edgeKey)) {
-      return;
-    }
-    edgeSet.add(edgeKey);
-    lines.push(minVertexIndex, maxVertexIndex);
-  }
-  /**
-   * Appends triangles for a rectangular vertex grid in row order.
-   * Dimensions and offsets come from normalized geometry options.
-   *
-   * @param {number[]} indices          - Output triangle indexes.
-   * @param {number} columnSegments     - Number of cells per row.
-   * @param {number} rowSegments        - Number of cell rows.
-   * @param {number} [vertexOffset = 0] - First vertex in the grid.
-   * @param {boolean} [reverse = false] - Whether to reverse each triangle's winding.
-   */
-  static appendGridTriangleIndices(indices, columnSegments, rowSegments, vertexOffset = GEOMETRY_INDICES.FIRST_VERTEX_INDEX, reverse = false) {
-    const firstIndex = GEOMETRY_INDICES.FIRST_VERTEX_INDEX;
-    const increment = GEOMETRY_INDICES.SEQUENTIAL_INDEX_INCREMENT;
-    const rowVertexCount = columnSegments + GEOMETRY_GRID.VERTEX_INCREMENT;
-    const nextOffset = GEOMETRY_GRID.NEXT_VERTEX_OFFSET;
-    for (let rowIndex = firstIndex; rowIndex < rowSegments; rowIndex += increment) {
-      for (let columnIndex = firstIndex; columnIndex < columnSegments; columnIndex += increment) {
-        const topLeft = vertexOffset + rowIndex * rowVertexCount + columnIndex;
-        const topRight = topLeft + nextOffset;
-        const bottomLeft = topLeft + rowVertexCount;
-        const bottomRight = bottomLeft + nextOffset;
-        if (reverse) {
-          indices.push(topLeft, topRight, bottomLeft);
-          indices.push(topRight, bottomRight, bottomLeft);
-        } else {
-          indices.push(topLeft, bottomLeft, topRight);
-          indices.push(topRight, bottomLeft, bottomRight);
-        }
-      }
-    }
-  }
-};
-
-// core/geometry/custom-geometry.js
-var CustomGeometry = class _CustomGeometry extends GeneratedGeometry {
-  /**
-   * @param {CustomGeometryOptions} options - Geometry buffers.
-   * @returns {GeneratedGeometryData}       - Generated CPU buffers.
-   * @protected
-   */
-  static createGeometryData(options = {}) {
-    if (options === null || typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(options)) {
-      throw new TypeError("CustomGeometry expects options as a plain object.");
-    }
-    const {
-      positions,
-      indices,
-      wireframeIndices = GEOMETRY_DEFAULTS.WIREFRAME_INDICES,
-      colors = GEOMETRY_DEFAULTS.COLORS,
-      uvs = GEOMETRY_DEFAULTS.UVS,
-      normals = GEOMETRY_DEFAULTS.NORMALS
-    } = options;
-    if (!(positions instanceof Float32Array)) {
-      throw new TypeError("CustomGeometry expects positions as Float32Array.");
-    }
-    if (positions.length % GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT !== MATH_COMMON_VALUES.ZERO) {
-      throw new RangeError("CustomGeometry expects positions length to be a multiple of 3.");
-    }
-    const vertexCount = positions.length / GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT;
-    const solidIndexBuffer = _CustomGeometry.#normalizeIndices(vertexCount, indices, "indices");
-    const wireIndexBuffer = _CustomGeometry.#normalizeWireframeIndices(vertexCount, solidIndexBuffer, wireframeIndices);
-    const colorBuffer = _CustomGeometry.#normalizeColors(vertexCount, colors);
-    const uvBuffer = _CustomGeometry.#normalizeOptionalFloat32Array(uvs, "uvs");
-    const normalBuffer = _CustomGeometry.#normalizeOptionalFloat32Array(normals, "normals");
-    return {
-      positions,
-      colors: colorBuffer,
-      indicesSolid: solidIndexBuffer,
-      indicesWireframe: wireIndexBuffer,
-      uvs: uvBuffer,
-      normals: normalBuffer
-    };
-  }
-  /**
-   * Normalizes solid indices input to a typed array.
-   *
-   * @param {number} vertexCount                           - Total vertex count.
-   * @param {number[] | Uint16Array | Uint32Array} indices - Input indices.
-   * @param {string} optionName                            - Option name for error reporting.
-   * @returns {Uint16Array | Uint32Array}
-   * @private
-   */
-  static #normalizeIndices(vertexCount, indices, optionName) {
-    if (Array.isArray(indices)) {
-      return GeometryUtils.createIndexArray(vertexCount, indices);
-    }
-    if (indices instanceof Uint16Array || indices instanceof Uint32Array) {
-      return indices;
-    }
-    throw new TypeError(`CustomGeometry expects ${optionName} as an array, Uint16Array or Uint32Array.`);
-  }
-  /**
-   * Normalizes wireframe indices input.
-   *
-   * @param {number} vertexCount                                           - Total vertex count.
-   * @param {Uint16Array | Uint32Array} solidIndices                       - Solid triangle indices.
-   * @param {number[] | Uint16Array | Uint32Array | null} wireframeIndices - Wireframe indices.
-   * @returns {Uint16Array | Uint32Array}
-   * @private
-   */
-  static #normalizeWireframeIndices(vertexCount, solidIndices, wireframeIndices) {
-    if (wireframeIndices === null || wireframeIndices === void 0) {
-      return GeometryUtils.createWireframeIndicesFromSolidIndices(vertexCount, solidIndices);
-    }
-    if (Array.isArray(wireframeIndices)) {
-      return GeometryUtils.createIndexArray(vertexCount, wireframeIndices);
-    }
-    if (wireframeIndices instanceof Uint16Array || wireframeIndices instanceof Uint32Array) {
-      return wireframeIndices;
-    }
-    throw new TypeError("CustomGeometry expects wireframeIndices as an array, Uint16Array, Uint32Array or null.");
-  }
-  /**
-   * Normalizes optional colors input.
-   *
-   * @param {number} vertexCount         - Total vertex count.
-   * @param {Float32Array | null} colors - Colors input.
-   * @returns {Float32Array | null}
-   * @private
-   */
-  static #normalizeColors(vertexCount, colors) {
-    if (colors === null || colors === void 0) {
-      return null;
-    }
-    if (!(colors instanceof Float32Array)) {
-      throw new TypeError("CustomGeometry expects colors as Float32Array or null.");
-    }
-    return GeometryUtils.createColorsFromSpec(vertexCount, colors);
-  }
-  /**
-   * Normalizes optional float arrays.
-   *
-   * @param {Float32Array | null} value - Buffer value.
-   * @param {string} optionName         - Option name for error reporting.
-   * @returns {Float32Array | null}
-   * @private
-   */
-  static #normalizeOptionalFloat32Array(value, optionName) {
-    if (value === null || value === void 0) {
-      return null;
-    }
-    if (!(value instanceof Float32Array)) {
-      throw new TypeError(`CustomGeometry expects ${optionName} as Float32Array or null.`);
-    }
-    return value;
-  }
-};
-
-// core/constants/box-geometry.js
-var BOX_DEFAULTS = Object.freeze({
-  SIZE: 1,
-  SEGMENT_COUNT: 1
-});
-var BOX_LAYOUT = Object.freeze({
-  FACE_COUNT: 6,
-  COLORS_PER_FACE_LENGTH: 6 * GEOMETRY_LAYOUT.COLOR_COMPONENT_COUNT
-});
-var BOX_LIMITS = Object.freeze({ MIN_SEGMENT_COUNT: 1 });
-var BOX_FACES = Object.freeze([
-  // Front (+Z)
-  Object.freeze({
-    axisU: GEOMETRY_DIRECTIONS.POSITIVE_X,
-    axisV: GEOMETRY_DIRECTIONS.POSITIVE_Y,
-    normal: GEOMETRY_DIRECTIONS.POSITIVE_Z,
-    fixedDimension: "depth",
-    sizeU: "width",
-    sizeV: "height",
-    segmentsU: "widthSegments",
-    segmentsV: "heightSegments"
-  }),
-  // Back (-Z)
-  Object.freeze({
-    axisU: GEOMETRY_DIRECTIONS.NEGATIVE_X,
-    axisV: GEOMETRY_DIRECTIONS.POSITIVE_Y,
-    normal: GEOMETRY_DIRECTIONS.NEGATIVE_Z,
-    fixedDimension: "depth",
-    sizeU: "width",
-    sizeV: "height",
-    segmentsU: "widthSegments",
-    segmentsV: "heightSegments"
-  }),
-  // Top (+Y)
-  Object.freeze({
-    axisU: GEOMETRY_DIRECTIONS.POSITIVE_X,
-    axisV: GEOMETRY_DIRECTIONS.NEGATIVE_Z,
-    normal: GEOMETRY_DIRECTIONS.POSITIVE_Y,
-    fixedDimension: "height",
-    sizeU: "width",
-    sizeV: "depth",
-    segmentsU: "widthSegments",
-    segmentsV: "depthSegments"
-  }),
-  // Bottom (-Y)
-  Object.freeze({
-    axisU: GEOMETRY_DIRECTIONS.POSITIVE_X,
-    axisV: GEOMETRY_DIRECTIONS.POSITIVE_Z,
-    normal: GEOMETRY_DIRECTIONS.NEGATIVE_Y,
-    fixedDimension: "height",
-    sizeU: "width",
-    sizeV: "depth",
-    segmentsU: "widthSegments",
-    segmentsV: "depthSegments"
-  }),
-  // Right (+X)
-  Object.freeze({
-    axisU: GEOMETRY_DIRECTIONS.NEGATIVE_Z,
-    axisV: GEOMETRY_DIRECTIONS.POSITIVE_Y,
-    normal: GEOMETRY_DIRECTIONS.POSITIVE_X,
-    fixedDimension: "width",
-    sizeU: "depth",
-    sizeV: "height",
-    segmentsU: "depthSegments",
-    segmentsV: "heightSegments"
-  }),
-  // Left (-X)
-  Object.freeze({
-    axisU: GEOMETRY_DIRECTIONS.POSITIVE_Z,
-    axisV: GEOMETRY_DIRECTIONS.POSITIVE_Y,
-    normal: GEOMETRY_DIRECTIONS.NEGATIVE_X,
-    fixedDimension: "width",
-    sizeU: "depth",
-    sizeV: "height",
-    segmentsU: "depthSegments",
-    segmentsV: "heightSegments"
-  })
-]);
-
-// core/geometry/box-geometry.js
-var BoxGeometry = class _BoxGeometry extends GeneratedGeometry {
-  /**
-   * Normalizes constructor input to a `BoxGeometryOptions` object.
-   *
-   * @param {BoxGeometryOptions | number} optionsOrSize - Options object or numeric size.
-   * @returns {Required<BoxGeometryOptions>}            - Normalized options.
-   * @private
-   */
-  static #normalizeOptions(optionsOrSize) {
-    if (typeof optionsOrSize === ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
-      return {
-        size: optionsOrSize,
-        width: optionsOrSize,
-        height: optionsOrSize,
-        depth: optionsOrSize,
-        widthSegments: BOX_DEFAULTS.SEGMENT_COUNT,
-        heightSegments: BOX_DEFAULTS.SEGMENT_COUNT,
-        depthSegments: BOX_DEFAULTS.SEGMENT_COUNT,
-        colors: DEFAULT_VERTEX_COLOR
-      };
-    }
-    if (optionsOrSize === null || typeof optionsOrSize !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT) {
-      throw new TypeError("BoxGeometry expects options as an object or a number.");
-    }
-    const {
-      size = BOX_DEFAULTS.SIZE,
-      width = size,
-      height = size,
-      depth = size,
-      widthSegments = BOX_DEFAULTS.SEGMENT_COUNT,
-      heightSegments = BOX_DEFAULTS.SEGMENT_COUNT,
-      depthSegments = BOX_DEFAULTS.SEGMENT_COUNT,
-      colors = DEFAULT_VERTEX_COLOR
-    } = optionsOrSize;
-    if (typeof width !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || typeof height !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || typeof depth !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
-      throw new TypeError("BoxGeometry expects width, height or depth as numbers.");
-    }
-    if (!Number.isFinite(width) || !Number.isFinite(height) || !Number.isFinite(depth)) {
-      throw new RangeError("BoxGeometry expects finite width, height or depth.");
-    }
-    if (!(colors instanceof Float32Array)) {
-      throw new TypeError("BoxGeometry expects colors as a Float32Array.");
-    }
-    return {
-      size,
-      width,
-      height,
-      depth,
-      widthSegments: GeometryUtils.normalizeSegmentCount(widthSegments, "widthSegments", BOX_LIMITS.MIN_SEGMENT_COUNT, "BoxGeometry"),
-      heightSegments: GeometryUtils.normalizeSegmentCount(heightSegments, "heightSegments", BOX_LIMITS.MIN_SEGMENT_COUNT, "BoxGeometry"),
-      depthSegments: GeometryUtils.normalizeSegmentCount(depthSegments, "depthSegments", BOX_LIMITS.MIN_SEGMENT_COUNT, "BoxGeometry"),
-      colors
-    };
-  }
-  /**
-   * Generates vertex and index buffers from construction options.
-   *
-   * @param {BoxGeometryOptions | number} [options] - Geometry options.
-   * @returns {BoxGeometryData}                     - Generated CPU buffers.
-   * @protected
-   */
-  static createGeometryData(options = {}) {
-    const normalized = _BoxGeometry.#normalizeOptions(options);
-    const faces = _BoxGeometry.#createFaces(normalized);
-    const positions = [];
-    const normals = [];
-    const uvs = [];
-    const faceVertexCounts = [];
-    const indicesSolid = [];
-    let vertexOffset = MATH_COMMON_VALUES.ZERO;
-    for (let faceIndex = MATH_COMMON_VALUES.ZERO; faceIndex < faces.length; faceIndex += MATH_COMMON_VALUES.UNIT) {
-      const face = faces[faceIndex];
-      const localVertexCount = _BoxGeometry.#appendFaceGrid(
-        positions,
-        normals,
-        uvs,
-        indicesSolid,
-        vertexOffset,
-        face
-      );
-      faceVertexCounts.push(localVertexCount);
-      vertexOffset += localVertexCount;
-    }
-    const vertexCount = vertexOffset;
-    const colors = _BoxGeometry.#createColors(normalized.colors, vertexCount, faceVertexCounts);
-    const indicesSolidTyped = GeometryUtils.createIndexArray(vertexCount, indicesSolid);
-    const indicesWireframe = GeometryUtils.createWireframeIndicesFromSolidIndices(vertexCount, indicesSolidTyped);
-    return {
-      positions: new Float32Array(positions),
-      normals: new Float32Array(normals),
-      uvs: new Float32Array(uvs),
-      colors,
-      indicesSolid: indicesSolidTyped,
-      indicesWireframe
-    };
-  }
-  /**
-   * Appends a single face grid to the output buffers.
-   *
-   * @param {number[]} positions     - Output positions.
-   * @param {number[]} normals       - Output normals.
-   * @param {number[]} uvs           - Output UVs.
-   * @param {number[]} indicesSolid  - Output solid indices (triangles).
-   * @param {number} vertexOffset    - Starting vertex index for this face.
-   * @param {BoxFaceDefinition} face - Face definition.
-   * @returns {number}               - Number of vertices appended for this face.
-   * @private
-   */
-  static #appendFaceGrid(positions, normals, uvs, indicesSolid, vertexOffset, face) {
-    const centerOffset = GEOMETRY_GRID.CENTER_OFFSET;
-    const xComponentIndex = MATH_VECTOR3_INDEXES.X;
-    const yComponentIndex = MATH_VECTOR3_INDEXES.Y;
-    const zComponentIndex = MATH_VECTOR3_INDEXES.Z;
-    const segmentsU = face.segmentsU;
-    const segmentsV = face.segmentsV;
-    const uVertexCount = segmentsU + GEOMETRY_GRID.VERTEX_INCREMENT;
-    const vVertexCount = segmentsV + GEOMETRY_GRID.VERTEX_INCREMENT;
-    for (let vIndex = MATH_COMMON_VALUES.ZERO; vIndex < vVertexCount; vIndex += MATH_COMMON_VALUES.UNIT) {
-      const vNormalized = vIndex / segmentsV;
-      const vLocalOffset = (vNormalized - centerOffset) * face.sizeV;
-      for (let uIndex = MATH_COMMON_VALUES.ZERO; uIndex < uVertexCount; uIndex += MATH_COMMON_VALUES.UNIT) {
-        const uNormalized = uIndex / segmentsU;
-        const uLocalOffset = (uNormalized - centerOffset) * face.sizeU;
-        const positionX = face.axisU[xComponentIndex] * uLocalOffset + face.axisV[xComponentIndex] * vLocalOffset + face.normal[xComponentIndex] * face.fixed;
-        const positionY = face.axisU[yComponentIndex] * uLocalOffset + face.axisV[yComponentIndex] * vLocalOffset + face.normal[yComponentIndex] * face.fixed;
-        const positionZ = face.axisU[zComponentIndex] * uLocalOffset + face.axisV[zComponentIndex] * vLocalOffset + face.normal[zComponentIndex] * face.fixed;
-        positions.push(positionX, positionY, positionZ);
-        normals.push(face.normal[xComponentIndex], face.normal[yComponentIndex], face.normal[zComponentIndex]);
-        uvs.push(uNormalized, GEOMETRY_UV.V_FLIP_BASE - vNormalized);
-      }
-    }
-    GeometryUtils.appendGridTriangleIndices(indicesSolid, segmentsU, segmentsV, vertexOffset, true);
-    return uVertexCount * vVertexCount;
-  }
-  /**
-   * Creates a per-vertex color buffer for the final vertex count.
-   *
-   * @param {Float32Array} colorsSpec   - Color specification.
-   * @param {number} vertexCount        - Total vertex count.
-   * @param {number[]} faceVertexCounts - Vertex count for each face, in face order.
-   * @returns {Float32Array}            - Per-vertex RGB buffer.
-   * @private
-   */
-  static #createColors(colorsSpec, vertexCount, faceVertexCounts) {
-    const colorComponentCount = GEOMETRY_LAYOUT.COLOR_COMPONENT_COUNT;
-    const redIndex = GEOMETRY_COLOR_INDEXES.RED;
-    const greenIndex = GEOMETRY_COLOR_INDEXES.GREEN;
-    const blueIndex = GEOMETRY_COLOR_INDEXES.BLUE;
-    if (colorsSpec.length === BOX_LAYOUT.COLORS_PER_FACE_LENGTH) {
-      const colorBuffer = new Float32Array(vertexCount * colorComponentCount);
-      let vertexBase = MATH_COMMON_VALUES.ZERO;
-      for (let faceIndex = MATH_COMMON_VALUES.ZERO; faceIndex < BOX_LAYOUT.FACE_COUNT; faceIndex += MATH_COMMON_VALUES.UNIT) {
-        const faceVertexCount = faceVertexCounts[faceIndex];
-        const faceColorBase = faceIndex * colorComponentCount;
-        const red = colorsSpec[faceColorBase + redIndex];
-        const green = colorsSpec[faceColorBase + greenIndex];
-        const blue = colorsSpec[faceColorBase + blueIndex];
-        for (let i = MATH_COMMON_VALUES.ZERO; i < faceVertexCount; i += MATH_COMMON_VALUES.UNIT) {
-          const destinationComponentOffset = (vertexBase + i) * colorComponentCount;
-          colorBuffer[destinationComponentOffset + redIndex] = red;
-          colorBuffer[destinationComponentOffset + greenIndex] = green;
-          colorBuffer[destinationComponentOffset + blueIndex] = blue;
-        }
-        vertexBase += faceVertexCount;
-      }
-      return colorBuffer;
-    }
-    return GeometryUtils.createColorsFromSpec(vertexCount, colorsSpec);
-  }
-  /**
-   * Describes the six outward-facing box grids in their existing face order.
-   *
-   * @param {Required<BoxGeometryOptions>} normalized - Normalized geometry options.
-   * @returns {BoxFaceDefinition[]}
-   * @private
-   */
-  static #createFaces(normalized) {
-    const faces = [];
-    for (const definition of BOX_FACES) {
-      faces.push({
-        axisU: definition.axisU,
-        axisV: definition.axisV,
-        normal: definition.normal,
-        fixed: normalized[definition.fixedDimension] / GEOMETRY_SIZES.HALF_SIZE_DIVISOR,
-        sizeU: normalized[definition.sizeU],
-        sizeV: normalized[definition.sizeV],
-        segmentsU: normalized[definition.segmentsU],
-        segmentsV: normalized[definition.segmentsV]
-      });
-    }
-    return faces;
   }
 };
 
@@ -4403,6 +8474,121 @@ var PyramidGeometry = class _PyramidGeometry extends GeneratedGeometry {
   }
 };
 
+// core/geometry/custom-geometry.js
+var CustomGeometry = class _CustomGeometry extends GeneratedGeometry {
+  /**
+   * @param {CustomGeometryOptions} options - Geometry buffers.
+   * @returns {GeneratedGeometryData}       - Generated CPU buffers.
+   * @protected
+   */
+  static createGeometryData(options = {}) {
+    if (options === null || typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(options)) {
+      throw new TypeError("CustomGeometry expects options as a plain object.");
+    }
+    const {
+      positions,
+      indices,
+      wireframeIndices = GEOMETRY_DEFAULTS.WIREFRAME_INDICES,
+      colors = GEOMETRY_DEFAULTS.COLORS,
+      uvs = GEOMETRY_DEFAULTS.UVS,
+      normals = GEOMETRY_DEFAULTS.NORMALS
+    } = options;
+    if (!(positions instanceof Float32Array)) {
+      throw new TypeError("CustomGeometry expects positions as Float32Array.");
+    }
+    if (positions.length % GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT !== MATH_COMMON_VALUES.ZERO) {
+      throw new RangeError("CustomGeometry expects positions length to be a multiple of 3.");
+    }
+    const vertexCount = positions.length / GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT;
+    const solidIndexBuffer = _CustomGeometry.#normalizeIndices(vertexCount, indices, "indices");
+    const wireIndexBuffer = _CustomGeometry.#normalizeWireframeIndices(vertexCount, solidIndexBuffer, wireframeIndices);
+    const colorBuffer = _CustomGeometry.#normalizeColors(vertexCount, colors);
+    const uvBuffer = _CustomGeometry.#normalizeOptionalFloat32Array(uvs, "uvs");
+    const normalBuffer = _CustomGeometry.#normalizeOptionalFloat32Array(normals, "normals");
+    return {
+      positions,
+      colors: colorBuffer,
+      indicesSolid: solidIndexBuffer,
+      indicesWireframe: wireIndexBuffer,
+      uvs: uvBuffer,
+      normals: normalBuffer
+    };
+  }
+  /**
+   * Normalizes solid indices input to a typed array.
+   *
+   * @param {number} vertexCount                           - Total vertex count.
+   * @param {number[] | Uint16Array | Uint32Array} indices - Input indices.
+   * @param {string} optionName                            - Option name for error reporting.
+   * @returns {Uint16Array | Uint32Array}
+   * @private
+   */
+  static #normalizeIndices(vertexCount, indices, optionName) {
+    if (Array.isArray(indices)) {
+      return GeometryUtils.createIndexArray(vertexCount, indices);
+    }
+    if (indices instanceof Uint16Array || indices instanceof Uint32Array) {
+      return indices;
+    }
+    throw new TypeError(`CustomGeometry expects ${optionName} as an array, Uint16Array or Uint32Array.`);
+  }
+  /**
+   * Normalizes wireframe indices input.
+   *
+   * @param {number} vertexCount                                           - Total vertex count.
+   * @param {Uint16Array | Uint32Array} solidIndices                       - Solid triangle indices.
+   * @param {number[] | Uint16Array | Uint32Array | null} wireframeIndices - Wireframe indices.
+   * @returns {Uint16Array | Uint32Array}
+   * @private
+   */
+  static #normalizeWireframeIndices(vertexCount, solidIndices, wireframeIndices) {
+    if (wireframeIndices === null || wireframeIndices === void 0) {
+      return GeometryUtils.createWireframeIndicesFromSolidIndices(vertexCount, solidIndices);
+    }
+    if (Array.isArray(wireframeIndices)) {
+      return GeometryUtils.createIndexArray(vertexCount, wireframeIndices);
+    }
+    if (wireframeIndices instanceof Uint16Array || wireframeIndices instanceof Uint32Array) {
+      return wireframeIndices;
+    }
+    throw new TypeError("CustomGeometry expects wireframeIndices as an array, Uint16Array, Uint32Array or null.");
+  }
+  /**
+   * Normalizes optional colors input.
+   *
+   * @param {number} vertexCount         - Total vertex count.
+   * @param {Float32Array | null} colors - Colors input.
+   * @returns {Float32Array | null}
+   * @private
+   */
+  static #normalizeColors(vertexCount, colors) {
+    if (colors === null || colors === void 0) {
+      return null;
+    }
+    if (!(colors instanceof Float32Array)) {
+      throw new TypeError("CustomGeometry expects colors as Float32Array or null.");
+    }
+    return GeometryUtils.createColorsFromSpec(vertexCount, colors);
+  }
+  /**
+   * Normalizes optional float arrays.
+   *
+   * @param {Float32Array | null} value - Buffer value.
+   * @param {string} optionName         - Option name for error reporting.
+   * @returns {Float32Array | null}
+   * @private
+   */
+  static #normalizeOptionalFloat32Array(value, optionName) {
+    if (value === null || value === void 0) {
+      return null;
+    }
+    if (!(value instanceof Float32Array)) {
+      throw new TypeError(`CustomGeometry expects ${optionName} as Float32Array or null.`);
+    }
+    return value;
+  }
+};
+
 // core/constants/heightmap-geometry.js
 var HEIGHTMAP_SAMPLING = Object.freeze({
   NEAREST: "nearest",
@@ -5307,1348 +9493,6 @@ var TubeLineGeometry = class _TubeLineGeometry extends GeneratedGeometry {
   }
 };
 
-// core/exception-messages/shader-program.js
-var SHADER_PROGRAM_EXCEPTION_MESSAGES = Object.freeze({
-  CONTEXT_TYPE: "`ShaderProgram` expects a `WebGL2RenderingContext`.",
-  SOURCE_TYPE: "`ShaderProgram` expects vertex and fragment source as strings.",
-  ATTRIBUTE_NAME_TYPE: "`ShaderProgram.getAttribLocation` expects attribute name as a string.",
-  UNIFORM_NAME_TYPE: "`ShaderProgram.#getUniformLocation` expects a string name.",
-  FLOAT_NAME_TYPE: "`ShaderProgram.setFloat` expects uniform name as a string.",
-  FLOAT_VALUE_TYPE: "`ShaderProgram.setFloat` expects value as a number.",
-  INT_NAME_TYPE: "`ShaderProgram.setInt` expects uniform name as a string.",
-  INT_VALUE_TYPE: "`ShaderProgram.setInt` expects an integer value.",
-  TEXTURE_NAME_TYPE: "`ShaderProgram.setTexture2D` expects uniform name as a string.",
-  TEXTURE_TYPE: "`ShaderProgram.setTexture2D` expects texture as Texture2D.",
-  TEXTURE_UNIT_INDEX: "`ShaderProgram.setTexture2D` expects textureUnitIndex as a non-negative integer.",
-  VECTOR2_NAME_TYPE: "`ShaderProgram.setVector2` expects uniform name as a string.",
-  VECTOR2_TYPE: "`ShaderProgram.setVector2` expects a number[] or Float32Array.",
-  VECTOR2_LENGTH: "`ShaderProgram.setVector2` expects exactly 2 components.",
-  VECTOR3_NAME_TYPE: "`ShaderProgram.setVector3` expects uniform name as a string.",
-  VECTOR3_TYPE: "`ShaderProgram.setVector3` expects a number[] or Float32Array.",
-  VECTOR3_LENGTH: "`ShaderProgram.setVector3` expects exactly 3 components.",
-  VECTOR4_NAME_TYPE: "`ShaderProgram.setVector4` expects uniform name as a string.",
-  VECTOR4_TYPE: "`ShaderProgram.setVector4` expects a number[] or `Float32Array`.",
-  VECTOR4_LENGTH: "`ShaderProgram.setVector4` expects exactly 4 components.",
-  MATRIX4_NAME_TYPE: "`ShaderProgram.setMatrix4` expects uniform name as a string.",
-  MATRIX4_TYPE: "`ShaderProgram.setMatrix4` expects a 4x4 Float32Array.",
-  DISPOSED: "`ShaderProgram` has been disposed and can no longer be used.",
-  PROGRAM_CREATION: "Failed to create WebGL program.",
-  SHADER_CREATION: "Failed to create the WebGL shader.",
-  UNKNOWN_LINK_ERROR: "Unknown program link error",
-  UNKNOWN_COMPILE_ERROR: "Unknown shader compilation error",
-  ATTRIBUTE_NOT_FOUND: (name) => `Attribute "${name}" not found in shader program.`,
-  UNIFORM_NOT_FOUND: (name) => `Uniform "${name}" not found in shader program.`,
-  PROGRAM_LINK: (infoLog) => `Failed to link program: ${infoLog}`,
-  SHADER_COMPILE: (infoLog) => `Failed to compile shader: ${infoLog}`
-});
-
-// core/constants/shader-program.js
-var SHADER_PROGRAM_LAYOUT = Object.freeze({
-  VECTOR2_ELEMENT_COUNT: 2,
-  VECTOR4_ELEMENT_COUNT: 4
-});
-var SHADER_PROGRAM_DEFAULTS = Object.freeze({
-  TEXTURE_UNIT_INDEX: 0,
-  MATRIX_TRANSPOSE: false
-});
-var SHADER_PROGRAM_LIMITS = Object.freeze({
-  ATTRIBUTE_LOCATION_NOT_FOUND: -1,
-  MIN_TEXTURE_UNIT_INDEX: 0
-});
-
-// core/exception-messages/texture2d.js
-var TEXTURE2D_EXCEPTION_MESSAGES = Object.freeze({
-  EXPECTS_WEBGL2_CONTEXT: "`Texture2D` expects `WebGL2RenderingContext`.",
-  EXPECTS_OPTIONS_OBJECT: "`Texture2D` expects options as an object.",
-  EXPECTS_FLIPY_BOOLEAN: "`Texture2D` expects `options.flipY` as boolean.",
-  FAILED_CREATE_TEXTURE: "Failed to create `WebGLTexture`.",
-  EXPECTS_WRAP_S_ENUM: "`Texture2D` expects `options.wrapS` as the valid WebGL wrap mode.",
-  EXPECTS_WRAP_T_ENUM: "`Texture2D` expects `options.wrapT` as the valid WebGL wrap mode.",
-  EXPECTS_MIN_FILTER_ENUM: "`Texture2D` expects `options.minFilter` as the valid WebGL min filter.",
-  EXPECTS_MAG_FILTER_ENUM: "`Texture2D` expects `options.magFilter` as the valid WebGL mag filter.",
-  EXPECTS_MIPMAP_POLICY: "`Texture2D` expects `options.mipmapPolicy` as the valid mipmap policy.",
-  MIPMAP_POLICY_CONFLICT: "`Texture2D` cannot use the mipmap min filter, when mipmap policy is NONE.",
-  MIPMAP_AUTO_POT_REQUIRED_FOR_MIPMAP_FILTER: "`Texture2D` cannot apply a mipmap min filter with the auto policy for a `non power-of-two` texture. Use `MIPMAP_POLICY_ALWAYS` or the non-mipmap min filter.",
-  EXPECTS_SAMPLER_OPTIONS_OBJECT: "`Texture2D.setSamplerParams` expects options as an object.",
-  EXPECTS_TEXTURE_UNIT_INDEX: "`Texture2D.bind` expects `textureUnitIndex` as a non-negative integer.",
-  EXPECTS_URL_STRING: "`Texture2D.loadFromUrl` expects url as a non-empty string.",
-  INSTANCE_DISPOSED: "`Texture2D` instance is disposed.",
-  EXPECTS_LOAD_OPTIONS_OBJECT: "`Texture2D.loadFromUrl` expects options as an object.",
-  EXPECTS_CROSS_ORIGIN: "`Texture2D.loadFromUrl` expects `options.crossOrigin` as `anonymous`, `use-credentials` or null.",
-  FAILED_READ_MAX_TEXTURE_UNITS: "Failed to read WebGL `MAX_COMBINED_TEXTURE_IMAGE_UNITS`.",
-  TEXTURE_UNIT_INDEX_OUT_OF_RANGE: (maximumIndex) => `\`Texture2D.bind\` texture unit index is out of range. Max allowed index is ${maximumIndex}.`,
-  FAILED_LOAD_IMAGE: (url) => `Failed to load the texture image: ${url}`
-});
-
-// core/constants/texture2d.js
-var TEXTURE2D_MIPMAP_POLICIES = Object.freeze({
-  NONE: 0,
-  ALWAYS: 1,
-  AUTO: 2
-});
-var TEXTURE2D_DEFAULTS = Object.freeze({
-  FLIP_Y: true,
-  MIPMAP_POLICY: TEXTURE2D_MIPMAP_POLICIES.AUTO
-});
-var TEXTURE2D_CROSS_ORIGIN = Object.freeze({
-  ANONYMOUS: "anonymous",
-  USE_CREDENTIALS: "use-credentials"
-});
-var TEXTURE2D_PLACEHOLDER = Object.freeze({
-  WIDTH: 1,
-  HEIGHT: 1
-});
-var TEXTURE2D_UPLOAD = Object.freeze({
-  BASE_MIPMAP_LEVEL: 0,
-  BORDER: 0,
-  TRUE_AS_INTEGER: 1,
-  FALSE_AS_INTEGER: 0
-});
-var TEXTURE2D_LIMITS = Object.freeze({
-  MIN_TEXTURE_UNIT_INDEX: MATH_COMMON_VALUES.ZERO,
-  MIN_URL_LENGTH: 1
-});
-var TEXTURE2D_PLACEHOLDER_PIXEL = new Uint8Array([255, 0, 255, 255]);
-
-// core/texture/texture2d.js
-var Texture2D = class _Texture2D {
-  /**
-   * WebGL2 rendering context, used to: create, upload and dispose the underlying WebGL texture.
-   *
-   * @type {WebGL2RenderingContext}
-   * @private
-   */
-  #webglContext;
-  /**
-   * Underlying WebGL texture handle.
-   *
-   * @type {WebGLTexture}
-   * @private
-   */
-  #texture;
-  /**
-   * When true, uploaded images are flipped vertically during upload. Applied via 'UNPACK_FLIP_Y_WEBGL'.
-   *
-   * @type {boolean}
-   * @private
-   */
-  #flipY;
-  /**
-   * Current wrap mode for S-coordinate.
-   *
-   * @type {number}
-   * @private
-   */
-  #wrapS;
-  /**
-   * Current wrap mode for T-coordinate.
-   *
-   * @type {number}
-   * @private
-   */
-  #wrapT;
-  /**
-   * Current minification filter.
-   *
-   * @type {number}
-   * @private
-   */
-  #minFilter;
-  /**
-   * Current magnification filter.
-   *
-   * @type {number}
-   * @private
-   */
-  #magFilter;
-  /**
-   * Current mipmap generation policy.
-   *
-   * @type {number}
-   * @private
-   */
-  #mipmapPolicy;
-  /**
-   * Indicates whether the min filter was explicitly set by the user.
-   *
-   * @type {boolean}
-   * @private
-   */
-  #hasExplicitMinFilter = false;
-  /**
-   * Current texture width in pixels. Initialized to placeholder size and updated after a successful upload.
-   *
-   * @type {number}
-   * @private
-   */
-  #width = TEXTURE2D_PLACEHOLDER.WIDTH;
-  /**
-   * Current texture height in pixels. Initialized to placeholder size and updated after a successful upload.
-   *
-   * @type {number}
-   * @private
-   */
-  #height = TEXTURE2D_PLACEHOLDER.HEIGHT;
-  /**
-   * Indicates whether the image has been successfully loaded and uploaded to GPU.
-   *
-   * @type {boolean}
-   * @private
-   */
-  #isLoaded = false;
-  /**
-   * Indicates whether this texture instance has been disposed. Disposed textures must not be bound or updated.
-   *
-   * @type {boolean}
-   * @private
-   */
-  #isDisposed = false;
-  /**
-   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context, used to create and manage the GPU resources.
-   * @param {Texture2DOptions} [options]          - Optional texture creation options.
-   * @throws {TypeError}                            When provided arguments do not match expected types or supported enums.
-   */
-  constructor(webglContext, options = {}) {
-    if (!(webglContext instanceof WebGL2RenderingContext)) {
-      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_WEBGL2_CONTEXT);
-    }
-    _Texture2D.#assertOptionsObject(options, TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_OPTIONS_OBJECT);
-    this.#webglContext = webglContext;
-    this.#initializeOptions(options);
-    this.#createTexture();
-  }
-  /**
-   * Returns the underlying 'WebGLTexture' object.
-   *
-   * @returns {WebGLTexture}
-   */
-  get texture() {
-    this.#assertNotDisposed();
-    return this.#texture;
-  }
-  /**
-   * Returns the width of the uploaded image (or the placeholder width until loaded).
-   *
-   * @returns {number}
-   */
-  get width() {
-    this.#assertNotDisposed();
-    return this.#width;
-  }
-  /**
-   * Returns the height of the uploaded image (or placeholder height until loaded).
-   *
-   * @returns {number}
-   */
-  get height() {
-    this.#assertNotDisposed();
-    return this.#height;
-  }
-  /**
-   * Indicates whether the image has been uploaded.
-   *
-   * @returns {boolean}
-   */
-  get isLoaded() {
-    this.#assertNotDisposed();
-    return this.#isLoaded;
-  }
-  /**
-   * Indicates whether this instance has been disposed.
-   *
-   * @returns {boolean}
-   */
-  get isDisposed() {
-    return this.#isDisposed;
-  }
-  /**
-   * Binds this texture to a texture unit.
-   *
-   * @param {number} textureUnitIndex - Index of the texture unit.
-   */
-  bind(textureUnitIndex) {
-    this.#assertNotDisposed();
-    if (!Number.isInteger(textureUnitIndex) || textureUnitIndex < TEXTURE2D_LIMITS.MIN_TEXTURE_UNIT_INDEX) {
-      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_TEXTURE_UNIT_INDEX);
-    }
-    const webglContext = this.#webglContext;
-    const maxUnits = webglContext.getParameter(webglContext.MAX_COMBINED_TEXTURE_IMAGE_UNITS);
-    if (!Number.isInteger(maxUnits) || maxUnits <= TEXTURE2D_LIMITS.MIN_TEXTURE_UNIT_INDEX) {
-      throw new Error(TEXTURE2D_EXCEPTION_MESSAGES.FAILED_READ_MAX_TEXTURE_UNITS);
-    }
-    if (textureUnitIndex >= maxUnits) {
-      throw new RangeError(TEXTURE2D_EXCEPTION_MESSAGES.TEXTURE_UNIT_INDEX_OUT_OF_RANGE(maxUnits - MATH_COMMON_VALUES.UNIT));
-    }
-    webglContext.activeTexture(webglContext.TEXTURE0 + textureUnitIndex);
-    webglContext.bindTexture(webglContext.TEXTURE_2D, this.#texture);
-  }
-  /**
-   * Updates sampler parameters for this texture.
-   *
-   * @param {Texture2DOptions} [options] - Sampler options to update.
-   * @throws {TypeError}                   When provided arguments do not match expected types or supported enums.
-   */
-  setSamplerParams(options = {}) {
-    this.#assertNotDisposed();
-    _Texture2D.#assertOptionsObject(options, TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_SAMPLER_OPTIONS_OBJECT);
-    const hasMipmapPolicy = Object.prototype.hasOwnProperty.call(options, "mipmapPolicy");
-    const mipmapPolicy = hasMipmapPolicy ? options.mipmapPolicy : this.#mipmapPolicy;
-    const sampler = this.#resolveSamplerParams(options, mipmapPolicy);
-    this.#assertSamplerParams(sampler);
-    this.#assignSamplerParams(sampler);
-    this.#bindTexture();
-    try {
-      if (this.#isLoaded) {
-        const mipmapsGenerated = this.#maybeGenerateMipmaps();
-        this.#syncMinFilterWithMipmaps(mipmapsGenerated);
-      }
-      this.#applySamplerParams();
-    } finally {
-      this.#unbindTexture();
-    }
-  }
-  /**
-   * Loads an image from the given URL and uploads it into this WebGL texture.
-   *
-   * @param {string} url                     - Image URL (relative or absolute).
-   * @param {Texture2DLoadOptions} [options] - Optional load options.
-   * @returns {Promise<void>}                - Promise, that resolves after successful GPU upload, or rejects on 'load/decode/upload' error.
-   * @throws {TypeError}                       When arguments are invalid.
-   */
-  async loadFromUrl(url, options = {}) {
-    this.#assertNotDisposed();
-    if (typeof url !== ECMASCRIPT_TYPEOF_RESULTS.STRING || url.length < TEXTURE2D_LIMITS.MIN_URL_LENGTH) {
-      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_URL_STRING);
-    }
-    _Texture2D.#assertOptionsObject(options, TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_LOAD_OPTIONS_OBJECT);
-    const crossOrigin = _Texture2D.#resolveCrossOrigin(options);
-    const image = await this.#loadImage(url, crossOrigin);
-    this.#assertNotDisposed();
-    this.#uploadImage(image);
-  }
-  /**
-   * Releases the WebGL texture.
-   */
-  dispose() {
-    if (this.#isDisposed) {
-      return;
-    }
-    this.#webglContext.deleteTexture(this.#texture);
-    this.#isDisposed = true;
-  }
-  /**
-   * Checks the options container before reading individual properties.
-   *
-   * @param {Object} options - Options to validate.
-   * @param {string} message - Error message for the calling method.
-   * @private
-   */
-  static #assertOptionsObject(options, message) {
-    if (options === null || typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(options)) {
-      throw new TypeError(message);
-    }
-  }
-  /**
-   * Resolves creation defaults before allocating the WebGL texture.
-   *
-   * @param {Texture2DOptions} options - Texture creation options.
-   * @private
-   */
-  #initializeOptions(options) {
-    const {
-      flipY = TEXTURE2D_DEFAULTS.FLIP_Y,
-      mipmapPolicy = TEXTURE2D_DEFAULTS.MIPMAP_POLICY
-    } = options;
-    if (typeof flipY !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
-      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_FLIPY_BOOLEAN);
-    }
-    if (!this.#isValidMipmapPolicy(mipmapPolicy)) {
-      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_MIPMAP_POLICY);
-    }
-    this.#flipY = flipY;
-    this.#wrapS = this.#webglContext.REPEAT;
-    this.#wrapT = this.#webglContext.REPEAT;
-    this.#minFilter = this.#webglContext.LINEAR;
-    this.#magFilter = this.#webglContext.LINEAR;
-    const sampler = this.#resolveSamplerParams(options, mipmapPolicy);
-    this.#assertSamplerParams(sampler);
-    this.#assignSamplerParams(sampler);
-  }
-  /**
-   * Combines explicitly supplied sampler values with the current settings.
-   * Inherited sampler properties are ignored.
-   * Setting 'minFilter' to 'null' restores automatic filter selection.
-   *
-   * @param {Texture2DOptions} options - Sampler overrides.
-   * @param {number} mipmapPolicy      - Resolved mipmap policy.
-   * @returns {Texture2DSamplerParams} - Sampler values and the explicit min filter flag.
-   * @private
-   */
-  #resolveSamplerParams(options, mipmapPolicy) {
-    const hasWrapS = Object.prototype.hasOwnProperty.call(options, "wrapS");
-    const hasWrapT = Object.prototype.hasOwnProperty.call(options, "wrapT");
-    const hasMagFilter = Object.prototype.hasOwnProperty.call(options, "magFilter");
-    const minFilter = this.#resolveMinFilter(options);
-    return {
-      wrapS: hasWrapS ? options.wrapS : this.#wrapS,
-      wrapT: hasWrapT ? options.wrapT : this.#wrapT,
-      minFilter: minFilter.value,
-      magFilter: hasMagFilter ? options.magFilter : this.#magFilter,
-      mipmapPolicy,
-      hasExplicitMinFilter: minFilter.isExplicit
-    };
-  }
-  /**
-   * Distinguishes an omitted min filter, an explicit override and a null reset.
-   *
-   * @param {Texture2DOptions} options               - Sampler overrides.
-   * @returns {{value: number, isExplicit: boolean}} - Min filter value and its explicit override flag.
-   * @private
-   */
-  #resolveMinFilter(options) {
-    if (!Object.prototype.hasOwnProperty.call(options, "minFilter")) {
-      return { value: this.#minFilter, isExplicit: this.#hasExplicitMinFilter };
-    }
-    if (options.minFilter === null) {
-      return { value: this.#webglContext.LINEAR, isExplicit: false };
-    }
-    return { value: options.minFilter, isExplicit: true };
-  }
-  /**
-   * Validates all resolved sampler values before changing the current settings.
-   *
-   * @param {Texture2DSamplerParams} sampler - Resolved sampler values.
-   * @private
-   */
-  #assertSamplerParams(sampler) {
-    if (!this.#isValidWrapMode(sampler.wrapS)) {
-      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_WRAP_S_ENUM);
-    }
-    if (!this.#isValidWrapMode(sampler.wrapT)) {
-      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_WRAP_T_ENUM);
-    }
-    if (!this.#isValidMinFilter(sampler.minFilter)) {
-      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_MIN_FILTER_ENUM);
-    }
-    if (!this.#isValidMagFilter(sampler.magFilter)) {
-      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_MAG_FILTER_ENUM);
-    }
-    if (!this.#isValidMipmapPolicy(sampler.mipmapPolicy)) {
-      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_MIPMAP_POLICY);
-    }
-    if (sampler.mipmapPolicy === TEXTURE2D_MIPMAP_POLICIES.NONE && sampler.hasExplicitMinFilter && this.#isMipmapMinFilter(sampler.minFilter)) {
-      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.MIPMAP_POLICY_CONFLICT);
-    }
-  }
-  /**
-   * Stores validated sampler settings together.
-   *
-   * @param {Texture2DSamplerParams} sampler - Validated sampler values.
-   * @private
-   */
-  #assignSamplerParams(sampler) {
-    this.#wrapS = sampler.wrapS;
-    this.#wrapT = sampler.wrapT;
-    this.#minFilter = sampler.minFilter;
-    this.#magFilter = sampler.magFilter;
-    this.#mipmapPolicy = sampler.mipmapPolicy;
-    this.#hasExplicitMinFilter = sampler.hasExplicitMinFilter;
-  }
-  /**
-   * Creates the placeholder texture and releases it, if initialization fails.
-   *
-   * @private
-   */
-  #createTexture() {
-    const texture = this.#webglContext.createTexture();
-    if (!texture) {
-      throw new Error(TEXTURE2D_EXCEPTION_MESSAGES.FAILED_CREATE_TEXTURE);
-    }
-    this.#texture = texture;
-    try {
-      this.#bindTexture();
-      this.#uploadPlaceholder();
-      this.#applySamplerParams();
-    } catch (error) {
-      this.#webglContext.deleteTexture(texture);
-      throw error;
-    } finally {
-      this.#unbindTexture();
-    }
-  }
-  /**
-   * Uploads the placeholder pixel before a URL image is available.
-   *
-   * @private
-   */
-  #uploadPlaceholder() {
-    const context = this.#webglContext;
-    const upload = TEXTURE2D_UPLOAD;
-    const placeholder = TEXTURE2D_PLACEHOLDER;
-    context.texImage2D(
-      context.TEXTURE_2D,
-      upload.BASE_MIPMAP_LEVEL,
-      context.RGBA,
-      placeholder.WIDTH,
-      placeholder.HEIGHT,
-      upload.BORDER,
-      context.RGBA,
-      context.UNSIGNED_BYTE,
-      TEXTURE2D_PLACEHOLDER_PIXEL
-    );
-  }
-  /**
-   * Resolves and validates the optional cross-origin mode.
-   *
-   * @param {Texture2DLoadOptions} options - Image request options.
-   * @returns {string | null}              - Cross-origin mode for the image request.
-   * @private
-   */
-  static #resolveCrossOrigin(options) {
-    const hasCrossOrigin = Object.prototype.hasOwnProperty.call(options, "crossOrigin");
-    const crossOrigin = hasCrossOrigin ? options.crossOrigin : null;
-    if (crossOrigin !== null && crossOrigin !== TEXTURE2D_CROSS_ORIGIN.ANONYMOUS && crossOrigin !== TEXTURE2D_CROSS_ORIGIN.USE_CREDENTIALS) {
-      throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_CROSS_ORIGIN);
-    }
-    return crossOrigin;
-  }
-  /**
-   * Loads an 'HTMLImageElement' from a URL.
-   *
-   * @param {string} url                  - Image URL.
-   * @param {(string|null)} crossOrigin   - Optional CORS mode: 'anonymous/use-credentials'.
-   * @returns {Promise<HTMLImageElement>} - Promise, that resolves with a decoded image on 'load', or rejects on 'error'.
-   * @private
-   */
-  #loadImage(url, crossOrigin) {
-    return new Promise((resolve, reject) => {
-      const image = new Image();
-      if (typeof crossOrigin === ECMASCRIPT_TYPEOF_RESULTS.STRING) {
-        image.crossOrigin = crossOrigin;
-      }
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error(TEXTURE2D_EXCEPTION_MESSAGES.FAILED_LOAD_IMAGE(url)));
-      image.src = url;
-    });
-  }
-  /**
-   * Uploads the given image into the GPU texture.
-   *
-   * @param {HTMLImageElement} image - Loaded image element.
-   * @private
-   */
-  #uploadImage(image) {
-    const webglContext = this.#webglContext;
-    const previousFlipY = webglContext.getParameter(webglContext.UNPACK_FLIP_Y_WEBGL);
-    this.#bindTexture();
-    try {
-      this.#setFlipY(this.#flipY);
-      webglContext.texImage2D(
-        webglContext.TEXTURE_2D,
-        TEXTURE2D_UPLOAD.BASE_MIPMAP_LEVEL,
-        webglContext.RGBA,
-        webglContext.RGBA,
-        webglContext.UNSIGNED_BYTE,
-        image
-      );
-      this.#width = image.width;
-      this.#height = image.height;
-      this.#isLoaded = true;
-      const mipmapsGenerated = this.#maybeGenerateMipmaps();
-      this.#syncMinFilterWithMipmaps(mipmapsGenerated);
-      this.#applySamplerParams();
-    } finally {
-      this.#setFlipY(previousFlipY);
-      this.#unbindTexture();
-    }
-  }
-  /**
-   * Applies the upload orientation using the integer values expected by WebGL.
-   *
-   * @param {boolean} flipY - Vertical image orientation.
-   * @private
-   */
-  #setFlipY(flipY) {
-    const webglContext = this.#webglContext;
-    const upload = TEXTURE2D_UPLOAD;
-    const value = flipY ? upload.TRUE_AS_INTEGER : upload.FALSE_AS_INTEGER;
-    webglContext.pixelStorei(webglContext.UNPACK_FLIP_Y_WEBGL, value);
-  }
-  /**
-   * Applies current sampler parameters to the bound texture.
-   *
-   * @private
-   */
-  #applySamplerParams() {
-    const webglContext = this.#webglContext;
-    webglContext.texParameteri(webglContext.TEXTURE_2D, webglContext.TEXTURE_WRAP_S, this.#wrapS);
-    webglContext.texParameteri(webglContext.TEXTURE_2D, webglContext.TEXTURE_WRAP_T, this.#wrapT);
-    webglContext.texParameteri(webglContext.TEXTURE_2D, webglContext.TEXTURE_MIN_FILTER, this.#minFilter);
-    webglContext.texParameteri(webglContext.TEXTURE_2D, webglContext.TEXTURE_MAG_FILTER, this.#magFilter);
-  }
-  /**
-   * Generates mipmaps, when the policy allows it.
-   *
-   * @returns {boolean} True, when mipmaps were generated.
-   * @private
-   */
-  #maybeGenerateMipmaps() {
-    if (this.#mipmapPolicy === TEXTURE2D_MIPMAP_POLICIES.NONE) {
-      return false;
-    }
-    if (this.#mipmapPolicy === TEXTURE2D_MIPMAP_POLICIES.AUTO && !(this.#isPowerOfTwo(this.#width) && this.#isPowerOfTwo(this.#height))) {
-      if (this.#hasExplicitMinFilter && this.#isMipmapMinFilter(this.#minFilter)) {
-        throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.MIPMAP_AUTO_POT_REQUIRED_FOR_MIPMAP_FILTER);
-      }
-      return false;
-    }
-    this.#webglContext.generateMipmap(this.#webglContext.TEXTURE_2D);
-    return true;
-  }
-  /**
-   * Updates minification filter, based on mipmap availability and explicit overrides.
-   *
-   * @param {boolean} mipmapsGenerated - True, when mipmaps were generated.
-   * @private
-   */
-  #syncMinFilterWithMipmaps(mipmapsGenerated) {
-    if (this.#hasExplicitMinFilter) {
-      return;
-    }
-    this.#minFilter = mipmapsGenerated ? this.#webglContext.LINEAR_MIPMAP_LINEAR : this.#webglContext.LINEAR;
-  }
-  /**
-   * Checks whether a value is a valid wrap mode.
-   *
-   * @param {number} value - Wrap mode value to validate.
-   * @returns {boolean}      True, when value is a supported wrap mode.
-   * @private
-   */
-  #isValidWrapMode(value) {
-    const webglContext = this.#webglContext;
-    return value === webglContext.REPEAT || value === webglContext.CLAMP_TO_EDGE || value === webglContext.MIRRORED_REPEAT;
-  }
-  /**
-   * Checks whether a value is a valid minification filter.
-   *
-   * @param {number} value - Filter value to validate.
-   * @returns {boolean}      True, when value is a supported min filter.
-   * @private
-   */
-  #isValidMinFilter(value) {
-    const webglContext = this.#webglContext;
-    return value === webglContext.NEAREST || value === webglContext.LINEAR || value === webglContext.NEAREST_MIPMAP_NEAREST || value === webglContext.LINEAR_MIPMAP_NEAREST || value === webglContext.NEAREST_MIPMAP_LINEAR || value === webglContext.LINEAR_MIPMAP_LINEAR;
-  }
-  /**
-   * Checks whether a value is a valid magnification filter.
-   *
-   * @param {number} value - Filter value to validate.
-   * @returns {boolean}      True, when value is a supported mag filter.
-   * @private
-   */
-  #isValidMagFilter(value) {
-    const webglContext = this.#webglContext;
-    return value === webglContext.NEAREST || value === webglContext.LINEAR;
-  }
-  /**
-   * Checks whether a value is a valid mipmap policy.
-   *
-   * @param {number} value - Policy value to validate.
-   * @returns {boolean}      True, when value is a supported policy.
-   * @private
-   */
-  #isValidMipmapPolicy(value) {
-    return value === TEXTURE2D_MIPMAP_POLICIES.NONE || value === TEXTURE2D_MIPMAP_POLICIES.ALWAYS || value === TEXTURE2D_MIPMAP_POLICIES.AUTO;
-  }
-  /**
-   * Checks whether a min filter value uses mipmaps.
-   *
-   * @param {number} value - Filter value to validate.
-   * @returns {boolean}      True, when the filter expects mipmaps.
-   * @private
-   */
-  #isMipmapMinFilter(value) {
-    const webglContext = this.#webglContext;
-    return value === webglContext.NEAREST_MIPMAP_NEAREST || value === webglContext.LINEAR_MIPMAP_NEAREST || value === webglContext.NEAREST_MIPMAP_LINEAR || value === webglContext.LINEAR_MIPMAP_LINEAR;
-  }
-  /**
-   * Checks whether an integer value is a 'power-of-two'.
-   *
-   * @param {number} value - Value to check.
-   * @returns {boolean}    - True, if value is a 'power-of-two' (e.g.: 2, 4, 8, ...), otherwise false.
-   * @private
-   */
-  #isPowerOfTwo(value) {
-    return Number.isInteger(value) && value >= MATH_COMMON_VALUES.UNIT && (value & value - MATH_COMMON_VALUES.UNIT) === MATH_COMMON_VALUES.ZERO;
-  }
-  /**
-   * @private
-   */
-  #bindTexture() {
-    this.#webglContext.bindTexture(this.#webglContext.TEXTURE_2D, this.#texture);
-  }
-  /**
-   * @private
-   */
-  #unbindTexture() {
-    this.#webglContext.bindTexture(this.#webglContext.TEXTURE_2D, null);
-  }
-  /**
-   * @private
-   */
-  #assertNotDisposed() {
-    if (this.#isDisposed) {
-      throw new Error(TEXTURE2D_EXCEPTION_MESSAGES.INSTANCE_DISPOSED);
-    }
-  }
-};
-
-// core/shader/shader-program.js
-var ShaderProgram = class _ShaderProgram {
-  /**
-   * Raw WebGL2 rendering context.
-   * Used for all shader program operations (e.g.: compile/link/use, uniforms, attributes).
-   *
-   * @type {WebGL2RenderingContext}
-   * @private
-   */
-  #webglRenderingContext;
-  /**
-   * Linked WebGL program instance.
-   *
-   * @type {WebGLProgram | null}
-   * @private
-   */
-  #program;
-  /**
-   * Cache of uniform locations by uniform name.
-   * Avoids repeated calls to getUniformLocation for the same program.
-   *
-   * @type {Map<string, WebGLUniformLocation>}
-   * @private
-   */
-  #uniformLocations;
-  /**
-   * Indicates whether this shader program has been disposed.
-   *
-   * @type {boolean}
-   * @private
-   */
-  #isDisposed = false;
-  /**
-   * @param {WebGL2RenderingContext} webglRenderingContext - WebGL2 rendering context used to create shaders and the program.
-   * @param {string} vertexSource                          - GLSL source code of the vertex shader.
-   * @param {string} fragmentSource                        - GLSL source code of the fragment shader.
-   */
-  constructor(webglRenderingContext, vertexSource, fragmentSource) {
-    _ShaderProgram.#assertConstructorArguments(webglRenderingContext, vertexSource, fragmentSource);
-    this.#webglRenderingContext = webglRenderingContext;
-    this.#uniformLocations = /* @__PURE__ */ new Map();
-    this.#program = this.#createProgram(vertexSource, fragmentSource);
-  }
-  /**
-   * Returns the underlying WebGL program object.
-   *
-   * @returns {WebGLProgram}
-   */
-  get program() {
-    this.#assertNotDisposed();
-    return this.#program;
-  }
-  /**
-   * Makes this program active for subsequent draw calls.
-   */
-  use() {
-    this.#assertNotDisposed();
-    this.#webglRenderingContext.useProgram(this.#program);
-  }
-  /**
-   * Returns the attribute location for the given attribute name.
-   * This is useful for manual `vertexAttribPointer` setups.
-   *
-   * @param {string} name - Attribute name in the linked shader program.
-   * @returns {number}    - Attribute location (0+).
-   */
-  getAttribLocation(name) {
-    this.#assertNotDisposed();
-    if (typeof name !== ECMASCRIPT_TYPEOF_RESULTS.STRING) {
-      throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.ATTRIBUTE_NAME_TYPE);
-    }
-    const location = this.#webglRenderingContext.getAttribLocation(this.#program, name);
-    if (location === SHADER_PROGRAM_LIMITS.ATTRIBUTE_LOCATION_NOT_FOUND) {
-      throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.ATTRIBUTE_NOT_FOUND(name));
-    }
-    return location;
-  }
-  /**
-   * Returns a cached uniform location.
-   * This can be used for manual `gl.uniform*` calls.
-   *
-   * @param {string} name - Uniform name in the linked shader program.
-   * @returns {WebGLUniformLocation}
-   */
-  getUniformLocation(name) {
-    this.#assertUniformName(name, SHADER_PROGRAM_EXCEPTION_MESSAGES.UNIFORM_NAME_TYPE);
-    return this.#getUniformLocation(name);
-  }
-  /**
-   * Sets a float uniform.
-   *
-   * @param {string} name  - Name of the uniform variable.
-   * @param {number} value - Float value to upload.
-   */
-  setFloat(name, value) {
-    this.#assertUniformName(name, SHADER_PROGRAM_EXCEPTION_MESSAGES.FLOAT_NAME_TYPE);
-    if (typeof value !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
-      throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.FLOAT_VALUE_TYPE);
-    }
-    const location = this.#getUniformLocation(name);
-    this.#webglRenderingContext.uniform1f(location, value);
-  }
-  /**
-   * Sets an integer uniform.
-   *
-   * @param {string} name  - Name of the uniform variable.
-   * @param {number} value - Integer value to upload.
-   */
-  setInt(name, value) {
-    this.#assertUniformName(name, SHADER_PROGRAM_EXCEPTION_MESSAGES.INT_NAME_TYPE);
-    if (typeof value !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isInteger(value)) {
-      throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.INT_VALUE_TYPE);
-    }
-    const location = this.#getUniformLocation(name);
-    this.#webglRenderingContext.uniform1i(location, value);
-  }
-  /**
-   * Sets a `sampler2D` uniform and binds a `Texture2D` to the specified texture unit.
-   *
-   * @param {string} name                   - Name of the uniform variable.
-   * @param {Texture2D} texture             - `Texture2D` instance to bind.
-   * @param {number} [textureUnitIndex = 0] - Texture unit index (0 => N).
-   */
-  setTexture2D(name, texture, textureUnitIndex = SHADER_PROGRAM_DEFAULTS.TEXTURE_UNIT_INDEX) {
-    this.#assertUniformName(name, SHADER_PROGRAM_EXCEPTION_MESSAGES.TEXTURE_NAME_TYPE);
-    if (!(texture instanceof Texture2D)) {
-      throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.TEXTURE_TYPE);
-    }
-    if (!Number.isInteger(textureUnitIndex) || textureUnitIndex < SHADER_PROGRAM_LIMITS.MIN_TEXTURE_UNIT_INDEX) {
-      throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.TEXTURE_UNIT_INDEX);
-    }
-    texture.bind(textureUnitIndex);
-    const location = this.#getUniformLocation(name);
-    this.#webglRenderingContext.uniform1i(location, textureUnitIndex);
-  }
-  /**
-   * Sets a vec2 uniform.
-   *
-   * @param {string} name                   - Name of the uniform variable.
-   * @param {Float32Array | number[]} value - Two numeric components.
-   */
-  setVector2(name, value) {
-    this.#assertUniformName(name, SHADER_PROGRAM_EXCEPTION_MESSAGES.VECTOR2_NAME_TYPE);
-    _ShaderProgram.#assertVector(
-      value,
-      SHADER_PROGRAM_LAYOUT.VECTOR2_ELEMENT_COUNT,
-      SHADER_PROGRAM_EXCEPTION_MESSAGES.VECTOR2_TYPE,
-      SHADER_PROGRAM_EXCEPTION_MESSAGES.VECTOR2_LENGTH
-    );
-    const location = this.#getUniformLocation(name);
-    this.#webglRenderingContext.uniform2fv(location, value);
-  }
-  /**
-   * Sets a vec3 uniform.
-   *
-   * @param {string} name                   - Name of the uniform variable.
-   * @param {Float32Array | number[]} value - Three numeric components.
-   */
-  setVector3(name, value) {
-    this.#assertUniformName(name, SHADER_PROGRAM_EXCEPTION_MESSAGES.VECTOR3_NAME_TYPE);
-    _ShaderProgram.#assertVector(
-      value,
-      MATH_LAYOUT.VECTOR3_ELEMENT_COUNT,
-      SHADER_PROGRAM_EXCEPTION_MESSAGES.VECTOR3_TYPE,
-      SHADER_PROGRAM_EXCEPTION_MESSAGES.VECTOR3_LENGTH
-    );
-    const location = this.#getUniformLocation(name);
-    this.#webglRenderingContext.uniform3fv(location, value);
-  }
-  /**
-   * Sets a `vec4` uniform.
-   *
-   * @param {string} name                   - Name of the uniform variable.
-   * @param {Float32Array | number[]} value - Four numeric components.
-   */
-  setVector4(name, value) {
-    this.#assertUniformName(name, SHADER_PROGRAM_EXCEPTION_MESSAGES.VECTOR4_NAME_TYPE);
-    _ShaderProgram.#assertVector(
-      value,
-      SHADER_PROGRAM_LAYOUT.VECTOR4_ELEMENT_COUNT,
-      SHADER_PROGRAM_EXCEPTION_MESSAGES.VECTOR4_TYPE,
-      SHADER_PROGRAM_EXCEPTION_MESSAGES.VECTOR4_LENGTH
-    );
-    const location = this.#getUniformLocation(name);
-    this.#webglRenderingContext.uniform4fv(location, value);
-  }
-  /**
-   * Sets a 4x4 matrix uniform.
-   *
-   * @param {string} name         - Name of the uniform variable in the GLSL program.
-   * @param {Float32Array} matrix - 4x4 matrix in column-major order to upload to the uniform.
-   */
-  setMatrix4(name, matrix) {
-    this.#assertUniformName(name, SHADER_PROGRAM_EXCEPTION_MESSAGES.MATRIX4_NAME_TYPE);
-    if (!(matrix instanceof Float32Array) || matrix.length !== MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT) {
-      throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.MATRIX4_TYPE);
-    }
-    const location = this.#getUniformLocation(name);
-    this.#webglRenderingContext.uniformMatrix4fv(
-      location,
-      SHADER_PROGRAM_DEFAULTS.MATRIX_TRANSPOSE,
-      matrix
-    );
-  }
-  /**
-   * Releases the underlying WebGL program. After calling dispose, this instance must not be used.
-   */
-  dispose() {
-    if (this.#isDisposed) {
-      return;
-    }
-    this.#webglRenderingContext.deleteProgram(this.#program);
-    this.#uniformLocations.clear();
-    this.#program = null;
-    this.#isDisposed = true;
-  }
-  /**
-   * Validates constructor arguments before allocating WebGL resources.
-   *
-   * @param {WebGL2RenderingContext} webglRenderingContext - Rendering context to validate.
-   * @param {string} vertexSource                          - Vertex shader source.
-   * @param {string} fragmentSource                        - Fragment shader source.
-   * @private
-   */
-  static #assertConstructorArguments(webglRenderingContext, vertexSource, fragmentSource) {
-    if (!(webglRenderingContext instanceof WebGL2RenderingContext)) {
-      throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.CONTEXT_TYPE);
-    }
-    if (typeof vertexSource !== ECMASCRIPT_TYPEOF_RESULTS.STRING || typeof fragmentSource !== ECMASCRIPT_TYPEOF_RESULTS.STRING) {
-      throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.SOURCE_TYPE);
-    }
-  }
-  /**
-   * Rejects operations after the program has been released.
-   *
-   * @private
-   */
-  #assertNotDisposed() {
-    if (this.#isDisposed) {
-      throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.DISPOSED);
-    }
-  }
-  /**
-   * Validates a uniform name while preserving each public method's error message.
-   *
-   * @param {string} name    - Uniform name to validate.
-   * @param {string} message - Error message for the calling method.
-   * @private
-   */
-  #assertUniformName(name, message) {
-    this.#assertNotDisposed();
-    if (typeof name !== ECMASCRIPT_TYPEOF_RESULTS.STRING) {
-      throw new TypeError(message);
-    }
-  }
-  /**
-   * Checks vector storage and length without copying its components.
-   *
-   * @param {Float32Array | number[]} value - Vector to validate.
-   * @param {number} elementCount           - Required component count.
-   * @param {string} typeMessage            - Error message for unsupported storage.
-   * @param {string} lengthMessage          - Error message for an incorrect length.
-   * @private
-   */
-  static #assertVector(value, elementCount, typeMessage, lengthMessage) {
-    if (!Array.isArray(value) && !(value instanceof Float32Array)) {
-      throw new TypeError(typeMessage);
-    }
-    if (value.length !== elementCount) {
-      throw new TypeError(lengthMessage);
-    }
-  }
-  /**
-   * Looks up a validated uniform name and caches successful results.
-   *
-   * @param {string} name - Name of the uniform variable in the linked shader program.
-   * @returns {WebGLUniformLocation}
-   * @private
-   */
-  #getUniformLocation(name) {
-    this.#assertNotDisposed();
-    if (this.#uniformLocations.has(name)) {
-      return this.#uniformLocations.get(name);
-    }
-    const location = this.#webglRenderingContext.getUniformLocation(this.#program, name);
-    if (location === null) {
-      throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.UNIFORM_NOT_FOUND(name));
-    }
-    this.#uniformLocations.set(name, location);
-    return location;
-  }
-  /**
-   * Compiles both shaders and releases them after linking or a failure.
-   *
-   * @param {string} vertexSource   - Vertex shader source.
-   * @param {string} fragmentSource - Fragment shader source.
-   * @returns {WebGLProgram}
-   * @private
-   */
-  #createProgram(vertexSource, fragmentSource) {
-    const vertexShader = this.#compileShader(this.#webglRenderingContext.VERTEX_SHADER, vertexSource);
-    let fragmentShader = null;
-    try {
-      fragmentShader = this.#compileShader(this.#webglRenderingContext.FRAGMENT_SHADER, fragmentSource);
-      return this.#linkProgram(vertexShader, fragmentShader);
-    } finally {
-      this.#webglRenderingContext.deleteShader(vertexShader);
-      if (fragmentShader !== null) {
-        this.#webglRenderingContext.deleteShader(fragmentShader);
-      }
-    }
-  }
-  /**
-   * Links compiled shaders and deletes the program if linking fails.
-   *
-   * @param {WebGLShader} vertexShader   - Compiled vertex shader.
-   * @param {WebGLShader} fragmentShader - Compiled fragment shader.
-   * @returns {WebGLProgram}
-   * @private
-   */
-  #linkProgram(vertexShader, fragmentShader) {
-    const context = this.#webglRenderingContext;
-    const program = context.createProgram();
-    if (!program) {
-      throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.PROGRAM_CREATION);
-    }
-    try {
-      context.attachShader(program, vertexShader);
-      context.attachShader(program, fragmentShader);
-      context.linkProgram(program);
-      if (!context.getProgramParameter(program, context.LINK_STATUS)) {
-        const infoLog = context.getProgramInfoLog(program) || SHADER_PROGRAM_EXCEPTION_MESSAGES.UNKNOWN_LINK_ERROR;
-        throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.PROGRAM_LINK(infoLog));
-      }
-      return program;
-    } catch (error) {
-      context.deleteProgram(program);
-      throw error;
-    }
-  }
-  /**
-   * Compiles a shader and deletes it if compilation fails.
-   *
-   * @param {number} type   - WebGL shader type.
-   * @param {string} source - Shader source validated by the constructor.
-   * @returns {WebGLShader}
-   * @private
-   */
-  #compileShader(type, source) {
-    const context = this.#webglRenderingContext;
-    const shader = context.createShader(type);
-    if (!shader) {
-      throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.SHADER_CREATION);
-    }
-    try {
-      context.shaderSource(shader, source.trim());
-      context.compileShader(shader);
-      if (!context.getShaderParameter(shader, context.COMPILE_STATUS)) {
-        const infoLog = context.getShaderInfoLog(shader) || SHADER_PROGRAM_EXCEPTION_MESSAGES.UNKNOWN_COMPILE_ERROR;
-        throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.SHADER_COMPILE(infoLog));
-      }
-      return shader;
-    } catch (error) {
-      context.deleteShader(shader);
-      throw error;
-    }
-  }
-};
-
-// core/constants/material.js
-var MATERIAL_ATTRIBUTES = Object.freeze({
-  POSITION: GEOMETRY_BUFFER_LAYOUT.POSITION_ATTRIBUTE_LOCATION,
-  COLOR: GEOMETRY_BUFFER_LAYOUT.COLOR_ATTRIBUTE_LOCATION,
-  UV: GEOMETRY_BUFFER_LAYOUT.UV_ATTRIBUTE_LOCATION,
-  NORMAL: GEOMETRY_BUFFER_LAYOUT.NORMAL_ATTRIBUTE_LOCATION
-});
-var MATERIAL_UNIFORMS = Object.freeze({
-  MATRIX: "u_matrix",
-  COLOR: "u_color",
-  OPACITY: "u_opacity",
-  SPECULAR_COLOR: "u_specularColor",
-  SPECULAR_STRENGTH: "u_specularStrength",
-  SHININESS: "u_shininess"
-});
-var MATERIAL_OPACITY = Object.freeze({
-  MIN: MATH_COMMON_VALUES.ZERO,
-  MAX: MATH_COMMON_VALUES.UNIT,
-  DEFAULT: MATH_COMMON_VALUES.UNIT
-});
-var MATERIAL_DEFAULTS = Object.freeze({
-  OWNS_SHADER_PROGRAM: false,
-  OWNS_GENERATED_SHADER_PROGRAM: true,
-  OWNS_TEXTURE: false,
-  WIREFRAME_ENABLED: false
-});
-var MATERIAL_BOOLEAN_FLOATS = Object.freeze({
-  FALSE: MATH_COMMON_VALUES.ZERO,
-  TRUE: MATH_COMMON_VALUES.UNIT
-});
-var MATERIAL_SPECULAR_DEFAULTS = Object.freeze({
-  STRENGTH: MATH_COMMON_VALUES.UNIT,
-  SHININESS: 16
-});
-var MATERIAL_TEXTURE_UNITS = Object.freeze({
-  DEFAULT: MATH_COMMON_VALUES.ZERO,
-  MIN: TEXTURE2D_LIMITS.MIN_TEXTURE_UNIT_INDEX
-});
-var MATERIAL_DEFAULT_COLOR = GEOMETRY_DEFAULT_VERTEX_COLOR;
-
-// core/exception-messages/material.js
-var MATERIAL_EXCEPTION_MESSAGES = Object.freeze({
-  WEBGL_CONTEXT_TYPE: "Material expects a WebGL2RenderingContext.",
-  OPTIONS_OBJECT: "Material expects an options object (plain object).",
-  OWNERSHIP_TYPE: 'Material option "ownsShaderProgram" must be a boolean.',
-  SHADER_PROGRAM_TYPE: "Material expects a ShaderProgram instance.",
-  OPACITY_TYPE: "`Material.setOpacity` expects a finite number.",
-  OPACITY_RANGE: `Material.setOpacity expects a value in [${MATERIAL_OPACITY.MIN}..${MATERIAL_OPACITY.MAX}].`,
-  INSTANCE_DISPOSED: "Material has been disposed and can no longer be used."
-});
-
-// core/material/material.js
-var Material = class {
-  /**
-   * WebGL2 rendering context used to create and manage GPU resources.
-   *
-   * @type {WebGL2RenderingContext}
-   * @private
-   */
-  #webglContext;
-  /**
-   * Shader program used by this material to render geometry.
-   *
-   * @type {ShaderProgram}
-   * @private
-   */
-  #shaderProgram;
-  /**
-   * Opacity multiplier (alpha) in [0..1].
-   *
-   * @type {number}
-   * @private
-   */
-  #opacity = MATERIAL_OPACITY.DEFAULT;
-  /**
-   * When enabled, the renderer should draw geometry using wireframe indices (lines) instead of solid triangles.
-   *
-   * @type {boolean}
-   * @private
-   */
-  #wireframeEnabled = MATERIAL_DEFAULTS.WIREFRAME_ENABLED;
-  /**
-   * Ownership flag. When true, this material is responsible for disposing the shader program.
-   *
-   * @type {boolean}
-   * @private
-   */
-  #ownsShaderProgram = MATERIAL_DEFAULTS.OWNS_SHADER_PROGRAM;
-  /**
-   * Indicates whether the material has been disposed and can no longer be used.
-   *
-   * @type {boolean}
-   * @private
-   */
-  #isDisposed = false;
-  /**
-   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context used to create and manage GPU resources.
-   * @param {ShaderProgram} shaderProgram         - Compiled and linked shader program used by this material for rendering.
-   * @param {MaterialOptions} [options]           - Material options.
-   */
-  constructor(webglContext, shaderProgram, options = {}) {
-    if (!(webglContext instanceof WebGL2RenderingContext)) {
-      throw new TypeError(MATERIAL_EXCEPTION_MESSAGES.WEBGL_CONTEXT_TYPE);
-    }
-    if (options === null || typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(options)) {
-      throw new TypeError(MATERIAL_EXCEPTION_MESSAGES.OPTIONS_OBJECT);
-    }
-    const { ownsShaderProgram = MATERIAL_DEFAULTS.OWNS_SHADER_PROGRAM } = options;
-    if (typeof ownsShaderProgram !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
-      throw new TypeError(MATERIAL_EXCEPTION_MESSAGES.OWNERSHIP_TYPE);
-    }
-    if (!(shaderProgram instanceof ShaderProgram)) {
-      throw new TypeError(MATERIAL_EXCEPTION_MESSAGES.SHADER_PROGRAM_TYPE);
-    }
-    this.#webglContext = webglContext;
-    this.#shaderProgram = shaderProgram;
-    this.#ownsShaderProgram = ownsShaderProgram;
-  }
-  /**
-   * @returns {WebGL2RenderingContext} - WebGL2 rendering context used by this material.
-   */
-  get webglContext() {
-    this.#assertNotDisposed();
-    return this.#webglContext;
-  }
-  /**
-   * @returns {ShaderProgram} - Shader program used by this material for rendering.
-   */
-  get shaderProgram() {
-    this.#assertNotDisposed();
-    return this.#shaderProgram;
-  }
-  /**
-   * Returns the current opacity multiplier.
-   *
-   * @returns {number}
-   */
-  get opacity() {
-    this.#assertNotDisposed();
-    return this.#opacity;
-  }
-  /**
-   * Sets opacity multiplier (alpha).
-   *
-   * @param {number} value - Opacity multiplier in [0..1].
-   */
-  setOpacity(value) {
-    this.#assertNotDisposed();
-    if (typeof value !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(value)) {
-      throw new TypeError(MATERIAL_EXCEPTION_MESSAGES.OPACITY_TYPE);
-    }
-    if (value < MATERIAL_OPACITY.MIN || value > MATERIAL_OPACITY.MAX) {
-      throw new RangeError(MATERIAL_EXCEPTION_MESSAGES.OPACITY_RANGE);
-    }
-    this.#opacity = value;
-  }
-  /**
-   * @returns {boolean} True, when opacity is lower than `1.0`.
-   */
-  isTransparent() {
-    this.#assertNotDisposed();
-    return this.#opacity < MATERIAL_OPACITY.MAX;
-  }
-  /**
-   * Indicates whether this material has been disposed.
-   *
-   * @returns {boolean} - True, when this material has been disposed and can no longer be used.
-   */
-  get isDisposed() {
-    return this.#isDisposed;
-  }
-  /**
-   * Makes this material's shader program active.
-   */
-  use() {
-    this.#assertNotDisposed();
-    this.#shaderProgram.use();
-  }
-  /**
-   * Enables or disables wireframe rendering.
-   *
-   * @param {boolean} enabled - When true, switches material to wireframe mode. When false, uses solid rendering.
-   */
-  setWireframeEnabled(enabled) {
-    this.#assertNotDisposed();
-    this.#wireframeEnabled = Boolean(enabled);
-  }
-  /**
-   * Toggles wireframe mode.
-   */
-  toggleWireframe() {
-    this.#assertNotDisposed();
-    this.#wireframeEnabled = !this.#wireframeEnabled;
-  }
-  /**
-   * @returns {boolean} - True, when wireframe rendering is enabled and false for solid rendering.
-   */
-  isWireframeEnabled() {
-    this.#assertNotDisposed();
-    return this.#wireframeEnabled;
-  }
-  /**
-   * Releases GPU resources owned by this material.
-   * If ownsShaderProgram is true, the underlying shader program will be disposed as well.
-   */
-  dispose() {
-    if (this.#isDisposed) {
-      return;
-    }
-    if (this.#ownsShaderProgram) {
-      this.#shaderProgram.dispose();
-    }
-    this.#isDisposed = true;
-  }
-  /**
-   * @private
-   */
-  #assertNotDisposed() {
-    if (this.#isDisposed) {
-      throw new Error(MATERIAL_EXCEPTION_MESSAGES.INSTANCE_DISPOSED);
-    }
-  }
-};
-
-// core/constants/vertex-color-material.js
-var VERTEX_COLOR_MATERIAL_SHADERS = Object.freeze({
-  VERTEX: `
-#version 300 es
-precision mediump float;
-layout(location = ${MATERIAL_ATTRIBUTES.POSITION}) in vec3 a_position;
-layout(location = ${MATERIAL_ATTRIBUTES.COLOR}) in vec3 a_color;
-uniform mat4 ${MATERIAL_UNIFORMS.MATRIX};
-out vec3 v_color;
-
-void main() {
-    gl_Position = ${MATERIAL_UNIFORMS.MATRIX} * vec4(a_position, 1.0);
-    v_color     = a_color;
-}
-`,
-  FRAGMENT: `
-#version 300 es
-precision mediump float;
-in vec3 v_color;
-uniform float ${MATERIAL_UNIFORMS.OPACITY};
-out vec4 outColor;
-
-void main() {
-    outColor = vec4(v_color, ${MATERIAL_UNIFORMS.OPACITY});
-}
-`
-});
-
-// core/material/vertex-color-material.js
-var VertexColorMaterial = class extends Material {
-  /**
-   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context used to compile shaders.
-   */
-  constructor(webglContext) {
-    const sources = VERTEX_COLOR_MATERIAL_SHADERS;
-    const shaderProgram = new ShaderProgram(webglContext, sources.VERTEX, sources.FRAGMENT);
-    super(webglContext, shaderProgram, {
-      ownsShaderProgram: MATERIAL_DEFAULTS.OWNS_GENERATED_SHADER_PROGRAM
-    });
-  }
-  /**
-   * Applies per-object uniforms.
-   *
-   * @param {Float32Array} matrix4 - Transformation matrix passed as `u_matrix`.
-   */
-  apply(matrix4) {
-    const shaderProgram = this.shaderProgram;
-    const uniforms = MATERIAL_UNIFORMS;
-    shaderProgram.setMatrix4(uniforms.MATRIX, matrix4);
-    shaderProgram.setFloat(uniforms.OPACITY, this.opacity);
-  }
-};
-
 // core/constants/solid-color-material.js
 var SOLID_COLOR_MATERIAL_SHADERS = Object.freeze({
   VERTEX: `
@@ -6991,408 +9835,6 @@ var NormalMaterial = class extends Material {
     const uniforms = MATERIAL_UNIFORMS;
     shaderProgram.setMatrix4(uniforms.MATRIX, matrix4);
     shaderProgram.setFloat(uniforms.OPACITY, this.opacity);
-  }
-};
-
-// core/constants/light.js
-var LIGHT_DEFAULTS = Object.freeze({ ENABLED: true });
-var LIGHT_AMBIENT = Object.freeze({ DEFAULT_STRENGTH: 0.2 });
-var LIGHT_DIRECTIONAL = Object.freeze({
-  DEFAULT_DIRECTIONAL_STRENGTH: 1,
-  MIN_DIRECTIONAL_STRENGTH: 0,
-  MAX_DIRECTIONAL_STRENGTH: 3,
-  MIN_DIRECTION_LENGTH_SQUARED: 0,
-  INVERSE_LENGTH_NUMERATOR: 1,
-  DEFAULT_ROLL_RADIANS: 0,
-  ASIN_CLAMP_MIN: -1,
-  ASIN_CLAMP_MAX: 1
-});
-var LIGHT_DIRECTIONAL_DEFAULT_DIRECTION = Object.freeze([0.5, 0.7, 1]);
-var DEFAULT_DIRECTION_LENGTH = Math.hypot(
-  LIGHT_DIRECTIONAL_DEFAULT_DIRECTION[MATH_VECTOR3_INDEXES.X],
-  LIGHT_DIRECTIONAL_DEFAULT_DIRECTION[MATH_VECTOR3_INDEXES.Y],
-  LIGHT_DIRECTIONAL_DEFAULT_DIRECTION[MATH_VECTOR3_INDEXES.Z]
-);
-var LIGHT_DIRECTIONAL_DEFAULT_NORMALIZED_DIRECTION = Object.freeze([
-  LIGHT_DIRECTIONAL_DEFAULT_DIRECTION[MATH_VECTOR3_INDEXES.X] / DEFAULT_DIRECTION_LENGTH,
-  LIGHT_DIRECTIONAL_DEFAULT_DIRECTION[MATH_VECTOR3_INDEXES.Y] / DEFAULT_DIRECTION_LENGTH,
-  LIGHT_DIRECTIONAL_DEFAULT_DIRECTION[MATH_VECTOR3_INDEXES.Z] / DEFAULT_DIRECTION_LENGTH
-]);
-
-// core/constants/directional-light-material.js
-var DIRECTIONAL_LIGHT_MATERIAL_ATTRIBUTES = Object.freeze({
-  POSITION_LOCATION: MATERIAL_ATTRIBUTES.POSITION,
-  NORMAL_LOCATION: MATERIAL_ATTRIBUTES.NORMAL
-});
-var DIRECTIONAL_LIGHT_MATERIAL_UNIFORMS = Object.freeze({
-  FINAL_MATRIX: MATERIAL_UNIFORMS.MATRIX,
-  WORLD_INVERSE_TRANSPOSE_MATRIX: "u_worldInverseTranspose",
-  WORLD_MATRIX: "u_worldMatrix",
-  COLOR: MATERIAL_UNIFORMS.COLOR,
-  LIGHT_DIRECTION: "u_lightDirection",
-  CAMERA_POSITION: "u_cameraPosition",
-  AMBIENT_STRENGTH: "u_ambientStrength",
-  DIRECTIONAL_STRENGTH: "u_directionalStrength",
-  LIGHTING_ENABLED: "u_lightingEnabled",
-  OPACITY: MATERIAL_UNIFORMS.OPACITY
-});
-var DIRECTIONAL_LIGHT_MATERIAL_DEFAULT_COLOR = Object.freeze([0.85, 0.85, 0.85]);
-var DIRECTIONAL_LIGHT_MATERIAL_LIGHTING = Object.freeze({
-  DEFAULT_LIGHTING_ENABLED: MATERIAL_BOOLEAN_FLOATS.TRUE,
-  FLOAT_FALSE: MATERIAL_BOOLEAN_FLOATS.FALSE,
-  FLOAT_TRUE: MATERIAL_BOOLEAN_FLOATS.TRUE,
-  MIN_LIGHTING_ENABLED: MATERIAL_BOOLEAN_FLOATS.FALSE,
-  MAX_LIGHTING_ENABLED: MATERIAL_BOOLEAN_FLOATS.TRUE,
-  LIGHTING_ENABLED_THRESHOLD: 0.5
-});
-var DIRECTIONAL_LIGHT_MATERIAL_VECTOR3_ELEMENT_COUNT = MATH_LAYOUT.VECTOR3_ELEMENT_COUNT;
-var DIRECTIONAL_LIGHT_MATERIAL_CONTEXTS = Object.freeze({
-  CONSTRUCTOR: "`DirectionalLightMaterial`",
-  COLOR: "`DirectionalLightMaterial.setColor`",
-  LIGHT_DIRECTION: "`DirectionalLightMaterial.setLightDirection`"
-});
-var DIRECTIONAL_LIGHT_MATERIAL_METHOD_TOKEN = "{methodName}";
-
-// core/exception-messages/directional-light-material.js
-var DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES = Object.freeze({
-  WEBGL_CONTEXT_TYPE: "`DirectionalLightMaterial` expects a WebGL2RenderingContext.",
-  SHADER_PROGRAM_TYPE: "`DirectionalLightMaterial` expects a ShaderProgram instance.",
-  OWNS_SHADER_PROGRAM_TYPE: '`DirectionalLightMaterial` option "ownsShaderProgram" must be a boolean.',
-  LIGHT_DIRECTION_LENGTH: "`DirectionalLightMaterial.setLightDirection` expects a non-zero finite vector.",
-  AMBIENT_STRENGTH_TYPE: "`DirectionalLightMaterial.setAmbientStrength` expects a finite number.",
-  DIRECTIONAL_STRENGTH_TYPE: "`DirectionalLightMaterial.setDirectionalStrength` expects a finite number.",
-  DIRECTIONAL_ENABLED_TYPE: "`DirectionalLightMaterial.setDirectionalEnabled` expects a boolean.",
-  LIGHTING_ENABLED_TYPE: "`DirectionalLightMaterial.setLightingEnabled` expects a boolean or a finite number.",
-  LIGHTING_ENABLED_RANGE: "`DirectionalLightMaterial.setLightingEnabled` expects a value in [0..1].",
-  VECTOR3_TYPE: "{methodName} expects a number[] or Float32Array.",
-  VECTOR3_COMPONENTS: "{methodName} expects exactly 3 components [x, y, z].",
-  VECTOR3_COMPONENTS_FINITE: "{methodName} expects all components to be finite numbers.",
-  OPTIONS_OBJECT: "{methodName} expects an options object (plain object)."
-});
-
-// core/material/directional-light-material.js
-var DirectionalLightMaterial = class _DirectionalLightMaterial extends Material {
-  /**
-   * Diffuse/base color (RGB).
-   *
-   * @type {Float32Array}
-   * @private
-   */
-  #color = new Float32Array(DIRECTIONAL_LIGHT_MATERIAL_VECTOR3_ELEMENT_COUNT);
-  /**
-   * Directional light direction (world space, normalized).
-   *
-   * @type {Float32Array}
-   * @private
-   */
-  #lightDirection = new Float32Array(DIRECTIONAL_LIGHT_MATERIAL_VECTOR3_ELEMENT_COUNT);
-  /**
-   * Ambient term multiplier.
-   *
-   * @type {number}
-   * @private
-   */
-  #ambientStrength = LIGHT_AMBIENT.DEFAULT_STRENGTH;
-  /**
-   * Directional strength multiplier.
-   *
-   * @type {number}
-   * @private
-   */
-  #directionalStrength = LIGHT_DIRECTIONAL.DEFAULT_DIRECTIONAL_STRENGTH;
-  /**
-   * Lighting enabled flag stored as a float.
-   *
-   * @type {number}
-   * @private
-   */
-  #lightingEnabled = DIRECTIONAL_LIGHT_MATERIAL_LIGHTING.DEFAULT_LIGHTING_ENABLED;
-  /**
-   * Creates a new directional-light material.
-   *
-   * @param {WebGL2RenderingContext} webglContext                   - WebGL2 rendering context used to create the GPU resources.
-   * @param {ShaderProgram} shaderProgram                           - Compiled shader program instance.
-   * @param {DirectionalLightMaterialOptions} [options]             - Common material options.
-   * @param {DirectionalLightMaterialBaseOptions} [materialOptions] - Material base options.
-   */
-  constructor(webglContext, shaderProgram, options = {}, materialOptions = {}) {
-    if (!(webglContext instanceof WebGL2RenderingContext)) {
-      throw new TypeError(DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.WEBGL_CONTEXT_TYPE);
-    }
-    if (!(shaderProgram instanceof ShaderProgram)) {
-      throw new TypeError(DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.SHADER_PROGRAM_TYPE);
-    }
-    _DirectionalLightMaterial.#assertPlainObject(DIRECTIONAL_LIGHT_MATERIAL_CONTEXTS.CONSTRUCTOR, options);
-    _DirectionalLightMaterial.#assertPlainObject(DIRECTIONAL_LIGHT_MATERIAL_CONTEXTS.CONSTRUCTOR, materialOptions);
-    const { ownsShaderProgram = MATERIAL_DEFAULTS.OWNS_GENERATED_SHADER_PROGRAM } = materialOptions;
-    if (typeof ownsShaderProgram !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
-      throw new TypeError(DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.OWNS_SHADER_PROGRAM_TYPE);
-    }
-    super(webglContext, shaderProgram, { ownsShaderProgram });
-    try {
-      this.#initialize(options);
-    } catch (error) {
-      if (ownsShaderProgram) {
-        shaderProgram.dispose();
-      }
-      throw error;
-    }
-  }
-  /**
-   * Uploads per-object uniforms for a draw call. Unified contract for directional-light materials.
-   *
-   * Renderer passes:
-   * - finalMatrix (view projection * world)
-   * - worldMatrix
-   * - worldInverseTransposeMatrix
-   * - cameraPosition
-   *
-   * @param {Float32Array} finalMatrix                 - View projection * world matrix.
-   * @param {Float32Array} worldMatrix                 - World matrix.
-   * @param {Float32Array} worldInverseTransposeMatrix - `(world ^ -1) ^ T` used to transform normals.
-   * @param {Float32Array} cameraPosition              - Camera position, world space.
-   */
-  apply(finalMatrix, worldMatrix, worldInverseTransposeMatrix, cameraPosition) {
-    const shaderProgram = this.shaderProgram;
-    const uniforms = DIRECTIONAL_LIGHT_MATERIAL_UNIFORMS;
-    shaderProgram.setMatrix4(uniforms.FINAL_MATRIX, finalMatrix);
-    shaderProgram.setMatrix4(uniforms.WORLD_INVERSE_TRANSPOSE_MATRIX, worldInverseTransposeMatrix);
-    shaderProgram.setVector3(uniforms.COLOR, this.#color);
-    shaderProgram.setVector3(uniforms.LIGHT_DIRECTION, this.#lightDirection);
-    shaderProgram.setFloat(uniforms.AMBIENT_STRENGTH, this.#ambientStrength);
-    shaderProgram.setFloat(uniforms.DIRECTIONAL_STRENGTH, this.#directionalStrength);
-    shaderProgram.setFloat(uniforms.LIGHTING_ENABLED, this.#lightingEnabled);
-    shaderProgram.setFloat(uniforms.OPACITY, this.opacity);
-    this.applyAdditionalUniforms(worldMatrix, cameraPosition);
-  }
-  /**
-   * Hook for subclasses to upload additional per-object uniforms.
-   * Default implementation in this class does nothing.
-   *
-   * @param {Float32Array} worldMatrix    - World matrix.
-   * @param {Float32Array} cameraPosition - Camera position, world space.
-   * @protected
-   */
-  applyAdditionalUniforms(worldMatrix, cameraPosition) {
-    void worldMatrix;
-    void cameraPosition;
-  }
-  /**
-   * Sets the diffuse/base RGB color.
-   *
-   * @param {Float32Array | number[]} color - [red, green, blue] in [0..1] range.
-   */
-  setColor(color) {
-    _DirectionalLightMaterial.assertVector3(DIRECTIONAL_LIGHT_MATERIAL_CONTEXTS.COLOR, color);
-    this.#color.set(color);
-  }
-  /**
-   * Sets the light direction (world space). The direction is normalized internally.
-   *
-   * @param {Float32Array | number[]} direction - [x, y, z] direction vector (non-zero).
-   */
-  setLightDirection(direction) {
-    _DirectionalLightMaterial.assertVector3(DIRECTIONAL_LIGHT_MATERIAL_CONTEXTS.LIGHT_DIRECTION, direction);
-    const directionX = direction[MATH_VECTOR3_INDEXES.X];
-    const directionY = direction[MATH_VECTOR3_INDEXES.Y];
-    const directionZ = direction[MATH_VECTOR3_INDEXES.Z];
-    const directionLengthSquared = directionX * directionX + directionY * directionY + directionZ * directionZ;
-    if (!Number.isFinite(directionLengthSquared) || directionLengthSquared <= LIGHT_DIRECTIONAL.MIN_DIRECTION_LENGTH_SQUARED) {
-      throw new TypeError(DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.LIGHT_DIRECTION_LENGTH);
-    }
-    const inverseDirectionLength = LIGHT_DIRECTIONAL.INVERSE_LENGTH_NUMERATOR / Math.sqrt(directionLengthSquared);
-    this.#lightDirection[MATH_VECTOR3_INDEXES.X] = directionX * inverseDirectionLength;
-    this.#lightDirection[MATH_VECTOR3_INDEXES.Y] = directionY * inverseDirectionLength;
-    this.#lightDirection[MATH_VECTOR3_INDEXES.Z] = directionZ * inverseDirectionLength;
-  }
-  /**
-   * Sets ambient strength multiplier.
-   *
-   * @param {number} value - Ambient multiplier.
-   */
-  setAmbientStrength(value) {
-    if (typeof value !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(value)) {
-      throw new TypeError(DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.AMBIENT_STRENGTH_TYPE);
-    }
-    this.#ambientStrength = value;
-  }
-  /**
-   * Sets directional strength multiplier.
-   *
-   * @param {number} value - Directional strength multiplier.
-   * @returns {void}
-   * @throws {TypeError}     When the value is invalid.
-   */
-  setDirectionalStrength(value) {
-    if (typeof value !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(value)) {
-      throw new TypeError(DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.DIRECTIONAL_STRENGTH_TYPE);
-    }
-    this.#directionalStrength = value;
-  }
-  /**
-   * Enables or disables the directional light contribution.
-   *
-   * @param {boolean} enabled - Whether directional lighting should be enabled.
-   * @returns {void}
-   * @throws {TypeError}        When the value is invalid.
-   */
-  setDirectionalEnabled(enabled) {
-    if (typeof enabled !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
-      throw new TypeError(DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.DIRECTIONAL_ENABLED_TYPE);
-    }
-    const light = LIGHT_DIRECTIONAL;
-    this.#directionalStrength = enabled ? light.DEFAULT_DIRECTIONAL_STRENGTH : light.MIN_DIRECTIONAL_STRENGTH;
-  }
-  /**
-   * Sets lighting enabled state.
-   *
-   * @param {boolean | number} enabled - Boolean or a [0..1] numeric flag.
-   * @returns {void}
-   * @throws {TypeError}                 When the value type is invalid.
-   * @throws {RangeError}                When the value is outside [0..1].
-   */
-  setLightingEnabled(enabled) {
-    if (typeof enabled === ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
-      const floatFlags = MATERIAL_BOOLEAN_FLOATS;
-      this.#lightingEnabled = enabled ? floatFlags.TRUE : floatFlags.FALSE;
-      return;
-    }
-    if (typeof enabled !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(enabled)) {
-      throw new TypeError(DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.LIGHTING_ENABLED_TYPE);
-    }
-    if (enabled < DIRECTIONAL_LIGHT_MATERIAL_LIGHTING.MIN_LIGHTING_ENABLED || enabled > DIRECTIONAL_LIGHT_MATERIAL_LIGHTING.MAX_LIGHTING_ENABLED) {
-      throw new RangeError(DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.LIGHTING_ENABLED_RANGE);
-    }
-    this.#lightingEnabled = enabled;
-  }
-  /**
-   * @returns {boolean} - Returns current lighting enabled state.
-   */
-  isLightingEnabled() {
-    return this.#lightingEnabled > DIRECTIONAL_LIGHT_MATERIAL_LIGHTING.LIGHTING_ENABLED_THRESHOLD;
-  }
-  /**
-   * @returns {Float32Array} - Returns the internal diffuse/base color buffer.
-   */
-  get color() {
-    return this.#color;
-  }
-  /**
-   * @returns {Float32Array} - Returns the internal normalized light direction buffer.
-   */
-  get lightDirection() {
-    return this.#lightDirection;
-  }
-  /**
-   * @returns {number} - Ambient strength multiplier.
-   */
-  get ambientStrength() {
-    return this.#ambientStrength;
-  }
-  /**
-   * @returns {number} - Returns the directional strength multiplier value.
-   */
-  getDirectionalStrength() {
-    return this.#directionalStrength;
-  }
-  /**
-   * @returns {number} - Getter for the directional strength multiplier.
-   */
-  get directionalStrength() {
-    return this.#directionalStrength;
-  }
-  /**
-   * Formats a directional-light material exception message template.
-   *
-   * @param {string} messageTemplate - Message template with a `{methodName}` token.
-   * @param {string} methodName      - Method name to inject.
-   * @returns {string}               - Formatted exception message.
-   * @private
-   */
-  static #formatExceptionMessage(messageTemplate, methodName) {
-    return messageTemplate.replace(DIRECTIONAL_LIGHT_MATERIAL_METHOD_TOKEN, () => methodName);
-  }
-  /**
-   * Validates a vector3-like input.
-   *
-   * @param {string} methodName               - Method name for error messages.
-   * @param {Float32Array | number[]} vector3 - Vector to validate.
-   */
-  static assertVector3(methodName, vector3) {
-    if (!Array.isArray(vector3) && !(vector3 instanceof Float32Array)) {
-      throw new TypeError(_DirectionalLightMaterial.#formatExceptionMessage(
-        DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.VECTOR3_TYPE,
-        methodName
-      ));
-    }
-    if (vector3.length !== DIRECTIONAL_LIGHT_MATERIAL_VECTOR3_ELEMENT_COUNT) {
-      throw new TypeError(_DirectionalLightMaterial.#formatExceptionMessage(
-        DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.VECTOR3_COMPONENTS,
-        methodName
-      ));
-    }
-    if (!Number.isFinite(vector3[MATH_VECTOR3_INDEXES.X]) || !Number.isFinite(vector3[MATH_VECTOR3_INDEXES.Y]) || !Number.isFinite(vector3[MATH_VECTOR3_INDEXES.Z])) {
-      throw new TypeError(_DirectionalLightMaterial.#formatExceptionMessage(
-        DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.VECTOR3_COMPONENTS_FINITE,
-        methodName
-      ));
-    }
-  }
-  /**
-   * Validates a plain options object.
-   *
-   * @param {string} methodName - Method or class name for error messages.
-   * @param {Object} object     - Object to validate.
-   * @private
-   */
-  static #assertPlainObject(methodName, object) {
-    if (object === null || typeof object !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(object)) {
-      throw new TypeError(_DirectionalLightMaterial.#formatExceptionMessage(
-        DIRECTIONAL_LIGHT_MATERIAL_EXCEPTION_MESSAGES.OPTIONS_OBJECT,
-        methodName
-      ));
-    }
-  }
-  /**
-   * Initializes common colors and lighting before applying option overrides.
-   *
-   * @param {DirectionalLightMaterialOptions} options - Initial lighting settings.
-   * @private
-   */
-  #initialize(options) {
-    this.#color.set(DIRECTIONAL_LIGHT_MATERIAL_DEFAULT_COLOR);
-    this.setLightDirection(LIGHT_DIRECTIONAL_DEFAULT_DIRECTION);
-    this.#applyOptions(options);
-  }
-  /**
-   * Applies only the lighting values supplied by the caller.
-   *
-   * @param {DirectionalLightMaterialOptions} options - Initial lighting settings.
-   * @private
-   */
-  #applyOptions(options) {
-    const {
-      color,
-      lightDirection,
-      ambientStrength,
-      directionalStrength,
-      lightingEnabled
-    } = options;
-    if (color !== void 0) {
-      this.setColor(color);
-    }
-    if (lightDirection !== void 0) {
-      this.setLightDirection(lightDirection);
-    }
-    if (ambientStrength !== void 0) {
-      this.setAmbientStrength(ambientStrength);
-    }
-    if (directionalStrength !== void 0) {
-      this.setDirectionalStrength(directionalStrength);
-    }
-    if (lightingEnabled !== void 0) {
-      this.setLightingEnabled(lightingEnabled);
-    }
   }
 };
 
@@ -8698,2958 +11140,2283 @@ var MtlStandardMaterial = class _MtlStandardMaterial extends DirectionalLightMat
   }
 };
 
-// core/constants/object3d.js
-var OBJECT3D_CHILDREN = Object.freeze({
-  NOT_FOUND_INDEX: -1,
-  SINGLE_REMOVE_COUNT: 1
+// core/constants/controls.js
+var CONTROLS_EVENTS = Object.freeze({
+  POINTER_DOWN: "pointerdown",
+  POINTER_MOVE: "pointermove",
+  POINTER_UP: "pointerup",
+  POINTER_CANCEL: "pointercancel",
+  LOST_POINTER_CAPTURE: "lostpointercapture",
+  CONTEXT_MENU: "contextmenu",
+  WINDOW_BLUR: "blur"
+});
+var CONTROLS_POINTER = Object.freeze({
+  ROTATION_RADIANS_PER_PIXEL: 5e-3,
+  POINTER_ID_RESET: -1,
+  ROTATE_POINTER_BUTTON: MATH_COMMON_VALUES.ZERO
+});
+var CONTROLS_DOM = Object.freeze({
+  TOUCH_ACTION_NONE: "none"
+});
+var CONTROLS_LISTENER_METHODS = Object.freeze({
+  ADD: "addEventListener",
+  REMOVE: "removeEventListener"
 });
 
-// core/scene/object3d.js
-var Object3D = class _Object3D {
-  /**
-   * Local position relative to the parent.
-   *
-   * @type {Vector3}
-   */
-  #position;
-  /**
-   * Local Euler rotation relative to the parent, in radians.
-   *
-   * @type {Vector3}
-   */
-  #rotation;
-  /**
-   * Local scale relative to the parent.
-   *
-   * @type {Vector3}
-   */
-  #scale;
-  /**
-   * Parent object in the scene graph.
-   *
-   * @type {Object3D | null}
-   */
-  #parent;
-  /**
-   * Child objects in the scene graph.
-   *
-   * @type {Object3D[]}
-   */
-  #children;
-  /**
-   * Cached local transformation matrix.
-   *
-   * Rebuilt only when position, rotation or scale changes.
-   *
-   * @type {Float32Array}
-   */
-  #localMatrix;
-  /**
-   * Cached world transformation matrix.
-   *
-   * Rebuilt when the local transformation, parent relation or an ancestor's world transformation changes.
-   *
-   * @type {Float32Array}
-   */
-  #worldMatrix;
-  /**
-   * Indicates that the cached local matrix must be rebuilt.
-   *
-   * @type {boolean}
-   */
-  #isLocalMatrixDirty = true;
-  /**
-   * Indicates that the cached world matrix must be rebuilt.
-   *
-   * @type {boolean}
-   */
-  #isWorldMatrixDirty = true;
-  /**
-   * Creates an Object3D with the default local transformation.
-   */
-  constructor() {
-    this.#parent = null;
-    this.#children = [];
-    this.#localMatrix = new Float32Array(MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT);
-    this.#worldMatrix = new Float32Array(MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT);
-    _Object3D.#setIdentityMatrix(this.#localMatrix);
-    _Object3D.#setIdentityMatrix(this.#worldMatrix);
-    this.#position = Vector3.createZero(() => this.#markTransformDirty());
-    this.#rotation = Vector3.createZero(() => this.#markTransformDirty());
-    this.#scale = Vector3.createUnitScale(() => this.#markTransformDirty());
-  }
-  /**
-   * @returns {Vector3} - Local position relative to the parent.
-   */
-  get position() {
-    return this.#position;
-  }
-  /**
-   * @returns {Vector3} - Local Euler rotation relative to the parent, in radians.
-   */
-  get rotation() {
-    return this.#rotation;
-  }
-  /**
-   * @returns {Vector3} - Local scale relative to the parent.
-   */
-  get scale() {
-    return this.#scale;
-  }
-  /**
-   * @returns {Object3D | null} - Parent object or null for a root object.
-   */
-  get parent() {
-    return this.#parent;
-  }
-  /**
-   * @returns {Object3D[]} - Child objects.
-   */
-  get children() {
-    return this.#children;
-  }
-  /**
-   * @returns {Float32Array} - Cached world transformation matrix.
-   */
-  get worldMatrix() {
-    return this.#worldMatrix;
-  }
-  /**
-   * Attaches a child to this object.
-   *
-   * Reparents the child when it already belongs to another parent.
-   *
-   * @param {Object3D} child - Child object to attach.
-   * @throws {TypeError}     - If the child is not an Object3D instance.
-   */
-  add(child) {
-    if (!(child instanceof _Object3D)) {
-      throw new TypeError("Object3D.add expects an Object3D instance.");
-    }
-    if (child.#parent === this) {
-      return;
-    }
-    if (child.#parent) {
-      child.#parent.remove(child);
-    }
-    child.#parent = this;
-    child.#isWorldMatrixDirty = true;
-    this.#children.push(child);
-  }
-  /**
-   * Detaches a child from this object.
-   *
-   * Does nothing when the child is not attached.
-   *
-   * @param {Object3D} child - Child object to detach.
-   * @throws {TypeError}     - If the child is not an Object3D instance.
-   */
-  remove(child) {
-    if (!(child instanceof _Object3D)) {
-      throw new TypeError("Object3D.remove expects an Object3D instance.");
-    }
-    const index = this.#children.indexOf(child);
-    if (index === OBJECT3D_CHILDREN.NOT_FOUND_INDEX) {
-      return;
-    }
-    this.#children.splice(index, OBJECT3D_CHILDREN.SINGLE_REMOVE_COUNT);
-    child.#parent = null;
-    child.#isWorldMatrixDirty = true;
-  }
-  /**
-   * Updates world matrices for this object and its descendants.
-   *
-   * @param {Float32Array | null | Object} inputMatrix            - Parent world matrix or options object.
-   * @param {Float32Array | null} [inputMatrix.parentWorldMatrix] - Parent world matrix override, or null for the root.
-   * @returns {void}
-   * @throws {TypeError} - If the resolved parent world matrix is invalid.
-   */
-  updateWorldMatrix(inputMatrix) {
-    let resolvedParentWorldMatrix = inputMatrix;
-    if (inputMatrix !== null && typeof inputMatrix === "object" && !(inputMatrix instanceof Float32Array)) {
-      resolvedParentWorldMatrix = "parentWorldMatrix" in inputMatrix ? inputMatrix.parentWorldMatrix : null;
-    }
-    if (resolvedParentWorldMatrix !== null && !(resolvedParentWorldMatrix instanceof Float32Array)) {
-      throw new TypeError("`Object3D.updateWorldMatrix` expects `Float32Array` or null.");
-    }
-    this.#updateWorldMatrixRecursive(resolvedParentWorldMatrix, false);
-  }
-  /**
-   * Visits this object and all descendants in depth-first order.
-   *
-   * @param {function(Object3D): void} callback - Visitor callback.
-   * @throws {TypeError}                        - If the callback is not a function.
-   */
-  traverse(callback) {
-    if (typeof callback !== "function") {
-      throw new TypeError("Object3D.traverse expects a function callback.");
-    }
-    callback(this);
-    for (let index = 0; index < this.#children.length; index += 1) {
-      this.#children[index].traverse(callback);
-    }
-  }
-  /**
-   * Marks the cached local and world matrices for recomputation.
-   *
-   * @private
-   */
-  #markTransformDirty() {
-    this.#isLocalMatrixDirty = true;
-    this.#isWorldMatrixDirty = true;
-  }
-  /**
-   * Updates the cached world matrix and propagates changes to descendants.
-   *
-   * @param {Float32Array | null} parentWorldMatrix - Parent world matrix, or null for the root.
-   * @param {boolean} parentWorldDirty              - Whether the parent world matrix changed in this update pass.
-   * @private
-   */
-  #updateWorldMatrixRecursive(parentWorldMatrix, parentWorldDirty) {
-    if (this.#isLocalMatrixDirty) {
-      this.#updateLocalMatrix();
-      this.#isLocalMatrixDirty = false;
-      this.#isWorldMatrixDirty = true;
-    }
-    const shouldUpdateWorld = this.#isWorldMatrixDirty || parentWorldDirty;
-    if (shouldUpdateWorld) {
-      if (parentWorldMatrix !== null) {
-        Matrix4.multiplyTo(this.#worldMatrix, parentWorldMatrix, this.#localMatrix);
-      } else {
-        this.#worldMatrix.set(this.#localMatrix);
-      }
-      this.#isWorldMatrixDirty = false;
-    }
-    for (let index = 0; index < this.#children.length; index += 1) {
-      this.#children[index].#updateWorldMatrixRecursive(this.#worldMatrix, shouldUpdateWorld);
-    }
-  }
-  /**
-   * Rebuilds the cached local transformation matrix.
-   *
-   * @private
-   */
-  #updateLocalMatrix() {
-    Matrix4.writeTransformationTo(
-      this.#localMatrix,
-      this.#position.x,
-      this.#position.y,
-      this.#position.z,
-      this.#rotation.x,
-      this.#rotation.y,
-      this.#rotation.z,
-      this.#scale.x,
-      this.#scale.y,
-      this.#scale.z
-    );
-  }
-  /**
-   * Writes an identity matrix into an existing buffer.
-   *
-   * Used to keep matrix caches valid before the first update.
-   *
-   * @param {Float32Array} out - Output 4x4 matrix buffer.
-   * @private
-   */
-  static #setIdentityMatrix(out) {
-    out.fill(MATH_MATRIX_VALUES.ZERO);
-    out[0] = MATH_MATRIX_VALUES.UNIT;
-    out[5] = MATH_MATRIX_VALUES.UNIT;
-    out[10] = MATH_MATRIX_VALUES.UNIT;
-    out[15] = MATH_MATRIX_VALUES.UNIT;
-  }
-};
-
-// core/constants/mesh.js
-var MESH_DEFAULTS = Object.freeze({
-  OWNS_GEOMETRY: true,
-  OWNS_MATERIAL: true
+// core/constants/orbit-controls.js
+var ORBIT_CONTROLS_DEFAULTS = Object.freeze({
+  TARGET_X: MATH_COMMON_VALUES.ZERO,
+  TARGET_Y: MATH_COMMON_VALUES.ZERO,
+  TARGET_Z: MATH_COMMON_VALUES.ZERO,
+  DISTANCE: 6,
+  MIN_DISTANCE: 0.1,
+  MAX_DISTANCE: 1e3,
+  AZIMUTH_RADIANS: 0.7,
+  CAMERA_ROLL_RADIANS: MATH_COMMON_VALUES.ZERO,
+  POLAR_RADIANS: -0.6,
+  MIN_POLAR_RADIANS: -1.5,
+  MAX_POLAR_RADIANS: 1.5,
+  ROTATION_SPEED: MATH_COMMON_VALUES.UNIT,
+  ZOOM_SPEED: MATH_COMMON_VALUES.UNIT,
+  ROTATION_ENABLED: true
+});
+var ORBIT_CONTROLS_EVENTS = Object.freeze({
+  ...CONTROLS_EVENTS,
+  WHEEL: "wheel"
+});
+var ORBIT_CONTROLS_VALUES = Object.freeze({ WHEEL_DISTANCE_MULTIPLIER: 0.01 });
+var ORBIT_CONTROLS_WHEEL_OPTIONS = Object.freeze({ passive: false });
+var ORBIT_CONTROLS_ERRORS = Object.freeze({
+  CAMERA_TYPE: "`OrbitControls` expects `camera` as a `Camera` derived-instance.",
+  ELEMENT_TYPE: "`OrbitControls` expects `element` as an `HTMLElement`.",
+  OPTIONS_TYPE: "`OrbitControls` expects `options` as a plain object.",
+  TARGET_FINITE: "`OrbitControls` options: `targetX/Y/Z` must be finite.",
+  DISTANCE_FINITE: "`OrbitControls` options: `distance/minDistance/maxDistance` must be finite.",
+  ANGLE_FINITE: "`OrbitControls` options: angle values must be finite.",
+  SET_TARGET_FINITE: "`OrbitControls.setTarget` expects finite `x/y/z` components.",
+  POSITION_FINITE: "`OrbitControls.update` requires finite camera coordinates.",
+  TARGET_TYPE: "`OrbitControls` options: `targetX/Y/Z` must be numbers.",
+  DISTANCE_TYPE: "`OrbitControls` options: `distance/minDistance/maxDistance` must be numbers.",
+  DISTANCE_POSITIVE: "`OrbitControls` options: `distance/minDistance/maxDistance` must be positive numbers.",
+  DISTANCE_RANGE: "`OrbitControls` options: `minDistance` must be less or equal to `maxDistance`.",
+  ANGLE_TYPE: "`OrbitControls` options: angle values must be numbers.",
+  POLAR_RANGE: "`OrbitControls` options: `minPolarRadians` must be less or equal to `maxPolarRadians`.",
+  ROTATION_SPEED: "`OrbitControls` options: `rotationSpeed` must be a positive number.",
+  ZOOM_SPEED: "`OrbitControls` options: `zoomSpeed` must be a positive number.",
+  SET_TARGET_TYPE: "`OrbitControls.setTarget` expects numeric `x/y/z` components.",
+  SET_CAMERA_TYPE: "`OrbitControls.setCamera` expects a `Camera` derived-instance.",
+  ROTATION_ENABLED_TYPE: "`OrbitControls.setRotationEnabled` expects a boolean."
 });
 
-// core/scene/mesh.js
-var Mesh = class extends Object3D {
+// core/controls/touch-action-claims.js
+var TouchActionClaims = class _TouchActionClaims {
   /**
-   * Geometry used by this mesh (vertex/index buffers, VAO).
+   * Original inline style and active controller count for each element.
    *
-   * @type {Geometry}
+   * @type {WeakMap<HTMLElement, {original: string, references: number}>}
    * @private
    */
-  #geometry;
+  static #claims = /* @__PURE__ */ new WeakMap();
   /**
-   * Material used by this mesh (shader program + render state + uniforms).
+   * Saves the original style when the first controller attaches.
    *
-   * @type {Material}
-   * @private
+   * @param {HTMLElement} element - Input element.
    */
-  #material;
-  /**
-   * When true, `Mesh.dispose()` will dispose the geometry. Use false for shared geometries.
-   *
-   * @type {boolean}
-   * @private
-   */
-  #ownsGeometry;
-  /**
-   * When true, `Mesh.dispose()` will dispose the material.
-   * Use false when material (and its textures) is shared between meshes.
-   *
-   * @type {boolean}
-   * @private
-   */
-  #ownsMaterial;
-  /**
-   * Indicates whether this mesh has been disposed. Disposed meshes should not be rendered.
-   *
-   * @type {boolean}
-   * @private
-   */
-  #isDisposed = false;
-  /**
-   * @param {Geometry} geometry                       - Geometry, that provides vertex and index buffers for this mesh.
-   * @param {Material} material                       - Material, that defines how the geometry should be shaded and rendered.
-   * @param {MeshOwnershipOptions} [ownershipOptions] - Ownership flags for geometry/material.
-   */
-  constructor(geometry, material, ownershipOptions = {}) {
-    super();
-    if (!(geometry instanceof Geometry)) {
-      throw new TypeError("Mesh constructor expects a Geometry instance.");
+  static acquire(element) {
+    let claim = _TouchActionClaims.#claims.get(element);
+    if (!claim) {
+      claim = {
+        original: element.style.touchAction,
+        references: MATH_COMMON_VALUES.ZERO
+      };
+      element.style.touchAction = CONTROLS_DOM.TOUCH_ACTION_NONE;
+      _TouchActionClaims.#claims.set(element, claim);
     }
-    if (!(material instanceof Material)) {
-      throw new TypeError("Mesh constructor expects a Material instance.");
-    }
-    const ownershipOptionsPrototype = ownershipOptions === null ? null : Object.getPrototypeOf(ownershipOptions);
-    if (ownershipOptions === null || typeof ownershipOptions !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(ownershipOptions) || ownershipOptionsPrototype !== Object.prototype && ownershipOptionsPrototype !== null) {
-      throw new TypeError("Mesh constructor expects `ownershipOptions` as a plain object.");
-    }
-    const {
-      ownsGeometry = MESH_DEFAULTS.OWNS_GEOMETRY,
-      ownsMaterial = MESH_DEFAULTS.OWNS_MATERIAL
-    } = ownershipOptions;
-    if (typeof ownsGeometry !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
-      throw new TypeError("Mesh constructor option `ownsGeometry` must be a boolean.");
-    }
-    if (typeof ownsMaterial !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
-      throw new TypeError("Mesh constructor option `ownsMaterial` must be a boolean.");
-    }
-    this.#geometry = geometry;
-    this.#material = material;
-    this.#ownsGeometry = ownsGeometry;
-    this.#ownsMaterial = ownsMaterial;
+    claim.references += MATH_COMMON_VALUES.UNIT;
   }
   /**
-   * Releases GPU resources owned by this mesh (geometry and/or material).
-   * After dispose, the mesh can remain as a scene object, but it should not be rendered.
-   * Important ownership rule, if `ownsMaterial=false`, `Mesh.dispose()` must NOT dispose the material (and its textures).
-   */
-  dispose() {
-    if (this.#isDisposed) {
-      return;
-    }
-    if (this.#ownsGeometry) {
-      this.#geometry.dispose();
-    }
-    if (this.#ownsMaterial) {
-      this.#material.dispose();
-    }
-    this.#isDisposed = true;
-  }
-  /**
-   * @returns {Geometry}
-   */
-  get geometry() {
-    return this.#geometry;
-  }
-  /**
-   * @returns {Material}
-   */
-  get material() {
-    return this.#material;
-  }
-  /**
-   * @returns {boolean}
-   */
-  get ownsGeometry() {
-    return this.#ownsGeometry;
-  }
-  /**
-   * @returns {boolean}
-   */
-  get ownsMaterial() {
-    return this.#ownsMaterial;
-  }
-  /**
-   * @returns {boolean}
-   */
-  get isDisposed() {
-    return this.#isDisposed;
-  }
-};
-
-// core/scene/scene.js
-var Scene = class extends Object3D {
-  constructor() {
-    super();
-  }
-};
-
-// core/scene/camera.js
-var Camera = class extends Object3D {
-  /**
-   * Cached view matrix buffer. Reused between frames to avoid allocations.
-   *
-   * @type {Float32Array}
-   * @private
-   */
-  #viewMatrix;
-  /**
-   * Cached local `position X` component used to detect transform changes.
-   *
-   * @type {number}
-   * @private
-   */
-  #cachedPositionX = Number.NaN;
-  /**
-   * Cached local `position Y` component used to detect transform changes.
-   *
-   * @type {number}
-   * @private
-   */
-  #cachedPositionY = Number.NaN;
-  /**
-   * Cached local `position Z` component used to detect transform changes.
-   *
-   * @type {number}
-   * @private
-   */
-  #cachedPositionZ = Number.NaN;
-  /**
-   * Cached local `rotation X` component (radians) used to detect transform changes.
-   *
-   * @type {number}
-   * @private
-   */
-  #cachedRotationX = Number.NaN;
-  /**
-   * Cached local `rotation Y` component (radians) used to detect transform changes.
-   *
-   * @type {number}
-   * @private
-   */
-  #cachedRotationY = Number.NaN;
-  /**
-   * Cached local `rotation Z` component (radians) used to detect transform changes.
-   *
-   * @type {number}
-   * @private
-   */
-  #cachedRotationZ = Number.NaN;
-  /**
-   * Cached local `scale X` component used to detect transform changes.
-   *
-   * @type {number}
-   * @private
-   */
-  #cachedScaleX = Number.NaN;
-  /**
-   * Cached local `scale Y` component used to detect transform changes.
-   *
-   * @type {number}
-   * @private
-   */
-  #cachedScaleY = Number.NaN;
-  /**
-   * Cached local `scale Z` component used to detect transform changes.
-   *
-   * @type {number}
-   * @private
-   */
-  #cachedScaleZ = Number.NaN;
-  constructor() {
-    super();
-    this.#viewMatrix = new Float32Array(MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT);
-  }
-  /**
-   * Returns the view matrix (inverse of camera local TRS transform).
-   * The returned matrix is cached and reused between calls.
-   *
-   * @returns {Float32Array} - Cached view matrix.
-   */
-  getViewMatrix() {
-    this.#updateViewMatrixIfRequired();
-    return this.#viewMatrix;
-  }
-  /**
-   * Returns the projection matrix for this camera.
-   * Derived camera classes must implement this method.
-   *
-   * @throws {Error} Always throws in the base class.
-   * @returns {Float32Array} - Projection matrix.
-   */
-  getProjectionMatrix() {
-    throw new Error("`Camera.getProjectionMatrix` must be implemented in a derived camera class.");
-  }
-  /**
-   * Updates the camera aspect ratio (width/height).
-   * Base camera class does not define, how aspect ratio affects the projection.
-   *
-   * @param {number} aspectRatio - New viewport aspect ratio.
-   */
-  setAspectRatio(aspectRatio) {
-    if (typeof aspectRatio !== "number") {
-      throw new TypeError("`Camera.setAspectRatio` expects `aspectRatio` as a number.");
-    }
-    throw new Error("`Camera.setAspectRatio` must be implemented in a derived camera class.");
-  }
-  /**
-   * Recomputes the view matrix only, when local transform changes since the last call.
-   *
-   * @private
-   */
-  #updateViewMatrixIfRequired() {
-    const position = this.position;
-    const rotation = this.rotation;
-    const scale = this.scale;
-    const isViewDirty = this.#isTransformChanged(position, rotation, scale);
-    if (isViewDirty === true) {
-      this.#writeViewMatrixTo(this.#viewMatrix, position, rotation, scale);
-      this.#cacheTransform(position, rotation, scale);
-    }
-  }
-  /**
-   * Writes a view matrix into an existing output matrix.
-   *
-   * A view matrix is the inverse of the camera transform.
-   * It moves the world-space coordinates into the camera-relative view-space.
-   *
-   * 'Object3D' builds local transforms in this order:
-   *
-   * local = T * (Rz * Ry * Rx) * S
-   *
-   * Therefore the inverse view transform is applied in reverse order:
-   *
-   * view = inv(S) * inv(R) * inv(T)
-   *
-   * The inverse of the rotation block is its transpose, because the rotation
-   * matrix is orthonormal. The inverse scale is applied to the rows of that
-   * transposed rotation block, forming matrix:
-   *
-   * A = inv(S) * R^T
-   *
-   * Camera translation is then inverted as '-A * position', because the world must be
-   * shifted by the opposite camera position after the inverse rotation/scale basis is known.
-   *
-   * Scale components must be non-zero. A zero scale would have no reciprocal,
-   * so the camera transform could not be inverted into a valid view matrix.
-   *
-   * The method writes the matrix into 'out' and returns that same 'out' buffer.
-   *
-   * @private
-   * @param {Float32Array} out      - Output 4x4 matrix (length 16), that will receive the view matrix.
-   * @param {Vector3}      position - Camera position.
-   * @param {Vector3}      rotation - Camera rotation in radians.
-   * @param {Vector3}      scale    - Camera scale (must be non-zero on all axes).
-   * @returns {Float32Array}        - The output matrix (out).
-   */
-  #writeViewMatrixTo(out, position, rotation, scale) {
-    if (scale.x === MATH_MATRIX_VALUES.ZERO || scale.y === MATH_MATRIX_VALUES.ZERO || scale.z === MATH_MATRIX_VALUES.ZERO) {
-      throw new RangeError("Private method `Camera.#writeViewMatrixTo` cannot invert a zero scale.");
-    }
-    const positionX = position.x;
-    const positionY = position.y;
-    const positionZ = position.z;
-    const rotationX = rotation.x;
-    const rotationY = rotation.y;
-    const rotationZ = rotation.z;
-    const inverseScaleX = MATH_VIEW_MATRIX.SCALE_INVERSE_NUMERATOR / scale.x;
-    const inverseScaleY = MATH_VIEW_MATRIX.SCALE_INVERSE_NUMERATOR / scale.y;
-    const inverseScaleZ = MATH_VIEW_MATRIX.SCALE_INVERSE_NUMERATOR / scale.z;
-    const cosX = Math.cos(rotationX);
-    const sinX = Math.sin(rotationX);
-    const cosY = Math.cos(rotationY);
-    const sinY = Math.sin(rotationY);
-    const cosZ = Math.cos(rotationZ);
-    const sinZ = Math.sin(rotationZ);
-    const rot00 = cosZ * cosY;
-    const rot01 = cosZ * sinY * sinX - sinZ * cosX;
-    const rot02 = cosZ * sinY * cosX + sinZ * sinX;
-    const rot10 = sinZ * cosY;
-    const rot11 = sinZ * sinY * sinX + cosZ * cosX;
-    const rot12 = sinZ * sinY * cosX - cosZ * sinX;
-    const rot20 = -sinY;
-    const rot21 = cosY * sinX;
-    const rot22 = cosY * cosX;
-    const a00 = rot00 * inverseScaleX;
-    const a01 = rot10 * inverseScaleX;
-    const a02 = rot20 * inverseScaleX;
-    const a10 = rot01 * inverseScaleY;
-    const a11 = rot11 * inverseScaleY;
-    const a12 = rot21 * inverseScaleY;
-    const a20 = rot02 * inverseScaleZ;
-    const a21 = rot12 * inverseScaleZ;
-    const a22 = rot22 * inverseScaleZ;
-    const translateX = -(a00 * positionX + a01 * positionY + a02 * positionZ);
-    const translateY = -(a10 * positionX + a11 * positionY + a12 * positionZ);
-    const translateZ = -(a20 * positionX + a21 * positionY + a22 * positionZ);
-    out[0] = a00;
-    out[1] = a10;
-    out[2] = a20;
-    out[3] = MATH_MATRIX_VALUES.ZERO;
-    out[4] = a01;
-    out[5] = a11;
-    out[6] = a21;
-    out[7] = MATH_MATRIX_VALUES.ZERO;
-    out[8] = a02;
-    out[9] = a12;
-    out[10] = a22;
-    out[11] = MATH_MATRIX_VALUES.ZERO;
-    out[12] = translateX;
-    out[13] = translateY;
-    out[14] = translateZ;
-    out[15] = MATH_MATRIX_VALUES.UNIT;
-    return out;
-  }
-  /**
-   * Checks whether the local transform has changed, since the last cached snapshot.
-   *
-   * @param {Object} position - Camera position vector.
-   * @param {Object} rotation - Camera rotation vector in radians.
-   * @param {Object} scale    - Camera scale vector.
-   * @returns {boolean}       - True, when local transform differs from cached snapshot.
-   * @private
-   */
-  #isTransformChanged(position, rotation, scale) {
-    if (this.#isPositionChanged(position) === true) {
-      return true;
-    }
-    if (this.#isRotationChanged(rotation) === true) {
-      return true;
-    }
-    if (this.#isScaleChanged(scale) === true) {
-      return true;
-    }
-    return false;
-  }
-  /* eslint-disable indent */
-  /**
-   * @param {Object} position - Position vector.
-   * @returns {boolean}       - True, when local position differs from the cached snapshot.
-   * @private
-   */
-  #isPositionChanged(position) {
-    return position.x !== this.#cachedPositionX || position.y !== this.#cachedPositionY || position.z !== this.#cachedPositionZ;
-  }
-  /**
-   * @param {Object} rotation - Rotation vector.
-   * @returns {boolean}       - True, when local rotation differs from the cached snapshot.
-   * @private
-   */
-  #isRotationChanged(rotation) {
-    return rotation.x !== this.#cachedRotationX || rotation.y !== this.#cachedRotationY || rotation.z !== this.#cachedRotationZ;
-  }
-  /**
-   * @param {Object} scale - Scale vector.
-   * @returns {boolean}    - True, when local scale differs from the cached snapshot.
-   * @private
-   */
-  #isScaleChanged(scale) {
-    return scale.x !== this.#cachedScaleX || scale.y !== this.#cachedScaleY || scale.z !== this.#cachedScaleZ;
-  }
-  /* eslint-enable indent */
-  /**
-   * Stores the current local transform components as a cached snapshot for future comparisons.
-   *
-   * @param {Object} position - Position vector.
-   * @param {Object} rotation - Rotation vector.
-   * @param {Object} scale    - Scale vector.
-   * @private
-   */
-  #cacheTransform(position, rotation, scale) {
-    this.#cachedPositionX = position.x;
-    this.#cachedPositionY = position.y;
-    this.#cachedPositionZ = position.z;
-    this.#cachedRotationX = rotation.x;
-    this.#cachedRotationY = rotation.y;
-    this.#cachedRotationZ = rotation.z;
-    this.#cachedScaleX = scale.x;
-    this.#cachedScaleY = scale.y;
-    this.#cachedScaleZ = scale.z;
-  }
-};
-
-// core/constants/perspective-camera.js
-var PERSPECTIVE_CAMERA_DEFAULTS = Object.freeze({ DIRTY: true });
-var PERSPECTIVE_CAMERA_ERRORS = Object.freeze({
-  FIELD_OF_VIEW_TYPE: "`PerspectiveCamera` expects `fieldOfViewRadians` as a number.",
-  ASPECT_RATIO_TYPE: "`PerspectiveCamera` expects `aspectRatio` as a number.",
-  NEAR_TYPE: "`PerspectiveCamera` expects `near` as a number.",
-  FAR_TYPE: "`PerspectiveCamera` expects `far` as a number.",
-  FIELD_OF_VIEW_RANGE: "`PerspectiveCamera` expects `0 < fieldOfViewRadians < Math.PI`.",
-  ASPECT_RATIO_RANGE: "`PerspectiveCamera` expects a positive `aspect ratio`.",
-  CLIPPING_PLANES: "`PerspectiveCamera` expects `0 < near < far`.",
-  SET_ASPECT_TYPE: "`PerspectiveCamera.setAspectRatio` expects `aspectRatio` as a number.",
-  SET_ASPECT_RANGE: "`PerspectiveCamera.setAspectRatio` expects a positive number."
-});
-
-// core/scene/perspective-camera.js
-var PerspectiveCamera = class extends Camera {
-  /**
-   * Vertical field of view in radians.
-   *
-   * @type {number}
-   * @private
-   */
-  #fieldOfViewRadians;
-  /**
-   * Viewport aspect ratio (width / height).
-   *
-   * @type {number}
-   * @private
-   */
-  #aspectRatio;
-  /**
-   * Distance to the near clipping plane.
-   *
-   * @type {number}
-   * @private
-   */
-  #near;
-  /**
-   * Distance to the far clipping plane.
-   *
-   * @type {number}
-   * @private
-   */
-  #far;
-  /**
-   * Cached perspective projection matrix.
-   *
-   * Reused between calls to avoid allocations.
-   *
-   * @type {Float32Array}
-   * @private
-   */
-  #projectionMatrix;
-  /**
-   * Indicates that the cached projection matrix must be rebuilt.
-   *
-   * @type {boolean}
-   * @private
-   */
-  #isProjectionMatrixDirty = PERSPECTIVE_CAMERA_DEFAULTS.DIRTY;
-  /**
-   * Validation messages selected by the concrete camera class.
-   *
-   * @type {Object}
-   * @private
-   */
-  #validationMessages;
-  /**
-   * Creates a perspective camera.
-   *
-   * @param {number} fieldOfViewRadians - Vertical field of view in radians.
-   * @param {number} aspectRatio        - Viewport aspect ratio (width / height).
-   * @param {number} near               - Distance to the near clipping plane, must be greater than 0.
-   * @param {number} far                - Distance to the far clipping plane, must be greater than near.
-   * @throws {TypeError}                - If any argument is not a finite number.
-   * @throws {RangeError}               - If the field of view, aspect ratio or clipping distances are invalid.
-   */
-  constructor(fieldOfViewRadians, aspectRatio, near, far) {
-    super();
-    this.#validationMessages = new.target.validationMessages;
-    if (typeof fieldOfViewRadians !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(fieldOfViewRadians)) {
-      throw new TypeError(this.#validationMessages.FIELD_OF_VIEW_TYPE);
-    }
-    if (typeof aspectRatio !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(aspectRatio)) {
-      throw new TypeError(this.#validationMessages.ASPECT_RATIO_TYPE);
-    }
-    if (typeof near !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(near)) {
-      throw new TypeError(this.#validationMessages.NEAR_TYPE);
-    }
-    if (typeof far !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(far)) {
-      throw new TypeError(this.#validationMessages.FAR_TYPE);
-    }
-    if (fieldOfViewRadians <= MATH_CAMERA_LIMITS.MINIMUM_FIELD_OF_VIEW_RADIANS || fieldOfViewRadians >= MATH_CAMERA_LIMITS.MAXIMUM_FIELD_OF_VIEW_RADIANS) {
-      throw new RangeError(this.#validationMessages.FIELD_OF_VIEW_RANGE);
-    }
-    if (aspectRatio <= MATH_CAMERA_LIMITS.MINIMUM_ASPECT_RATIO) {
-      throw new RangeError(this.#validationMessages.ASPECT_RATIO_RANGE);
-    }
-    if (near <= MATH_CAMERA_LIMITS.MINIMUM_NEAR_CLIP_DISTANCE || far <= near) {
-      throw new RangeError(this.#validationMessages.CLIPPING_PLANES);
-    }
-    this.#fieldOfViewRadians = fieldOfViewRadians;
-    this.#aspectRatio = aspectRatio;
-    this.#near = near;
-    this.#far = far;
-    this.#projectionMatrix = new Float32Array(MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT);
-  }
-  /**
-   * Validation messages for the concrete perspective camera type.
-   *
-   * @protected
-   * @returns {Object} - Camera-specific validation messages.
-   */
-  static get validationMessages() {
-    return PERSPECTIVE_CAMERA_ERRORS;
-  }
-  /**
-   * Updates the viewport aspect ratio and invalidates the projection cache, when the value changes.
-   *
-   * @param {number} aspectRatio - New viewport aspect ratio (canvas width divided by canvas height).
-   * @returns {void}
-   * @throws {TypeError}         - If the aspect ratio is not a finite number.
-   * @throws {RangeError}        - If the aspect ratio is not positive.
-   */
-  setAspectRatio(aspectRatio) {
-    if (typeof aspectRatio !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(aspectRatio)) {
-      throw new TypeError(this.#validationMessages.SET_ASPECT_TYPE);
-    }
-    if (aspectRatio <= MATH_CAMERA_LIMITS.MINIMUM_ASPECT_RATIO) {
-      throw new RangeError(this.#validationMessages.SET_ASPECT_RANGE);
-    }
-    if (aspectRatio === this.#aspectRatio) {
-      return;
-    }
-    this.#aspectRatio = aspectRatio;
-    this.#isProjectionMatrixDirty = true;
-  }
-  /**
-   * Returns the cached projection matrix, rebuilding it when needed.
-   *
-   * @returns {Float32Array} - Cached projection matrix.
-   */
-  getProjectionMatrix() {
-    if (this.#isProjectionMatrixDirty === true) {
-      Matrix4.writePerspectiveTo(
-        this.#projectionMatrix,
-        this.#fieldOfViewRadians,
-        this.#aspectRatio,
-        this.#near,
-        this.#far
-      );
-      this.#isProjectionMatrixDirty = false;
-    }
-    return this.#projectionMatrix;
-  }
-};
-
-// core/constants/orthographic-camera.js
-var ORTHOGRAPHIC_CAMERA_DEFAULTS = Object.freeze({
-  VIEW_SIZE: null,
-  ASPECT_RATIO: MATH_COMMON_VALUES.UNIT,
-  DIRTY: true
-});
-var ORTHOGRAPHIC_CAMERA_VALUES = Object.freeze({
-  MINIMUM_VIEW_SIZE: MATH_COMMON_VALUES.ZERO,
-  HALF_MULTIPLIER: 0.5
-});
-var ORTHOGRAPHIC_CAMERA_OPTION_KEYS = Object.freeze({ VIEW_SIZE: "viewSize" });
-var ORTHOGRAPHIC_CAMERA_ERRORS = Object.freeze({
-  OPTIONS_ARRAY: "`OrthographicCamera` expects options as a plain object, not an array.",
-  OPTIONS_TYPE: "`OrthographicCamera` expects options as a plain object.",
-  BOUNDS_TYPE: "`OrthographicCamera` expects numeric arguments in bounds mode.",
-  BOUNDS_WIDTH: "`OrthographicCamera` expects `left !== right`.",
-  BOUNDS_HEIGHT: "`OrthographicCamera` expects `bottom !== top`.",
-  BOUNDS_DEPTH: "`OrthographicCamera` expects `near < far`.",
-  VIEW_SIZE_TYPE: "`OrthographicCamera` expects numeric arguments in view-size mode.",
-  VIEW_SIZE: "`OrthographicCamera` expects `viewSize` to be a positive number.",
-  ASPECT_RATIO: "`OrthographicCamera` expects `aspectRatio` to be a positive number.",
-  VIEW_SIZE_DEPTH: "`OrthographicCamera` expects `near < far`.",
-  VIEW_SIZE_EXTENTS: "`OrthographicCamera` expects finite view-size bounds.",
-  SET_ASPECT_TYPE: "`OrthographicCamera.setAspectRatio` expects `aspectRatio` as a number.",
-  SET_ASPECT_RANGE: "`OrthographicCamera.setAspectRatio` expects `aspectRatio` to be a positive number.",
-  PROJECTION_NONFINITE: "`OrthographicCamera.getProjectionMatrix` expects a finite projection matrix."
-});
-
-// core/scene/orthographic-camera.js
-var OrthographicCamera = class extends Camera {
-  /**
-   * Projection bounds: left plane.
-   *
-   * @type {number}
-   * @private
-   */
-  #left;
-  /**
-   * Projection bounds: right plane.
-   *
-   * @type {number}
-   * @private
-   */
-  #right;
-  /**
-   * Projection bounds: bottom plane.
-   *
-   * @type {number}
-   * @private
-   */
-  #bottom;
-  /**
-   * Projection bounds: top plane.
-   *
-   * @type {number}
-   * @private
-   */
-  #top;
-  /**
-   * Near clipping plane distance.
-   *
-   * @type {number}
-   * @private
-   */
-  #near;
-  /**
-   * Far clipping plane distance.
-   *
-   * @type {number}
-   * @private
-   */
-  #far;
-  /**
-   * When not null, camera uses view-size mode.
-   * Represents the height of the orthographic volume in world units.
-   *
-   * @type {number | null}
-   * @private
-   */
-  #viewSize = ORTHOGRAPHIC_CAMERA_DEFAULTS.VIEW_SIZE;
-  /**
-   * Aspect ratio used in view-size mode (width / height).
-   *
-   * @type {number}
-   * @private
-   */
-  #aspectRatio = ORTHOGRAPHIC_CAMERA_DEFAULTS.ASPECT_RATIO;
-  /**
-   * Cached projection matrix buffer.
-   * Reused between frames to avoid allocations.
-   *
-   * @type {Float32Array}
-   * @private
-   */
-  #projectionMatrix;
-  /**
-   * When true, projection matrix must be recomputed.
-   *
-   * @type {boolean}
-   * @private
-   */
-  #isProjectionMatrixDirty = ORTHOGRAPHIC_CAMERA_DEFAULTS.DIRTY;
-  /**
-   * Creates an orthographic camera.
-   *
-   * @param {number | Object} leftOrOptions - Either left bound (number) or an options object.
-   * @param {number} [right]                - Right bound (explicit bounds mode).
-   * @param {number} [bottom]               - Bottom bound (explicit bounds mode).
-   * @param {number} [top]                  - Top bound (explicit bounds mode).
-   * @param {number} [near]                 - Near clipping plane distance.
-   * @param {number} [far]                  - Far clipping plane distance.
-   */
-  constructor(leftOrOptions, right, bottom, top, near, far) {
-    super();
-    this.#projectionMatrix = new Float32Array(MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT);
-    if (leftOrOptions !== null && typeof leftOrOptions === "object") {
-      if (Array.isArray(leftOrOptions) === true) {
-        throw new TypeError(ORTHOGRAPHIC_CAMERA_ERRORS.OPTIONS_ARRAY);
-      }
-      const optionsPrototype = Object.getPrototypeOf(leftOrOptions);
-      if (optionsPrototype !== Object.prototype && optionsPrototype !== null) {
-        throw new TypeError(ORTHOGRAPHIC_CAMERA_ERRORS.OPTIONS_TYPE);
-      }
-      this.#initFromOptions(leftOrOptions);
-      return;
-    }
-    this.#initFromBounds(
-      leftOrOptions,
-      right,
-      bottom,
-      top,
-      near,
-      far
-    );
-  }
-  /**
-   * Updates the aspect ratio (width / height). Only affects the camera in view-size mode.
-   *
-   * @param {number} aspectRatio - New viewport aspect ratio (canvas width divided by canvas height).
-   */
-  setAspectRatio(aspectRatio) {
-    if (!Number.isFinite(aspectRatio)) {
-      throw new TypeError(ORTHOGRAPHIC_CAMERA_ERRORS.SET_ASPECT_TYPE);
-    }
-    if (aspectRatio <= MATH_CAMERA_LIMITS.MINIMUM_ASPECT_RATIO) {
-      throw new RangeError(ORTHOGRAPHIC_CAMERA_ERRORS.SET_ASPECT_RANGE);
-    }
-    if (this.#viewSize === ORTHOGRAPHIC_CAMERA_DEFAULTS.VIEW_SIZE) {
-      return;
-    }
-    if (aspectRatio === this.#aspectRatio) {
-      return;
-    }
-    this.#validateViewExtents(this.#viewSize, aspectRatio);
-    this.#aspectRatio = aspectRatio;
-    this.#recomputeBoundsFromViewSize();
-    this.#isProjectionMatrixDirty = true;
-  }
-  /**
-   * Returns the projection matrix for this camera.
-   * The returned matrix is cached and reused between calls.
-   *
-   * @returns {Float32Array} - Cached projection matrix.
-   */
-  getProjectionMatrix() {
-    if (this.#isProjectionMatrixDirty === true) {
-      Matrix4.writeOrthographicTo(
-        this.#projectionMatrix,
-        this.#left,
-        this.#right,
-        this.#bottom,
-        this.#top,
-        this.#near,
-        this.#far
-      );
-      if (!this.#projectionMatrix.every(Number.isFinite)) {
-        throw new RangeError(ORTHOGRAPHIC_CAMERA_ERRORS.PROJECTION_NONFINITE);
-      }
-      this.#isProjectionMatrixDirty = false;
-    }
-    return this.#projectionMatrix;
-  }
-  /**
-   * @param {Object} options - Initialization options.
-   * @private
-   */
-  #initFromOptions(options) {
-    const hasViewSize = Object.prototype.hasOwnProperty.call(options, ORTHOGRAPHIC_CAMERA_OPTION_KEYS.VIEW_SIZE);
-    if (hasViewSize === true) {
-      this.#initFromViewSize(
-        options.viewSize,
-        options.aspectRatio,
-        options.near,
-        options.far
-      );
-      return;
-    }
-    this.#initFromBounds(
-      options.left,
-      options.right,
-      options.bottom,
-      options.top,
-      options.near,
-      options.far
-    );
-  }
-  /**
-   * @param {number} left   - Left plane.
-   * @param {number} right  - Right plane.
-   * @param {number} bottom - Bottom plane.
-   * @param {number} top    - Top plane.
-   * @param {number} near   - Near clipping plane distance.
-   * @param {number} far    - Far clipping plane distance.
-   * @private
-   */
-  #initFromBounds(left, right, bottom, top, near, far) {
-    if (!Number.isFinite(left) || !Number.isFinite(right) || !Number.isFinite(bottom) || !Number.isFinite(top) || !Number.isFinite(near) || !Number.isFinite(far)) {
-      throw new TypeError(ORTHOGRAPHIC_CAMERA_ERRORS.BOUNDS_TYPE);
-    }
-    if (left === right) {
-      throw new RangeError(ORTHOGRAPHIC_CAMERA_ERRORS.BOUNDS_WIDTH);
-    }
-    if (bottom === top) {
-      throw new RangeError(ORTHOGRAPHIC_CAMERA_ERRORS.BOUNDS_HEIGHT);
-    }
-    if (far <= near) {
-      throw new RangeError(ORTHOGRAPHIC_CAMERA_ERRORS.BOUNDS_DEPTH);
-    }
-    this.#viewSize = ORTHOGRAPHIC_CAMERA_DEFAULTS.VIEW_SIZE;
-    this.#left = left;
-    this.#right = right;
-    this.#bottom = bottom;
-    this.#top = top;
-    this.#near = near;
-    this.#far = far;
-    this.#isProjectionMatrixDirty = true;
-  }
-  /**
-   * @param {number} viewSize    - Height of the view volume in world units.
-   * @param {number} aspectRatio - Viewport aspect ratio (width / height).
-   * @param {number} near        - Near clipping plane distance.
-   * @param {number} far         - Far clipping plane distance.
-   * @private
-   */
-  #initFromViewSize(viewSize, aspectRatio, near, far) {
-    if (!Number.isFinite(viewSize) || !Number.isFinite(aspectRatio) || !Number.isFinite(near) || !Number.isFinite(far)) {
-      throw new TypeError(ORTHOGRAPHIC_CAMERA_ERRORS.VIEW_SIZE_TYPE);
-    }
-    if (viewSize <= ORTHOGRAPHIC_CAMERA_VALUES.MINIMUM_VIEW_SIZE) {
-      throw new RangeError(ORTHOGRAPHIC_CAMERA_ERRORS.VIEW_SIZE);
-    }
-    if (aspectRatio <= MATH_CAMERA_LIMITS.MINIMUM_ASPECT_RATIO) {
-      throw new RangeError(ORTHOGRAPHIC_CAMERA_ERRORS.ASPECT_RATIO);
-    }
-    if (far <= near) {
-      throw new RangeError(ORTHOGRAPHIC_CAMERA_ERRORS.VIEW_SIZE_DEPTH);
-    }
-    this.#validateViewExtents(viewSize, aspectRatio);
-    this.#viewSize = viewSize;
-    this.#aspectRatio = aspectRatio;
-    this.#near = near;
-    this.#far = far;
-    this.#recomputeBoundsFromViewSize();
-    this.#isProjectionMatrixDirty = true;
-  }
-  /**
-   * Validates that the view-size mode produces finite horizontal and vertical extents.
-   *
-   * @param {number} viewSize    - View height in world units.
-   * @param {number} aspectRatio - View width-to-height ratio.
-   * @returns {void}
-   * @private
-   */
-  #validateViewExtents(viewSize, aspectRatio) {
-    const halfHeight = viewSize * ORTHOGRAPHIC_CAMERA_VALUES.HALF_MULTIPLIER;
-    const halfWidth = halfHeight * aspectRatio;
-    if (!Number.isFinite(halfWidth) || halfHeight <= ORTHOGRAPHIC_CAMERA_VALUES.MINIMUM_VIEW_SIZE || halfWidth <= ORTHOGRAPHIC_CAMERA_VALUES.MINIMUM_VIEW_SIZE) {
-      throw new RangeError(ORTHOGRAPHIC_CAMERA_ERRORS.VIEW_SIZE_EXTENTS);
-    }
-  }
-  /**
-   * Recomputes `left/right/top/bottom` based on current `viewSize` and `aspectRatio`.
-   *
-   * @returns {void}
-   * @private
-   */
-  #recomputeBoundsFromViewSize() {
-    const halfHeight = this.#viewSize * ORTHOGRAPHIC_CAMERA_VALUES.HALF_MULTIPLIER;
-    const halfWidth = halfHeight * this.#aspectRatio;
-    this.#left = -halfWidth;
-    this.#right = halfWidth;
-    this.#bottom = -halfHeight;
-    this.#top = halfHeight;
-  }
-};
-
-// core/constants/person-camera.js
-var PERSON_CAMERA_MODES = Object.freeze({
-  NORMAL: 0,
-  BOBBING: 1
-});
-var PERSON_CAMERA_ALLOWED_MODES = Object.freeze(
-  Object.values(PERSON_CAMERA_MODES)
-);
-
-// core/constants/first-person-camera.js
-var FIRST_PERSON_CAMERA_DEFAULTS = Object.freeze({
-  FIELD_OF_VIEW_RADIANS: Math.PI / 4,
-  ASPECT_RATIO: MATH_COMMON_VALUES.UNIT,
-  NEAR: 0.1,
-  FAR: 200,
-  MODE: PERSON_CAMERA_MODES.NORMAL
-});
-var FIRST_PERSON_CAMERA_ERRORS = Object.freeze({
-  OPTIONS_TYPE: "`FirstPersonCamera` expects `options` as a plain object.",
-  FIELD_OF_VIEW_TYPE: "`FirstPersonCamera` expects `fieldOfViewRadians` as a number.",
-  ASPECT_RATIO_TYPE: "`FirstPersonCamera` expects `aspectRatio` as a number.",
-  NEAR_TYPE: "`FirstPersonCamera` expects `near` as a number.",
-  FAR_TYPE: "`FirstPersonCamera` expects `far` as a number.",
-  FIELD_OF_VIEW_RANGE: "`FirstPersonCamera` expects `0 < fieldOfViewRadians < Math.PI`.",
-  ASPECT_RATIO_RANGE: "`FirstPersonCamera` expects `aspectRatio` to be a positive number.",
-  CLIPPING_PLANES: "`FirstPersonCamera` expects `0 < near < far`.",
-  MODE: "`FirstPersonCamera` expects `mode` to be a valid value from `FirstPersonCamera.Modes`.",
-  SET_MODE: "`FirstPersonCamera.setMode` expects a valid mode from `FirstPersonCamera.Modes`.",
-  SET_ASPECT_TYPE: "`FirstPersonCamera.setAspectRatio` expects `aspectRatio` as a number.",
-  SET_ASPECT_RANGE: "`FirstPersonCamera.setAspectRatio` expects a positive number."
-});
-
-// core/scene/person-camera.js
-var PersonCamera = class extends PerspectiveCamera {
-  /**
-   * Current operating mode.
-   *
-   * @type {PersonCameraMode}
-   * @private
-   */
-  #mode;
-  /**
-   * Error message for invalid updates of the camera mode.
-   *
-   * @type {string}
-   * @private
-   */
-  #setModeError;
-  /**
-   * Initializes a perspective camera with shared mode handling.
-   *
-   * @param {Object} options  - Camera options.
-   * @param {Object} defaults - Defaults for the concrete camera class.
-   * @throws {TypeError}      - If options or projection parameters are invalid.
-   * @throws {RangeError}     - If projection parameters or the mode are out of range.
-   */
-  constructor(options, defaults) {
-    const errors = new.target.validationMessages;
-    if (options === null || typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(options)) {
-      throw new TypeError(errors.OPTIONS_TYPE);
-    }
-    const optionsPrototype = Object.getPrototypeOf(options);
-    if (optionsPrototype !== Object.prototype && optionsPrototype !== null) {
-      throw new TypeError(errors.OPTIONS_TYPE);
-    }
-    const {
-      fieldOfViewRadians = defaults.FIELD_OF_VIEW_RADIANS,
-      aspectRatio = defaults.ASPECT_RATIO,
-      near = defaults.NEAR,
-      far = defaults.FAR,
-      mode = defaults.MODE
-    } = options;
-    super(fieldOfViewRadians, aspectRatio, near, far);
-    if (!PERSON_CAMERA_ALLOWED_MODES.includes(mode)) {
-      throw new RangeError(errors.MODE);
-    }
-    this.#mode = mode;
-    this.#setModeError = errors.SET_MODE;
-  }
-  /**
-   * Supported first-person and third-person camera modes.
-   *
-   * @returns {{ NORMAL: PersonCameraMode, BOBBING: PersonCameraMode }} - Shared mode values.
-   */
-  static get Modes() {
-    return PERSON_CAMERA_MODES;
-  }
-  /**
-   * Returns the current operating mode.
-   *
-   * @returns {PersonCameraMode} - Current camera mode.
-   */
-  get mode() {
-    return this.#mode;
-  }
-  /**
-   * Updates the operating mode without affecting projection or view matrices.
-   *
-   * @param {PersonCameraMode} mode - New camera mode.
-   * @returns {void}
-   * @throws {RangeError}           - If the mode is unsupported.
-   */
-  setMode(mode) {
-    if (!PERSON_CAMERA_ALLOWED_MODES.includes(mode)) {
-      throw new RangeError(this.#setModeError);
-    }
-    this.#mode = mode;
-  }
-};
-
-// core/scene/first-person-camera.js
-var FirstPersonCamera = class extends PersonCamera {
-  /**
-   * Creates a first-person perspective camera.
-   *
-   * @param {FirstPersonCameraOptions} [options = {}] - Camera options.
-   * @throws {TypeError}                              - If options are not a plain object or a numeric value is not finite.
-   * @throws {RangeError}                             - If projection parameters or camera mode are invalid.
-   */
-  constructor(options = {}) {
-    super(options, FIRST_PERSON_CAMERA_DEFAULTS);
-  }
-  /**
-   * Validation messages for first-person camera parameters.
-   *
-   * @protected
-   * @returns {Object} - Camera-specific validation messages.
-   */
-  static get validationMessages() {
-    return FIRST_PERSON_CAMERA_ERRORS;
-  }
-  /**
-   * Supported first-person camera modes.
-   *
-   * @returns {{ NORMAL: PersonCameraMode, BOBBING: PersonCameraMode }} - Supported mode values.
-   */
-  static get Modes() {
-    return super.Modes;
-  }
-};
-
-// core/constants/third-person-camera.js
-var THIRD_PERSON_CAMERA_DEFAULTS = Object.freeze({
-  FIELD_OF_VIEW_RADIANS: Math.PI / 4,
-  ASPECT_RATIO: MATH_COMMON_VALUES.UNIT,
-  NEAR: 0.1,
-  FAR: 200,
-  MODE: PERSON_CAMERA_MODES.NORMAL
-});
-var THIRD_PERSON_CAMERA_ERRORS = Object.freeze({
-  OPTIONS_TYPE: "`ThirdPersonCamera` expects `options` as a plain object.",
-  FIELD_OF_VIEW_TYPE: "`ThirdPersonCamera` expects `fieldOfViewRadians` as a number.",
-  ASPECT_RATIO_TYPE: "`ThirdPersonCamera` expects `aspectRatio` as a number.",
-  NEAR_TYPE: "`ThirdPersonCamera` expects `near` as a number.",
-  FAR_TYPE: "`ThirdPersonCamera` expects `far` as a number.",
-  FIELD_OF_VIEW_RANGE: "`ThirdPersonCamera` expects `0 < fieldOfViewRadians < Math.PI`.",
-  ASPECT_RATIO_RANGE: "`ThirdPersonCamera` expects `aspectRatio` to be a positive number.",
-  CLIPPING_PLANES: "`ThirdPersonCamera` expects `0 < near < far`.",
-  MODE: "`ThirdPersonCamera` expects `mode` to be a valid value from `ThirdPersonCamera.Modes`.",
-  SET_MODE: "`ThirdPersonCamera.setMode` expects a valid mode from `ThirdPersonCamera.Modes`.",
-  SET_ASPECT_TYPE: "`ThirdPersonCamera.setAspectRatio` expects `aspectRatio` as a number.",
-  SET_ASPECT_RANGE: "`ThirdPersonCamera.setAspectRatio` expects a positive number."
-});
-
-// core/scene/third-person-camera.js
-var ThirdPersonCamera = class extends PersonCamera {
-  /**
-   * Creates a third-person perspective camera.
-   *
-   * @param {ThirdPersonCameraOptions} [options = {}] - Camera options.
-   * @throws {TypeError}                              - If options are not a plain object or a numeric value is not finite.
-   * @throws {RangeError}                             - If projection parameters or camera mode are invalid.
-   */
-  constructor(options = {}) {
-    super(options, THIRD_PERSON_CAMERA_DEFAULTS);
-  }
-  /**
-   * Validation messages for third-person camera parameters.
-   *
-   * @protected
-   * @returns {Object} - Camera-specific validation messages.
-   */
-  static get validationMessages() {
-    return THIRD_PERSON_CAMERA_ERRORS;
-  }
-  /**
-   * Supported third-person camera modes.
-   *
-   * @returns {{ NORMAL: PersonCameraMode, BOBBING: PersonCameraMode }} - Supported mode values.
-   */
-  static get Modes() {
-    return super.Modes;
-  }
-};
-
-// core/constants/renderer.js
-var RENDERER_DRAW = Object.freeze({ INDEX_BUFFER_OFFSET_BYTES: 0 });
-var RENDERER_OPACITY = Object.freeze({ OPAQUE_THRESHOLD: 1 });
-var RENDERER_MATERIAL_APPLY_PARAM_COUNTS = Object.freeze({
-  WORLD_MATRIX: 2,
-  WORLD_INVERSE_TRANSPOSE: 3,
-  CAMERA_POSITION: 4
-});
-var RENDERER_TRAVERSAL = Object.freeze({
-  STACK_EMPTY_LENGTH: 0,
-  CHILD_LOOP_START_INDEX: 0,
-  CHILD_LOOP_INCREMENT: 1
-});
-
-// core/exception-messages/renderer.js
-var RENDERER_EXCEPTION_MESSAGES = Object.freeze({
-  UNKNOWN_PRIMITIVE: "Renderer received an unknown geometry primitive."
-});
-
-// core/exception-messages/light.js
-var LIGHT_EXCEPTION_MESSAGES = Object.freeze({
-  ABSTRACT_CONSTRUCTOR: "`Light` is an abstract class and cannot be instantiated directly.",
-  ENABLED_TYPE: "`Light.setEnabled` expects a boolean.",
-  AMBIENT_STRENGTH_TYPE: "`AmbientLight.setStrength` expects a finite number.",
-  DIRECTION_TYPE: "`DirectionalLight.setDirection` expects a number[] or `Float32Array`.",
-  DIRECTION_COMPONENTS: "`DirectionalLight.setDirection` expects exactly 3 components.",
-  DIRECTION_COMPONENTS_FINITE: "`DirectionalLight.setDirection` expects finite components.",
-  DIRECTION_LENGTH: "`DirectionalLight.setDirection` expects a non-zero direction vector.",
-  DIRECTIONAL_STRENGTH_TYPE: "`DirectionalLight.setStrength` expects a finite number."
-});
-
-// core/light/light.js
-var Light = class _Light extends Object3D {
-  /**
-   * Whether this light is enabled.
-   *
-   * @type {boolean}
-   * @private
-   */
-  #enabled = LIGHT_DEFAULTS.ENABLED;
-  /**
-   * Creates a new light. This class is abstract and cannot be instantiated directly.
-   *
-   * @throws {Error} When attempting to instantiate the abstract `Light` class.
-   */
-  constructor() {
-    super();
-    if (new.target === _Light) {
-      throw new Error(LIGHT_EXCEPTION_MESSAGES.ABSTRACT_CONSTRUCTOR);
-    }
-  }
-  /**
-   * Enables or disables this light.
-   *
-   * @param {boolean} enabled - When true, the light contributes to rendering.
-   * @returns {void}
-   * @throws {TypeError} When the value is not a boolean.
-   */
-  setEnabled(enabled) {
-    if (typeof enabled !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
-      throw new TypeError(LIGHT_EXCEPTION_MESSAGES.ENABLED_TYPE);
-    }
-    this.#enabled = enabled;
-  }
-  /**
-   * Returns true when the light is enabled.
-   *
-   * @returns {boolean}
-   */
-  isEnabled() {
-    return this.#enabled;
-  }
-};
-
-// core/light/directional-light.js
-var DirectionalLight = class _DirectionalLight extends Light {
-  /**
-   * Cached normalized direction buffer.
-   *
-   * @type {Float32Array}
-   * @private
-   */
-  #direction = new Float32Array(MATH_LAYOUT.VECTOR3_ELEMENT_COUNT);
-  /**
-   * Directional light strength multiplier.
-   *
-   * @type {number}
-   * @private
-   */
-  #strength = LIGHT_DIRECTIONAL.DEFAULT_DIRECTIONAL_STRENGTH;
-  /**
-   * Creates a new directional light with the default direction.
-   */
-  constructor() {
-    super();
-    this.setDirection(LIGHT_DIRECTIONAL_DEFAULT_DIRECTION);
-    this.#strength = LIGHT_DIRECTIONAL.DEFAULT_DIRECTIONAL_STRENGTH;
-  }
-  /**
-   * Sets the light direction by updating the light rotation.
-   *
-   * @param {Float32Array | number[]} direction - Direction vector (world space).
-   * @returns {void}
-   * @throws {TypeError} When the direction is invalid.
-   */
-  setDirection(direction) {
-    _DirectionalLight.#assertVector3(direction);
-    const directionX = direction[MATH_VECTOR3_INDEXES.X];
-    const directionY = direction[MATH_VECTOR3_INDEXES.Y];
-    const directionZ = direction[MATH_VECTOR3_INDEXES.Z];
-    const lengthSquared = directionX * directionX + directionY * directionY + directionZ * directionZ;
-    if (!Number.isFinite(lengthSquared) || lengthSquared <= LIGHT_DIRECTIONAL.MIN_DIRECTION_LENGTH_SQUARED) {
-      throw new TypeError(LIGHT_EXCEPTION_MESSAGES.DIRECTION_LENGTH);
-    }
-    const inverseLength = LIGHT_DIRECTIONAL.INVERSE_LENGTH_NUMERATOR / Math.sqrt(lengthSquared);
-    const normalizedX = directionX * inverseLength;
-    const normalizedY = directionY * inverseLength;
-    const normalizedZ = directionZ * inverseLength;
-    const clampedY = Math.min(LIGHT_DIRECTIONAL.ASIN_CLAMP_MAX, Math.max(LIGHT_DIRECTIONAL.ASIN_CLAMP_MIN, normalizedY));
-    const rotationX = -Math.asin(clampedY);
-    const rotationY = Math.atan2(normalizedX, normalizedZ);
-    this.rotation.x = rotationX;
-    this.rotation.y = rotationY;
-    this.rotation.z = LIGHT_DIRECTIONAL.DEFAULT_ROLL_RADIANS;
-  }
-  /**
-   * Returns the normalized light direction in world space.
-   *
-   * @returns {Float32Array}
-   */
-  getDirection() {
-    const worldMatrix = this.worldMatrix;
-    const axisX = worldMatrix[MATH_MATRIX4_INDEXES.WORLD_Z_AXIS_X];
-    const axisY = worldMatrix[MATH_MATRIX4_INDEXES.WORLD_Z_AXIS_Y];
-    const axisZ = worldMatrix[MATH_MATRIX4_INDEXES.WORLD_Z_AXIS_Z];
-    const lengthSquared = axisX * axisX + axisY * axisY + axisZ * axisZ;
-    if (!Number.isFinite(lengthSquared) || lengthSquared <= LIGHT_DIRECTIONAL.MIN_DIRECTION_LENGTH_SQUARED) {
-      this.#direction.set(LIGHT_DIRECTIONAL_DEFAULT_NORMALIZED_DIRECTION);
-      return this.#direction;
-    }
-    const inverseLength = LIGHT_DIRECTIONAL.INVERSE_LENGTH_NUMERATOR / Math.sqrt(lengthSquared);
-    this.#direction[MATH_VECTOR3_INDEXES.X] = axisX * inverseLength;
-    this.#direction[MATH_VECTOR3_INDEXES.Y] = axisY * inverseLength;
-    this.#direction[MATH_VECTOR3_INDEXES.Z] = axisZ * inverseLength;
-    return this.#direction;
-  }
-  /**
-   * Sets the directional light strength multiplier.
-   *
-   * @param {number} strength - Directional strength multiplier.
-   * @returns {void}
-   * @throws {TypeError} When the strength is invalid.
-   */
-  setStrength(strength) {
-    if (typeof strength !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(strength)) {
-      throw new TypeError(LIGHT_EXCEPTION_MESSAGES.DIRECTIONAL_STRENGTH_TYPE);
-    }
-    this.#strength = Math.min(LIGHT_DIRECTIONAL.MAX_DIRECTIONAL_STRENGTH, Math.max(LIGHT_DIRECTIONAL.MIN_DIRECTIONAL_STRENGTH, strength));
-  }
-  /**
-   * Returns the directional light strength multiplier.
-   *
-   * @returns {number}
-   */
-  getStrength() {
-    return this.#strength;
-  }
-  /**
-   * Validates a vector3-like input.
-   *
-   * @param {Float32Array | number[]} vector - Vector to validate.
-   * @returns {void}
-   * @throws {TypeError} When the vector is invalid.
-   * @private
-   */
-  static #assertVector3(vector) {
-    if (!Array.isArray(vector) && !(vector instanceof Float32Array)) {
-      throw new TypeError(LIGHT_EXCEPTION_MESSAGES.DIRECTION_TYPE);
-    }
-    if (vector.length !== MATH_LAYOUT.VECTOR3_ELEMENT_COUNT) {
-      throw new TypeError(LIGHT_EXCEPTION_MESSAGES.DIRECTION_COMPONENTS);
-    }
-    if (!Number.isFinite(vector[MATH_VECTOR3_INDEXES.X]) || !Number.isFinite(vector[MATH_VECTOR3_INDEXES.Y]) || !Number.isFinite(vector[MATH_VECTOR3_INDEXES.Z])) {
-      throw new TypeError(LIGHT_EXCEPTION_MESSAGES.DIRECTION_COMPONENTS_FINITE);
+   * Releases one claim and restores the original style after the last release.
+   *
+   * @param {HTMLElement} element - Input element with an active claim.
+   */
+  static release(element) {
+    const claim = _TouchActionClaims.#claims.get(element);
+    claim.references -= MATH_COMMON_VALUES.UNIT;
+    if (claim.references === MATH_COMMON_VALUES.ZERO) {
+      element.style.touchAction = claim.original;
+      _TouchActionClaims.#claims.delete(element);
     }
   }
 };
 
-// core/light/ambient-light.js
-var AmbientLight = class extends Light {
+// core/controls/orbit-controls.js
+var OrbitControls = class _OrbitControls {
   /**
-   * Ambient strength multiplier.
-   *
-   * @type {number}
-   * @private
-   */
-  #strength = LIGHT_AMBIENT.DEFAULT_STRENGTH;
-  /**
-   * Creates a new ambient light.
-   */
-  constructor() {
-    super();
-  }
-  /**
-   * Sets the ambient strength multiplier.
-   *
-   * @param {number} strength - Ambient strength.
-   * @returns {void}
-   * @throws {TypeError} When the strength is invalid.
-   */
-  setStrength(strength) {
-    if (typeof strength !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || !Number.isFinite(strength)) {
-      throw new TypeError(LIGHT_EXCEPTION_MESSAGES.AMBIENT_STRENGTH_TYPE);
-    }
-    this.#strength = strength;
-  }
-  /**
-   * Returns the ambient strength multiplier.
-   *
-   * @returns {number}
-   */
-  getStrength() {
-    return this.#strength;
-  }
-};
-
-// core/render/renderer.js
-var Renderer = class {
-  /**
-   * Wrapper around the underlying WebGL2 rendering context.
-   * @type {WebGLContext}
-   * @private
-   */
-  #contextWrapper;
-  /**
-   * Raw WebGL2 rendering context.
-   * @type {WebGL2RenderingContext}
-   * @private
-   */
-  #webglRenderingContext;
-  /**
-   * Reused buffer for the view-projection matrix.
-   * @type {Float32Array}
-   * @private
-   */
-  #viewProjectionMatrix;
-  /**
-   * Reused buffer for the per-mesh final matrix (viewProjection * world).
-   * @type {Float32Array}
-   * @private
-   */
-  #finalMatrix;
-  /**
-   * Reused buffer for per-mesh inverse world matrix (world ^ -1).
-   * Only computed when the current material requires normal-matrix support.
-   *
-   * @type {Float32Array}
-   * @private
-   */
-  #worldMatrixInverse;
-  /**
-   * Reused buffer for per-mesh world inverse transpose matrix ((world ^ -1) ^ T).
-   * Used for correct normal transformation under non-uniform scale.
-   * Only computed when the current material requires normal-matrix support.
-   *
-   * @type {Float32Array}
-   * @private
-   */
-  #worldInverseTransposeMatrix;
-  /**
-   * Reused buffer for the camera position of the current frame.
-   *
-   * @type {Float32Array}
-   * @private
-   */
-  #cameraPosition;
-  /**
-   * Reference to the view-projection matrix of the current frame.
-   * This is a pointer to a reused `Float32Array`.
-   *
-   * @type {Float32Array}
-   * @private
-   */
-  #frameViewProjectionMatrix;
-  /**
-   * Reference to the camera position of the current frame.
-   * This is a pointer to a reused `Float32Array`.
-   *
-   * @type {Float32Array}
-   * @private
-   */
-  #frameCameraPosition;
-  /**
-   * Cached traversal callback to avoid allocating an inline function every frame.
-   *
-   * @type {function(Object3D): void}
-   * @private
-   */
-  #traverseCallback;
-  /**
-   * Reused stack for the light search traversal.
-   *
-   * @type {Object3D[]}
-   * @private
-   */
-  #lightSearchStack;
-  /**
-   * Cached active directional light for the current frame.
-   *
-   * @type {DirectionalLight | null}
-   * @private
-   */
-  #activeDirectionalLight = null;
-  /**
-   * Cached active ambient light for the current frame.
-   *
-   * @type {AmbientLight | null}
-   * @private
-   */
-  #activeAmbientLight = null;
-  /**
-   * @param {WebGLContext} webglContext - Wrapper around the underlying WebGL2 rendering context.
-   */
-  constructor(webglContext) {
-    if (!(webglContext instanceof WebGLContext)) {
-      throw new TypeError("Renderer expects a WebGLContext instance.");
-    }
-    this.#contextWrapper = webglContext;
-    this.#webglRenderingContext = this.#contextWrapper.context;
-    this.#viewProjectionMatrix = new Float32Array(MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT);
-    this.#finalMatrix = new Float32Array(MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT);
-    this.#worldMatrixInverse = new Float32Array(MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT);
-    this.#worldInverseTransposeMatrix = new Float32Array(MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT);
-    this.#cameraPosition = new Float32Array(MATH_LAYOUT.VECTOR3_ELEMENT_COUNT);
-    this.#frameViewProjectionMatrix = this.#viewProjectionMatrix;
-    this.#frameCameraPosition = this.#cameraPosition;
-    this.#lightSearchStack = [];
-    this.#traverseCallback = (x) => this.#renderVisitedObject(x);
-  }
-  /**
-   * Renders the given scene from the point of view of the given camera.
-   *
-   * @param {Scene} scene                                - Scene graph containing all objects that should be rendered.
-   * @param {Camera} camera                              - Camera defining view and projection used for rendering.
-   * @param {ResizeToDisplaySizeOptions} [resizeOptions] - Optional canvas resize options.
-   */
-  render(scene, camera, resizeOptions) {
-    if (!(scene instanceof Scene)) {
-      throw new TypeError("`Renderer.render` expects a `Scene` instance.");
-    }
-    if (!(camera instanceof Camera)) {
-      throw new TypeError("`Renderer.render` expects a `Camera` derived-instance.");
-    }
-    const renderingContext = this.#webglRenderingContext;
-    this.#contextWrapper.resizeToDisplaySize(resizeOptions);
-    this.#contextWrapper.clear();
-    const canvas = renderingContext.canvas;
-    const aspectRatio = canvas.width / canvas.height;
-    camera.setAspectRatio(aspectRatio);
-    const projectionMatrix = camera.getProjectionMatrix();
-    const viewMatrix = camera.getViewMatrix();
-    this.#frameViewProjectionMatrix = Matrix4.multiplyTo(
-      this.#viewProjectionMatrix,
-      projectionMatrix,
-      viewMatrix
-    );
-    const cameraPosition = camera.position;
-    this.#cameraPosition[0] = cameraPosition.x;
-    this.#cameraPosition[1] = cameraPosition.y;
-    this.#cameraPosition[2] = cameraPosition.z;
-    this.#frameCameraPosition = this.#cameraPosition;
-    scene.updateWorldMatrix({ parentWorldMatrix: null });
-    this.#findActiveLights(scene);
-    scene.traverse(this.#traverseCallback);
-  }
-  /**
-   * Renders a single visited scene node during traversal.
-   *
-   * Only `Mesh` instances are rendered. Other `Object3D` nodes are skipped.
-   *
-   * @param {Object3D} visitedObject - Visited scene node.
-   * @private
-   */
-  #renderVisitedObject(visitedObject) {
-    if (!(visitedObject instanceof Object3D)) {
-      return;
-    }
-    if (!(visitedObject instanceof Mesh)) {
-      return;
-    }
-    const mesh = visitedObject;
-    if (mesh.isDisposed) {
-      return;
-    }
-    const renderingContext = this.#webglRenderingContext;
-    const geometry = mesh.geometry;
-    const material = mesh.material;
-    const worldMatrix = mesh.worldMatrix;
-    Matrix4.multiplyTo(
-      this.#finalMatrix,
-      this.#frameViewProjectionMatrix,
-      worldMatrix
-    );
-    if (material instanceof DirectionalLightMaterial) {
-      if (this.#activeDirectionalLight) {
-        material.setLightDirection(this.#activeDirectionalLight.getDirection());
-        material.setDirectionalStrength(this.#activeDirectionalLight.getStrength());
-      }
-      if (this.#activeAmbientLight) {
-        material.setAmbientStrength(this.#activeAmbientLight.getStrength());
-      }
-    }
-    material.use();
-    const materialOpacity = material.opacity;
-    const isTransparent = materialOpacity < RENDERER_OPACITY.OPAQUE_THRESHOLD;
-    if (isTransparent) {
-      renderingContext.enable(renderingContext.BLEND);
-      renderingContext.blendFunc(renderingContext.SRC_ALPHA, renderingContext.ONE_MINUS_SRC_ALPHA);
-      renderingContext.depthMask(false);
-    } else {
-      renderingContext.disable(renderingContext.BLEND);
-      renderingContext.depthMask(true);
-    }
-    const applyParameterCount = material.apply.length;
-    const wantsWorldMatrix = applyParameterCount >= RENDERER_MATERIAL_APPLY_PARAM_COUNTS.WORLD_MATRIX;
-    const wantsNormalMatrix = applyParameterCount >= RENDERER_MATERIAL_APPLY_PARAM_COUNTS.WORLD_INVERSE_TRANSPOSE;
-    const wantsCameraPosition = applyParameterCount >= RENDERER_MATERIAL_APPLY_PARAM_COUNTS.CAMERA_POSITION;
-    if (!wantsWorldMatrix) {
-      material.apply(this.#finalMatrix);
-    } else if (!wantsNormalMatrix) {
-      material.apply(this.#finalMatrix, worldMatrix);
-    } else {
-      Matrix4.invertTo(this.#worldMatrixInverse, worldMatrix);
-      Matrix4.transposeTo(this.#worldInverseTransposeMatrix, this.#worldMatrixInverse);
-      if (!wantsCameraPosition) {
-        material.apply(this.#finalMatrix, worldMatrix, this.#worldInverseTransposeMatrix);
-      } else {
-        material.apply(this.#finalMatrix, worldMatrix, this.#worldInverseTransposeMatrix, this.#frameCameraPosition);
-      }
-    }
-    geometry.bind();
-    const isWireframeEnabled = material.isWireframeEnabled();
-    geometry.bindIndexBuffer(isWireframeEnabled);
-    const primitive = geometry.getPrimitive(isWireframeEnabled);
-    const mode = resolvePrimitiveMode(renderingContext, primitive);
-    const indexCount = geometry.getIndexCount(isWireframeEnabled);
-    renderingContext.drawElements(
-      mode,
-      indexCount,
-      geometry.getIndexComponentType(isWireframeEnabled),
-      RENDERER_DRAW.INDEX_BUFFER_OFFSET_BYTES
-    );
-  }
-  /**
-   * Finds the active lights for the current frame.
-   *
-   * @param {Scene} scene - Scene to search.
-   * @returns {void}
-   * @private
-   */
-  #findActiveLights(scene) {
-    this.#activeDirectionalLight = null;
-    this.#activeAmbientLight = null;
-    const stack = this.#lightSearchStack;
-    stack.length = RENDERER_TRAVERSAL.STACK_EMPTY_LENGTH;
-    stack.push(scene);
-    while (stack.length > RENDERER_TRAVERSAL.STACK_EMPTY_LENGTH && (this.#activeDirectionalLight === null || this.#activeAmbientLight === null)) {
-      const node = stack.pop();
-      if (this.#activeDirectionalLight === null && node instanceof DirectionalLight && node.isEnabled()) {
-        this.#activeDirectionalLight = node;
-      } else if (this.#activeAmbientLight === null && node instanceof AmbientLight && node.isEnabled()) {
-        this.#activeAmbientLight = node;
-      }
-      const children = node.children;
-      for (let index = RENDERER_TRAVERSAL.CHILD_LOOP_START_INDEX; index < children.length; index += RENDERER_TRAVERSAL.CHILD_LOOP_INCREMENT) {
-        stack.push(children[index]);
-      }
-    }
-  }
-};
-function resolvePrimitiveMode(renderingContext, primitive) {
-  switch (primitive) {
-    case PRIMITIVE_TRIANGLES:
-      return renderingContext.TRIANGLES;
-    case PRIMITIVE_LINES:
-      return renderingContext.LINES;
-    case PRIMITIVE_LINE_STRIP:
-      return renderingContext.LINE_STRIP;
-    case PRIMITIVE_LINE_LOOP:
-      return renderingContext.LINE_LOOP;
-    case PRIMITIVE_POINTS:
-      return renderingContext.POINTS;
-    default:
-      throw new Error(RENDERER_EXCEPTION_MESSAGES.UNKNOWN_PRIMITIVE);
-  }
-}
-
-// core/constants/engine.js
-var ENGINE_CAMERA_DEFAULTS = Object.freeze({
-  FIELD_OF_VIEW_RADIANS: Math.PI / 4,
-  NEAR_CLIPPING_PLANE: 0.1,
-  FAR_CLIPPING_PLANE: 100,
-  INITIAL_CAMERA_Z: 5,
-  INITIAL_CAMERA_ASPECT_RATIO: 1
-});
-var ENGINE_CANVAS_DEFAULTS = Object.freeze({ FIT_TO_WINDOW: false });
-var ENGINE_HELPER_DEFAULTS = Object.freeze({ BOX_SIZE: 1 });
-var ENGINE_VALIDATION_LIMITS = Object.freeze({
-  MIN_BOX_SIZE_EXCLUSIVE: 0,
-  MIN_NUMBER_EXCLUSIVE: 0
-});
-var ENGINE_TIME = Object.freeze({ MILLISECONDS_TO_SECONDS: 1e-3 });
-var ENGINE_STATE_RESET = Object.freeze({
-  ANIMATION_FRAME_ID: 0,
-  TIME_SECONDS: 0
-});
-
-// core/engine/engine.js
-var Engine = class {
-  /**
-   * WebGL context wrapper used by the engine.
-   *
-   * @type {WebGLContext}
-   * @private
-   */
-  #contextWrapper;
-  /**
-   * Renderer instance used to draw the scene.
-   *
-   * @type {Renderer}
-   * @private
-   */
-  #renderer;
-  /**
-   * Root scene node used by the engine.
-   *
-   * @type {Scene}
-   * @private
-   */
-  #scene;
-  /**
-   * Active camera used by the engine renderer.
+   * Controlled camera instance.
    *
    * @type {Camera}
    * @private
    */
   #camera;
   /**
-   * When true, the engine uses the browser window size as the render target size source.
-   * This is passed to the renderer via resize options on each frame.
+   * DOM element that receives pointer/wheel input (usually the canvas).
+   *
+   * @type {HTMLElement}
+   * @private
+   */
+  #element;
+  /**
+   * Orbit target (point in world space that the camera looks at).
+   *
+   * Direct changes are detected during update independently of the vector callback.
+   *
+   * @type {Vector3}
+   * @private
+   */
+  #target;
+  /**
+   * Target X component used by the last successful camera update.
+   *
+   * @type {number}
+   * @private
+   */
+  #lastTargetX = MATH_COMMON_VALUES.ZERO;
+  /**
+   * Target Y component used by the last successful camera update.
+   *
+   * @type {number}
+   * @private
+   */
+  #lastTargetY = MATH_COMMON_VALUES.ZERO;
+  /**
+   * Target Z component used by the last successful camera update.
+   *
+   * @type {number}
+   * @private
+   */
+  #lastTargetZ = MATH_COMMON_VALUES.ZERO;
+  /**
+   * Orbit distance from the target.
+   *
+   * @type {number}
+   * @private
+   */
+  #distance;
+  /**
+   * Minimum orbit distance.
+   *
+   * @type {number}
+   * @private
+   */
+  #minDistance;
+  /**
+   * Maximum orbit distance.
+   *
+   * @type {number}
+   * @private
+   */
+  #maxDistance;
+  /**
+   * Azimuth angle (yaw) in radians.
+   *
+   * @type {number}
+   * @private
+   */
+  #azimuthRadians;
+  /**
+   * Polar angle (pitch) in radians.
+   *
+   * @type {number}
+   * @private
+   */
+  #polarRadians;
+  /**
+   * Minimum allowed polar angle (pitch) in radians.
+   *
+   * @type {number}
+   * @private
+   */
+  #minPolarRadians;
+  /**
+   * Maximum allowed polar angle (pitch) in radians.
+   *
+   * @type {number}
+   * @private
+   */
+  #maxPolarRadians;
+  /**
+   * Rotation speed multiplier.
+   *
+   * @type {number}
+   * @private
+   */
+  #rotationSpeed;
+  /**
+   * Zoom speed multiplier.
+   *
+   * @type {number}
+   * @private
+   */
+  #zoomSpeed;
+  /**
+   * Flag controlling whether rotation input is enabled.
    *
    * @type {boolean}
    * @private
    */
-  #fitToWindow;
+  #rotationEnabled = ORBIT_CONTROLS_DEFAULTS.ROTATION_ENABLED;
   /**
-   * Indicates whether the `requestAnimationFrame` loop is currently running.
+   * True when controls need to recompute camera transform.
    *
    * @type {boolean}
    * @private
    */
-  #isRunning = false;
+  #isDirty = true;
   /**
-   * Stores the active `requestAnimationFrame` id.
-   * A reset value (usually `0`) indicates, that no frame is currently scheduled.
+   * Prevents repeated disposal from releasing another controller's claim.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #isDisposed = false;
+  /**
+   * Captured pointer id used during dragging.
    *
    * @type {number}
    * @private
    */
-  #requestAnimationFrameId = ENGINE_STATE_RESET.ANIMATION_FRAME_ID;
+  #capturedPointerId = CONTROLS_POINTER.POINTER_ID_RESET;
   /**
-   * Timestamp (in seconds) of the previous frame.
-   * Used to compute deltaTimeSeconds.
+   * Previous pointer X position in client pixels.
    *
    * @type {number}
    * @private
    */
-  #lastTimeSeconds = ENGINE_STATE_RESET.TIME_SECONDS;
+  #previousPointerX = MATH_COMMON_VALUES.ZERO;
   /**
-   * Start timestamp (in seconds) of the engine loop.
-   * Used to compute `engineTimeSeconds`.
+   * Previous pointer Y position in client pixels.
    *
    * @type {number}
    * @private
    */
-  #startTimeSeconds = ENGINE_STATE_RESET.TIME_SECONDS;
+  #previousPointerY = MATH_COMMON_VALUES.ZERO;
   /**
-   * Optional per-frame callback invoked by `Engine.start(callback)`.
+   * Cached pointerdown handler reference used for `removeEventListener`.
    *
-   * @type {EngineFrameCallback | null}
+   * @type {function(PointerEvent): void}
    * @private
    */
-  #frameCallback = null;
+  #onPointerDown;
   /**
-   * Cached resize options object passed to the renderer.
-   * Reused between frames to avoid unnecessary allocations.
+   * Cached pointermove handler reference used for `removeEventListener`.
    *
-   * @type {{ fitToWindow: boolean }}
+   * @type {function(PointerEvent): void}
    * @private
    */
-  #resizeOptions = { fitToWindow: ENGINE_CANVAS_DEFAULTS.FIT_TO_WINDOW };
+  #onPointerMove;
   /**
-   * @param {HTMLCanvasElement} canvas - Canvas used for rendering.
-   * @param {EngineOptions} [options]  - Engine options.
+   * Shared handler for pointer release, cancellation and loss of capture.
+   *
+   * @type {function(PointerEvent): void}
+   * @private
    */
-  constructor(canvas, options = {}) {
-    if (!(canvas instanceof HTMLCanvasElement)) {
-      throw new TypeError("Engine expects an HTMLCanvasElement.");
+  #onPointerEnd;
+  /**
+   * Ends the current drag when the window loses focus.
+   *
+   * @type {function(): void}
+   * @private
+   */
+  #onWindowBlur;
+  /**
+   * Cached wheel handler reference used for `removeEventListener`.
+   *
+   * @type {function(WheelEvent): void}
+   * @private
+   */
+  #onWheel;
+  /**
+   * Cached contextmenu handler reference used for `removeEventListener`.
+   *
+   * @type {function(MouseEvent): void}
+   * @private
+   */
+  #onContextMenu;
+  /**
+   * @param {Camera}      camera                         - Controlled camera instance.
+   * @param {HTMLElement} element                        - DOM element that receives input (usually the canvas).
+   * @param {Object}      [options]                      - Orbit options (plain object). All numeric options must be finite.
+   * @param {number}      [options.targetX=0]            - Orbit target X component.
+   * @param {number}      [options.targetY=0]            - Orbit target Y component.
+   * @param {number}      [options.targetZ=0]            - Orbit target Z component.
+   * @param {number}      [options.distance=6]           - Orbit distance from the target.
+   * @param {number}      [options.minDistance=0.1]      - Minimum orbit distance.
+   * @param {number}      [options.maxDistance=1000]     - Maximum orbit distance.
+   * @param {number}      [options.azimuthRadians=0.7]   - Initial yaw angle in radians.
+   * @param {number}      [options.polarRadians=-0.6]    - Initial pitch angle in radians.
+   * @param {number}      [options.minPolarRadians=-1.5] - Minimum pitch angle in radians.
+   * @param {number}      [options.maxPolarRadians=1.5]  - Maximum pitch angle in radians.
+   * @param {number}      [options.rotationSpeed=1.0]    - Rotation speed multiplier.
+   * @param {number}      [options.zoomSpeed=1.0]        - Zoom speed multiplier.
+   * @throws {TypeError}  For invalid arguments or coordinate types.
+   * @throws {RangeError} For non-finite numbers, invalid bounds or invalid speeds.
+   */
+  constructor(camera, element, options = {}) {
+    const defaults = ORBIT_CONTROLS_DEFAULTS;
+    const errors = ORBIT_CONTROLS_ERRORS;
+    if (!(camera instanceof Camera)) {
+      throw new TypeError(errors.CAMERA_TYPE);
     }
-    if (options === null || typeof options !== "object" || Array.isArray(options)) {
-      throw new TypeError("Engine expects an options object (plain object).");
+    if (!(element instanceof HTMLElement)) {
+      throw new TypeError(errors.ELEMENT_TYPE);
+    }
+    if (options === null || typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(options)) {
+      throw new TypeError(errors.OPTIONS_TYPE);
     }
     const {
-      fieldOfViewRadians = ENGINE_CAMERA_DEFAULTS.FIELD_OF_VIEW_RADIANS,
-      near = ENGINE_CAMERA_DEFAULTS.NEAR_CLIPPING_PLANE,
-      far = ENGINE_CAMERA_DEFAULTS.FAR_CLIPPING_PLANE,
-      initialCameraZ = ENGINE_CAMERA_DEFAULTS.INITIAL_CAMERA_Z,
-      fitToWindow = ENGINE_CANVAS_DEFAULTS.FIT_TO_WINDOW
+      targetX = defaults.TARGET_X,
+      targetY = defaults.TARGET_Y,
+      targetZ = defaults.TARGET_Z,
+      distance = defaults.DISTANCE,
+      minDistance = defaults.MIN_DISTANCE,
+      maxDistance = defaults.MAX_DISTANCE,
+      azimuthRadians = defaults.AZIMUTH_RADIANS,
+      polarRadians = defaults.POLAR_RADIANS,
+      minPolarRadians = defaults.MIN_POLAR_RADIANS,
+      maxPolarRadians = defaults.MAX_POLAR_RADIANS,
+      rotationSpeed = defaults.ROTATION_SPEED,
+      zoomSpeed = defaults.ZOOM_SPEED
     } = options;
-    if (typeof fieldOfViewRadians !== "number" || fieldOfViewRadians <= ENGINE_VALIDATION_LIMITS.MIN_NUMBER_EXCLUSIVE) {
-      throw new RangeError("Engine option `fieldOfViewRadians` must be a positive number.");
+    if (typeof targetX !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || typeof targetY !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || typeof targetZ !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+      throw new TypeError(errors.TARGET_TYPE);
     }
-    if (typeof near !== "number" || typeof far !== "number" || near <= ENGINE_VALIDATION_LIMITS.MIN_NUMBER_EXCLUSIVE || far <= ENGINE_VALIDATION_LIMITS.MIN_NUMBER_EXCLUSIVE || near >= far) {
-      throw new RangeError("Engine options `near` and `far` must be positive numbers and near < far.");
+    if (typeof distance !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || typeof minDistance !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || typeof maxDistance !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+      throw new TypeError(errors.DISTANCE_TYPE);
     }
-    if (typeof initialCameraZ !== "number") {
-      throw new TypeError("Engine option `initialCameraZ` must be a number.");
+    if (!Number.isFinite(targetX) || !Number.isFinite(targetY) || !Number.isFinite(targetZ)) {
+      throw new RangeError(errors.TARGET_FINITE);
     }
-    if (typeof fitToWindow !== "boolean") {
-      throw new TypeError("Engine option `fitToWindow` must be a boolean.");
+    if (!Number.isFinite(distance) || !Number.isFinite(minDistance) || !Number.isFinite(maxDistance)) {
+      throw new RangeError(errors.DISTANCE_FINITE);
     }
-    this.#fitToWindow = fitToWindow;
-    this.#contextWrapper = new WebGLContext(canvas);
-    this.#renderer = new Renderer(this.#contextWrapper);
-    this.#scene = new Scene();
-    this.#camera = new PerspectiveCamera(fieldOfViewRadians, ENGINE_CAMERA_DEFAULTS.INITIAL_CAMERA_ASPECT_RATIO, near, far);
-    this.#camera.position.z = initialCameraZ;
-  }
-  /** @returns {WebGLContext} */
-  get context() {
-    return this.#contextWrapper;
-  }
-  /** @returns {WebGL2RenderingContext} */
-  get webglRenderingContext() {
-    return this.#contextWrapper.context;
-  }
-  /** @returns {Renderer} */
-  get renderer() {
-    return this.#renderer;
-  }
-  /** @returns {Scene} */
-  get scene() {
-    return this.#scene;
-  }
-  /** @returns {Camera} */
-  get camera() {
-    return this.#camera;
+    if (distance <= MATH_COMMON_VALUES.ZERO || minDistance <= MATH_COMMON_VALUES.ZERO || maxDistance <= MATH_COMMON_VALUES.ZERO) {
+      throw new RangeError(errors.DISTANCE_POSITIVE);
+    }
+    if (minDistance > maxDistance) {
+      throw new RangeError(errors.DISTANCE_RANGE);
+    }
+    if (typeof azimuthRadians !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || typeof polarRadians !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || typeof minPolarRadians !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || typeof maxPolarRadians !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+      throw new TypeError(errors.ANGLE_TYPE);
+    }
+    if (!Number.isFinite(azimuthRadians) || !Number.isFinite(polarRadians) || !Number.isFinite(minPolarRadians) || !Number.isFinite(maxPolarRadians)) {
+      throw new RangeError(errors.ANGLE_FINITE);
+    }
+    if (minPolarRadians > maxPolarRadians) {
+      throw new RangeError(errors.POLAR_RANGE);
+    }
+    if (!Number.isFinite(rotationSpeed) || rotationSpeed <= MATH_COMMON_VALUES.ZERO) {
+      throw new RangeError(errors.ROTATION_SPEED);
+    }
+    if (!Number.isFinite(zoomSpeed) || zoomSpeed <= MATH_COMMON_VALUES.ZERO) {
+      throw new RangeError(errors.ZOOM_SPEED);
+    }
+    this.#camera = camera;
+    this.#element = element;
+    this.#minDistance = minDistance;
+    this.#maxDistance = maxDistance;
+    this.#azimuthRadians = azimuthRadians;
+    this.#minPolarRadians = minPolarRadians;
+    this.#maxPolarRadians = maxPolarRadians;
+    this.#rotationSpeed = rotationSpeed;
+    this.#zoomSpeed = zoomSpeed;
+    this.#target = new Vector3(targetX, targetY, targetZ);
+    this.#distance = _OrbitControls.#clamp(distance, minDistance, maxDistance);
+    this.#polarRadians = _OrbitControls.#clamp(polarRadians, minPolarRadians, maxPolarRadians);
+    this.#onPointerDown = (event) => this.#handlePointerDown(event);
+    this.#onPointerMove = (event) => this.#handlePointerMove(event);
+    this.#onPointerEnd = (event) => this.#handlePointerEnd(event);
+    this.#onWheel = (event) => this.#handleWheel(event);
+    this.#onContextMenu = (event) => event.preventDefault();
+    this.#onWindowBlur = () => this.#releasePointerCapture();
+    TouchActionClaims.acquire(element);
+    try {
+      this.#updateEventListeners(CONTROLS_LISTENER_METHODS.ADD);
+    } catch (error) {
+      this.#releaseInput();
+      throw error;
+    }
   }
   /**
-   * Creates a box mesh using: `BoxGeometry` + `VertexColorMaterial` by default.
+   * Orbit target (the point camera looks at).
    *
-   * Ownership rules: geometry is created internally => mesh owns geometry.
-   * Material: if not provided then Mesh owns created `VertexColorMaterial`,
-   * if provided then Mesh does NOT own the material (shared user resource).
+   * @returns {Vector3} - Mutable target vector. Its change callback is available to the caller.
+   */
+  get target() {
+    return this.#target;
+  }
+  /**
+   * Current orbit distance.
    *
-   * @param {CreateBoxMeshOptions} [options] - Box mesh options.
-   * @returns {Mesh}
+   * @returns {number} - Distance value in world units.
    */
-  createBoxMesh(options = {}) {
-    if (options === null || typeof options !== "object" || Array.isArray(options)) {
-      throw new TypeError("`Engine.createBoxMesh` expects an options object (plain object).");
-    }
-    const { size = ENGINE_HELPER_DEFAULTS.BOX_SIZE, material } = options;
-    if (typeof size !== "number" || size <= ENGINE_VALIDATION_LIMITS.MIN_BOX_SIZE_EXCLUSIVE) {
-      throw new RangeError("`Engine.createBoxMesh` option `size` must be a positive number.");
-    }
-    if (material !== void 0 && !(material instanceof Material)) {
-      throw new TypeError("`Engine.createBoxMesh` option `material` must be a `Material` instance.");
-    }
-    const geometry = new BoxGeometry(this.webglRenderingContext, { size });
-    const isUserMaterial = material !== void 0;
-    const usedMaterial = isUserMaterial ? material : new VertexColorMaterial(this.webglRenderingContext);
-    const meshOwnershipFlags = { ownsGeometry: true, ownsMaterial: !isUserMaterial };
-    return new Mesh(geometry, usedMaterial, meshOwnershipFlags);
+  get distance() {
+    return this.#distance;
   }
   /**
-   * Renders a single frame.
-   */
-  render() {
-    this.#resizeOptions.fitToWindow = this.#fitToWindow;
-    this.#renderer.render(this.#scene, this.#camera, this.#resizeOptions);
-  }
-  /**
-   * Starts the `requestAnimationFrame` loop.
+   * Sets orbit target components.
    *
-   * @param {EngineFrameCallback} [frameCallback] - Optional per-frame callback.
+   * @param {number} x - Target X component.
+   * @param {number} y - Target Y component.
+   * @param {number} z - Target Z component.
+   * @throws {TypeError}  For non-numeric components.
+   * @throws {RangeError} For non-finite components.
    */
-  start(frameCallback) {
-    if (frameCallback !== void 0 && typeof frameCallback !== "function") {
-      throw new TypeError("Engine.start expects a function callback or undefined.");
+  setTarget(x, y, z) {
+    if (typeof x !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || typeof y !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || typeof z !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+      throw new TypeError(ORBIT_CONTROLS_ERRORS.SET_TARGET_TYPE);
     }
-    if (this.#isRunning) {
-      return;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+      throw new RangeError(ORBIT_CONTROLS_ERRORS.SET_TARGET_FINITE);
     }
-    this.#isRunning = true;
-    this.#frameCallback = frameCallback || null;
-    this.#lastTimeSeconds = ENGINE_STATE_RESET.TIME_SECONDS;
-    this.#startTimeSeconds = ENGINE_STATE_RESET.TIME_SECONDS;
-    this.#requestAnimationFrameId = window.requestAnimationFrame((timeMs) => this.#renderFrame(timeMs));
+    this.#target.set(x, y, z);
+    this.#markDirty();
   }
   /**
-   * Stops the `requestAnimationFrame` loop.
-   */
-  stop() {
-    if (!this.#isRunning) {
-      return;
-    }
-    window.cancelAnimationFrame(this.#requestAnimationFrameId);
-    this.#requestAnimationFrameId = ENGINE_STATE_RESET.ANIMATION_FRAME_ID;
-    this.#isRunning = false;
-    this.#frameCallback = null;
-  }
-  /**
-   * Sets the active camera used by the engine renderer.
+   * Replaces the controlled camera.
    *
-   * @param {Camera} camera - New active camera instance.
+   * @param {Camera} camera - New controlled camera instance.
    */
   setCamera(camera) {
     if (!(camera instanceof Camera)) {
-      throw new TypeError("`Engine.setCamera` expects a `Camera` instance (including the derived types).");
+      throw new TypeError(ORBIT_CONTROLS_ERRORS.SET_CAMERA_TYPE);
     }
     this.#camera = camera;
+    this.#markDirty();
   }
   /**
-   * @param {number} timeMs - `requestAnimationFrame` timestamp in milliseconds.
-   * @private
+   * Applies the current orbit state to the camera (position + rotation).
+   *
+   * @throws {RangeError} If the computed camera position is not finite.
    */
-  #renderFrame(timeMs) {
-    const timeSeconds = timeMs * ENGINE_TIME.MILLISECONDS_TO_SECONDS;
-    if (this.#startTimeSeconds === ENGINE_STATE_RESET.TIME_SECONDS) {
-      this.#startTimeSeconds = timeSeconds;
-      this.#lastTimeSeconds = timeSeconds;
-    }
-    const engineTimeSeconds = timeSeconds - this.#startTimeSeconds;
-    const deltaTimeSeconds = timeSeconds - this.#lastTimeSeconds;
-    this.#lastTimeSeconds = timeSeconds;
-    if (this.#frameCallback) {
-      this.#frameCallback(deltaTimeSeconds, engineTimeSeconds, this);
-    }
-    if (!this.#isRunning) {
+  update() {
+    const targetX = this.#target.x;
+    const targetY = this.#target.y;
+    const targetZ = this.#target.z;
+    if (!this.#isDirty && targetX === this.#lastTargetX && targetY === this.#lastTargetY && targetZ === this.#lastTargetZ) {
       return;
     }
-    this.render();
-    this.#requestAnimationFrameId = window.requestAnimationFrame((nextTimeMs) => this.#renderFrame(nextTimeMs));
-  }
-};
-function createEngine(canvas, options) {
-  return new Engine(canvas, options);
-}
-
-// core/debug/fps-counter.js
-var DEFAULT_LABEL = "performance";
-var DEFAULT_UPDATE_INTERVAL_MS = 250;
-var DEFAULT_SMOOTHING_FACTOR = 0.15;
-var MIN_UPDATE_INTERVAL_MS = 16;
-var MIN_NORMALIZED = 0;
-var MAX_NORMALIZED = 1;
-var DEFAULT_GOOD_FPS_THRESHOLD = 55;
-var DEFAULT_OK_FPS_THRESHOLD = 30;
-var DIV_TAG_NAME = "div";
-var PLACEHOLDER_TEXT = "--";
-var FPS_ROW_LABEL = "FPS";
-var FRAME_TIME_ROW_LABEL = "MS";
-var MILLISECONDS_PER_SECOND = 1e3;
-var MIN_DENOMINATOR = 1;
-var NON_NEGATIVE_MIN = 0;
-var INITIAL_FRAMES_SINCE_LAST_UPDATE = 0;
-var INITIAL_ACCUMULATED_FRAME_TIME_MS = 0;
-var FRAMES_INCREMENT = 1;
-var FPS_FALLBACK_VALUE = 0;
-var FRAME_TIME_DECIMAL_PLACES = 1;
-var ARIA_ROLE_STATUS = "status";
-var ARIA_LIVE_POLITE = "polite";
-var ROOT_CLASS = "gwFpsCounter";
-var STATE_CLASS_GOOD = "gwFpsCounter-good";
-var STATE_CLASS_OK = "gwFpsCounter-ok";
-var STATE_CLASS_BAD = "gwFpsCounter-bad";
-var HEADER_CLASS = "gwFpsCounterHeader";
-var ROW_CLASS = "gwFpsCounterRow";
-var ROW_LABEL_CLASS = "gwFpsCounterRowLabel";
-var ROW_VALUE_CLASS = "gwFpsCounterRowValue";
-var UNINITIALIZED_NUMBER = -1;
-var DEFAULT_SHOW_FRAME_TIME = true;
-var FpsCounter = class _FpsCounter {
-  /**
-   * Root DOM element.
-   *
-   * @type {HTMLElement}
-   * @private
-   */
-  #domElement;
-  /**
-   * DOM element, that shows the FPS value.
-   *
-   * @type {HTMLElement}
-   * @private
-   */
-  #fpsValueElement;
-  /**
-   * DOM element, that shows the frame time value (ms).
-   *
-   * @type {HTMLElement | null}
-   * @private
-   */
-  #frameTimeValueElement;
-  /**
-   * DOM refresh interval in milliseconds.
-   *
-   * @type {number}
-   * @private
-   */
-  #updateIntervalMs;
-  /**
-   * Exponential smoothing factor in [0..1].
-   *
-   * @type {number}
-   * @private
-   */
-  #smoothingFactor;
-  /**
-   * When true, frame time (ms) is displayed.
-   *
-   * @type {boolean}
-   * @private
-   */
-  #showFrameTime;
-  /**
-   * FPS value considered `good`.
-   *
-   * @type {number}
-   * @private
-   */
-  #goodFpsThreshold;
-  /**
-   * FPS value considered `ok`.
-   *
-   * @type {number}
-   * @private
-   */
-  #okFpsThreshold;
-  /**
-   * Frame start timestamp (ms).
-   *
-   * @type {number}
-   * @private
-   */
-  #frameStartTimeMs = UNINITIALIZED_NUMBER;
-  /**
-   * Timestamp (ms) of the last DOM refresh.
-   *
-   * @type {number}
-   * @private
-   */
-  #lastUpdateTimeMs = UNINITIALIZED_NUMBER;
-  /**
-   * Number of frames since the last DOM refresh.
-   *
-   * @type {number}
-   * @private
-   */
-  #framesSinceLastUpdate = INITIAL_FRAMES_SINCE_LAST_UPDATE;
-  /**
-   * Accumulated frame time in milliseconds since the last DOM refresh.
-   *
-   * @type {number}
-   * @private
-   */
-  #accumulatedFrameTimeMs = INITIAL_ACCUMULATED_FRAME_TIME_MS;
-  /**
-   * Smoothed FPS value.
-   *
-   * @type {number}
-   * @private
-   */
-  #smoothedFps = UNINITIALIZED_NUMBER;
-  /**
-   * Smoothed frame time (ms).
-   *
-   * @type {number}
-   * @private
-   */
-  #smoothedFrameTimeMs = UNINITIALIZED_NUMBER;
-  /**
-   * @param {FpsCounterOptions} [options] - Counter options.
-   */
-  constructor(options = {}) {
-    if (options === null || typeof options !== "object" || Array.isArray(options)) {
-      throw new TypeError("`FpsCounter` expects an options object (plain object).");
+    const distance = this.#distance;
+    const azimuth = this.#azimuthRadians;
+    const polar = this.#polarRadians;
+    const cosPolar = Math.cos(polar);
+    const sinPolar = Math.sin(polar);
+    const sinAzimuth = Math.sin(azimuth);
+    const cosAzimuth = Math.cos(azimuth);
+    const cameraX = targetX + sinAzimuth * cosPolar * distance;
+    const cameraY = targetY - sinPolar * distance;
+    const cameraZ = targetZ + cosAzimuth * cosPolar * distance;
+    const camera = this.#camera;
+    if (!Number.isFinite(cameraX) || !Number.isFinite(cameraY) || !Number.isFinite(cameraZ)) {
+      throw new RangeError(ORBIT_CONTROLS_ERRORS.POSITION_FINITE);
     }
-    const {
-      label = DEFAULT_LABEL,
-      updateIntervalMs = DEFAULT_UPDATE_INTERVAL_MS,
-      smoothingFactor = DEFAULT_SMOOTHING_FACTOR,
-      showFrameTime = DEFAULT_SHOW_FRAME_TIME,
-      goodFpsThreshold = DEFAULT_GOOD_FPS_THRESHOLD,
-      okFpsThreshold = DEFAULT_OK_FPS_THRESHOLD
-    } = options;
-    if (typeof label !== "string") {
-      throw new TypeError("`FpsCounter` option `label` must be a string.");
+    this.#isDirty = false;
+    try {
+      camera.position.set(cameraX, cameraY, cameraZ);
+      camera.rotation.set(polar, azimuth, ORBIT_CONTROLS_DEFAULTS.CAMERA_ROLL_RADIANS);
+    } catch (error) {
+      this.#markDirty();
+      throw error;
     }
-    if (typeof updateIntervalMs !== "number" || updateIntervalMs < MIN_UPDATE_INTERVAL_MS) {
-      throw new RangeError(`\`FpsCounter\` option \`updateIntervalMs\` must be a number >= ${MIN_UPDATE_INTERVAL_MS}.`);
-    }
-    if (typeof smoothingFactor !== "number" || smoothingFactor < MIN_NORMALIZED || smoothingFactor > MAX_NORMALIZED) {
-      throw new RangeError("`FpsCounter` option `smoothingFactor` must be a number in [0..1].");
-    }
-    if (typeof showFrameTime !== "boolean") {
-      throw new TypeError("`FpsCounter` option `showFrameTime` must be a boolean.");
-    }
-    if (typeof goodFpsThreshold !== "number" || goodFpsThreshold <= NON_NEGATIVE_MIN) {
-      throw new RangeError("`FpsCounter` option `goodFpsThreshold` must be a positive number.");
-    }
-    if (typeof okFpsThreshold !== "number" || okFpsThreshold <= NON_NEGATIVE_MIN) {
-      throw new RangeError("`FpsCounter` option `okFpsThreshold` must be a positive number.");
-    }
-    if (okFpsThreshold > goodFpsThreshold) {
-      throw new RangeError("`FpsCounter` options must satisfy: `okFpsThreshold <= goodFpsThreshold`.");
-    }
-    if (typeof document === "undefined") {
-      throw new Error("`FpsCounter` requires a browser environment with `document` available.");
-    }
-    this.#updateIntervalMs = updateIntervalMs;
-    this.#smoothingFactor = smoothingFactor;
-    this.#showFrameTime = showFrameTime;
-    this.#goodFpsThreshold = goodFpsThreshold;
-    this.#okFpsThreshold = okFpsThreshold;
-    this.#domElement = document.createElement(DIV_TAG_NAME);
-    this.#domElement.className = `${ROOT_CLASS} ${STATE_CLASS_GOOD}`;
-    this.#domElement.setAttribute("role", ARIA_ROLE_STATUS);
-    this.#domElement.setAttribute("aria-live", ARIA_LIVE_POLITE);
-    const headerElement = document.createElement(DIV_TAG_NAME);
-    headerElement.className = HEADER_CLASS;
-    headerElement.textContent = label;
-    this.#domElement.appendChild(headerElement);
-    const fpsRow = _FpsCounter.#createRow(FPS_ROW_LABEL, PLACEHOLDER_TEXT);
-    this.#fpsValueElement = fpsRow.valueElement;
-    this.#domElement.appendChild(fpsRow.rowElement);
-    if (this.#showFrameTime) {
-      const frameTimeRow = _FpsCounter.#createRow(FRAME_TIME_ROW_LABEL, PLACEHOLDER_TEXT);
-      this.#frameTimeValueElement = frameTimeRow.valueElement;
-      this.#domElement.appendChild(frameTimeRow.rowElement);
-    } else {
-      this.#frameTimeValueElement = null;
-    }
-  }
-  /** @returns {HTMLElement} */
-  get domElement() {
-    return this.#domElement;
+    this.#lastTargetX = targetX;
+    this.#lastTargetY = targetY;
+    this.#lastTargetZ = targetZ;
   }
   /**
-   * Marks the beginning of a frame.
-   */
-  begin() {
-    this.#frameStartTimeMs = performance.now();
-  }
-  /**
-   * Marks the end of a frame.
+   * Sets orbit distance (useful for UI sliders).
    *
-   * @returns {number} - Latest smoothed FPS value.
+   * @param {number} distance - New distance value.
    */
-  end() {
-    const nowMs = performance.now();
-    const frameStartTimeMs = this.#frameStartTimeMs === UNINITIALIZED_NUMBER ? nowMs : this.#frameStartTimeMs;
-    const frameTimeMs = Math.max(NON_NEGATIVE_MIN, nowMs - frameStartTimeMs);
-    this.#recordFrame(frameTimeMs, nowMs);
-    this.#frameStartTimeMs = nowMs;
-    return this.#smoothedFps === UNINITIALIZED_NUMBER ? FPS_FALLBACK_VALUE : this.#smoothedFps;
-  }
-  /**
-   * Updates the counter using a known delta time.
-   *
-   * @param {number} deltaTimeSeconds - Time since previous frame in seconds.
-   */
-  update(deltaTimeSeconds) {
-    if (typeof deltaTimeSeconds !== "number" || !Number.isFinite(deltaTimeSeconds) || deltaTimeSeconds < NON_NEGATIVE_MIN) {
-      throw new TypeError("`FpsCounter.update` expects a non-negative finite number (seconds).");
-    }
-    const deltaTimeMs = deltaTimeSeconds * MILLISECONDS_PER_SECOND;
-    this.#recordFrame(deltaTimeMs, performance.now());
-  }
-  /**
-   * Resets internal counters and UI.
-   */
-  reset() {
-    this.#frameStartTimeMs = UNINITIALIZED_NUMBER;
-    this.#lastUpdateTimeMs = UNINITIALIZED_NUMBER;
-    this.#framesSinceLastUpdate = INITIAL_FRAMES_SINCE_LAST_UPDATE;
-    this.#accumulatedFrameTimeMs = INITIAL_ACCUMULATED_FRAME_TIME_MS;
-    this.#smoothedFps = UNINITIALIZED_NUMBER;
-    this.#smoothedFrameTimeMs = UNINITIALIZED_NUMBER;
-    this.#fpsValueElement.textContent = PLACEHOLDER_TEXT;
-    if (this.#frameTimeValueElement) {
-      this.#frameTimeValueElement.textContent = PLACEHOLDER_TEXT;
-    }
-    this.#applyStateClass(STATE_CLASS_GOOD);
-  }
-  /**
-   * Records a single frame measurement.
-   *
-   * @param {number} frameTimeMs - Frame time in milliseconds.
-   * @param {number} nowMs       - Current timestamp in milliseconds.
-   * @private
-   */
-  #recordFrame(frameTimeMs, nowMs) {
-    if (this.#lastUpdateTimeMs === UNINITIALIZED_NUMBER) {
-      this.#lastUpdateTimeMs = nowMs;
-    }
-    this.#framesSinceLastUpdate += FRAMES_INCREMENT;
-    this.#accumulatedFrameTimeMs += frameTimeMs;
-    const elapsedMs = nowMs - this.#lastUpdateTimeMs;
-    if (elapsedMs < this.#updateIntervalMs) {
+  setDistance(distance) {
+    if (!Number.isFinite(distance)) {
       return;
     }
-    const fps = this.#framesSinceLastUpdate * MILLISECONDS_PER_SECOND / Math.max(MIN_DENOMINATOR, elapsedMs);
-    const avgFrameTimeMs = this.#accumulatedFrameTimeMs / Math.max(MIN_DENOMINATOR, this.#framesSinceLastUpdate);
-    this.#smoothedFps = this.#smoothValue(this.#smoothedFps, fps);
-    this.#smoothedFrameTimeMs = this.#smoothValue(this.#smoothedFrameTimeMs, avgFrameTimeMs);
-    this.#updateDom();
-    this.#lastUpdateTimeMs = nowMs;
-    this.#framesSinceLastUpdate = INITIAL_FRAMES_SINCE_LAST_UPDATE;
-    this.#accumulatedFrameTimeMs = INITIAL_ACCUMULATED_FRAME_TIME_MS;
+    this.#distance = _OrbitControls.#clamp(distance, this.#minDistance, this.#maxDistance);
+    this.#markDirty();
   }
   /**
-   * @param {number} currentValue - Current smoothed value or `UNINITIALIZED_NUMBER`.
-   * @param {number} nextValue    - New measurement.
-   * @returns {number}            - Smoothed value computed using exponential moving average.
-   * @private
+   * Enables or disables the pointer-driven rotation.
+   *
+   * @param {boolean} enabled - Whether the rotation input is enabled.
+   * @returns {void}
+   * @throws {TypeError} When the enabled flag is invalid.
    */
-  #smoothValue(currentValue, nextValue) {
-    if (currentValue === UNINITIALIZED_NUMBER) {
-      return nextValue;
+  setRotationEnabled(enabled) {
+    if (typeof enabled !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
+      throw new TypeError(ORBIT_CONTROLS_ERRORS.ROTATION_ENABLED_TYPE);
     }
-    return currentValue + (nextValue - currentValue) * this.#smoothingFactor;
+    this.#rotationEnabled = enabled;
+    if (!enabled) {
+      this.#releasePointerCapture();
+    }
   }
   /**
-   * Updates the UI using current smoothed values.
+   * Returns the current state of the pointer-driven camera rotation input.
+   *
+   * @returns {boolean} - True if the rotation input is enabled, otherwise false.
+   */
+  isRotationEnabled() {
+    return this.#rotationEnabled;
+  }
+  /**
+   * Removes input listeners and releases any active pointer capture.
+   */
+  dispose() {
+    if (this.#isDisposed) {
+      return;
+    }
+    this.#isDisposed = true;
+    this.#releaseInput();
+  }
+  /**
+   * Releases input resources after disposal or incomplete registration.
    *
    * @private
    */
-  #updateDom() {
-    const fps = this.#smoothedFps;
-    const frameTimeMs = this.#smoothedFrameTimeMs;
-    this.#fpsValueElement.textContent = String(Math.round(fps));
-    if (this.#frameTimeValueElement) {
-      this.#frameTimeValueElement.textContent = frameTimeMs.toFixed(FRAME_TIME_DECIMAL_PLACES);
-    }
-    if (fps >= this.#goodFpsThreshold) {
-      this.#applyStateClass(STATE_CLASS_GOOD);
-    } else if (fps >= this.#okFpsThreshold) {
-      this.#applyStateClass(STATE_CLASS_OK);
-    } else {
-      this.#applyStateClass(STATE_CLASS_BAD);
+  #releaseInput() {
+    try {
+      this.#updateEventListeners(CONTROLS_LISTENER_METHODS.REMOVE);
+      this.#releasePointerCapture();
+    } finally {
+      TouchActionClaims.release(this.#element);
     }
   }
   /**
-   * Applies one of the state classes to the root element.
+   * Registers or removes the same handlers with the same wheel options.
    *
-   * @param {string} nextStateClass - One of: `STATE_CLASS_GOOD/OK/BAD`.
+   * @param {string} method - EventTarget listener method.
    * @private
    */
-  #applyStateClass(nextStateClass) {
-    this.#domElement.classList.remove(STATE_CLASS_GOOD, STATE_CLASS_OK, STATE_CLASS_BAD);
-    this.#domElement.classList.add(ROOT_CLASS, nextStateClass);
+  #updateEventListeners(method) {
+    const events = ORBIT_CONTROLS_EVENTS;
+    const wheelOptions = ORBIT_CONTROLS_WHEEL_OPTIONS;
+    const element = this.#element;
+    window[method](events.POINTER_MOVE, this.#onPointerMove);
+    window[method](events.POINTER_UP, this.#onPointerEnd);
+    window[method](events.POINTER_CANCEL, this.#onPointerEnd);
+    window[method](events.WINDOW_BLUR, this.#onWindowBlur);
+    element[method](events.POINTER_DOWN, this.#onPointerDown);
+    element[method](events.LOST_POINTER_CAPTURE, this.#onPointerEnd);
+    element[method](events.WHEEL, this.#onWheel, wheelOptions);
+    element[method](events.CONTEXT_MENU, this.#onContextMenu);
   }
   /**
-   * @param {string} labelText        - Left label string.
-   * @param {string} initialValueText - Initial value text.
-   * @returns {{ rowElement: HTMLElement, valueElement: HTMLElement }}
    * @private
    */
-  static #createRow(labelText, initialValueText) {
-    const rowElement = document.createElement(DIV_TAG_NAME);
-    rowElement.className = ROW_CLASS;
-    const labelElement = document.createElement(DIV_TAG_NAME);
-    labelElement.className = ROW_LABEL_CLASS;
-    labelElement.textContent = labelText;
-    const valueElement = document.createElement(DIV_TAG_NAME);
-    valueElement.className = ROW_VALUE_CLASS;
-    valueElement.textContent = initialValueText;
-    rowElement.appendChild(labelElement);
-    rowElement.appendChild(valueElement);
-    return { rowElement, valueElement };
+  #markDirty() {
+    this.#isDirty = true;
+  }
+  /**
+   * @param {PointerEvent} event - Pointer event.
+   * @private
+   */
+  #handlePointerDown(event) {
+    if (!this.#rotationEnabled) {
+      return;
+    }
+    if (event.button !== CONTROLS_POINTER.ROTATE_POINTER_BUTTON) {
+      return;
+    }
+    if (this.#capturedPointerId !== CONTROLS_POINTER.POINTER_ID_RESET) {
+      return;
+    }
+    if (!Number.isFinite(event.pointerId) || !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) {
+      return;
+    }
+    this.#element.setPointerCapture(event.pointerId);
+    this.#capturedPointerId = event.pointerId;
+    this.#previousPointerX = event.clientX;
+    this.#previousPointerY = event.clientY;
+    event.preventDefault();
+  }
+  /**
+   * @param {PointerEvent} event - Pointer event.
+   * @private
+   */
+  #handlePointerMove(event) {
+    if (!this.#rotationEnabled) {
+      return;
+    }
+    if (event.pointerId !== this.#capturedPointerId) {
+      return;
+    }
+    const { clientX, clientY } = event;
+    if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
+      return;
+    }
+    const deltaX = clientX - this.#previousPointerX;
+    const deltaY = clientY - this.#previousPointerY;
+    const rotationStep = CONTROLS_POINTER.ROTATION_RADIANS_PER_PIXEL * this.#rotationSpeed;
+    const azimuth = this.#azimuthRadians - deltaX * rotationStep;
+    const polar = this.#polarRadians - deltaY * rotationStep;
+    if (!Number.isFinite(azimuth) || !Number.isFinite(polar)) {
+      return;
+    }
+    this.#previousPointerX = clientX;
+    this.#previousPointerY = clientY;
+    this.#azimuthRadians = azimuth;
+    this.#polarRadians = _OrbitControls.#clamp(polar, this.#minPolarRadians, this.#maxPolarRadians);
+    this.#markDirty();
+    event.preventDefault();
+  }
+  /**
+   * @param {PointerEvent} event - Pointer event.
+   * @private
+   */
+  #handlePointerEnd(event) {
+    if (event.pointerId !== this.#capturedPointerId) {
+      return;
+    }
+    this.#releasePointerCapture();
+    if (event.type === ORBIT_CONTROLS_EVENTS.POINTER_UP) {
+      event.preventDefault();
+    }
+  }
+  /**
+   * Clears the active pointer before releasing capture to ignore nested capture loss events.
+   *
+   * @private
+   */
+  #releasePointerCapture() {
+    const pointerId = this.#capturedPointerId;
+    const resetId = CONTROLS_POINTER.POINTER_ID_RESET;
+    this.#capturedPointerId = resetId;
+    if (pointerId !== resetId && this.#element.hasPointerCapture(pointerId)) {
+      this.#element.releasePointerCapture(pointerId);
+    }
+  }
+  /**
+   * @param {WheelEvent} event - Wheel event.
+   * @private
+   */
+  #handleWheel(event) {
+    const delta = event.deltaY;
+    if (!Number.isFinite(delta)) {
+      return;
+    }
+    const multiplier = ORBIT_CONTROLS_VALUES.WHEEL_DISTANCE_MULTIPLIER;
+    const distanceDelta = delta * this.#zoomSpeed * multiplier;
+    const nextDistance = this.#distance + distanceDelta;
+    if (!Number.isFinite(nextDistance)) {
+      return;
+    }
+    this.#distance = _OrbitControls.#clamp(nextDistance, this.#minDistance, this.#maxDistance);
+    this.#markDirty();
+    event.preventDefault();
+  }
+  /**
+   * @param {number} value - Value to clamp.
+   * @param {number} min   - Inclusive lower bound.
+   * @param {number} max   - Inclusive upper bound.
+   * @returns {number}     - Clamped value.
+   * @private
+   */
+  static #clamp(value, min, max) {
+    if (value < min) {
+      return min;
+    }
+    if (value > max) {
+      return max;
+    }
+    return value;
   }
 };
 
-// core/debug/light-gizmo.js
-var DEFAULT_VISIBLE = true;
-var ZERO_VALUE = 0;
-var VISIBLE_OPACITY = 1;
-var HIDDEN_OPACITY = 0;
-var MARKER_HALF_SIZE = 0.4;
-var ARROW_LENGTH = 2;
-var ARROW_HEAD_LENGTH = 0.5;
-var ARROW_HEAD_HALF_WIDTH = 0.25;
-var MARKER_COLOR = new Float32Array([0.35, 0.9, 1]);
-var ARROW_COLOR = new Float32Array([1, 0.9, 0.2]);
-var ERROR_WEBGL_CONTEXT_TYPE = "`LightGizmo` expects `WebGL2RenderingContext`.";
-var ERROR_LIGHT_TYPE = "`LightGizmo` expects a `DirectionalLight` instance.";
-var ERROR_VISIBLE_TYPE = "`LightGizmo.setVisible` expects a boolean.";
-var LightGizmo = class extends Object3D {
-  /**
-   * Target directional light.
-   *
-   * @type {DirectionalLight}
-   * @private
-   */
-  #light;
-  /**
-   * Line materials, used by the gizmo.
-   *
-   * @type {SolidColorMaterial[]}
-   * @private
-   */
-  #materials = [];
-  /**
-   * Current visibility state.
-   *
-   * @type {boolean}
-   * @private
-   */
-  #visible = DEFAULT_VISIBLE;
-  /**
-   * Creates a new LightGizmo instance.
-   *
-   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
-   * @param {DirectionalLight} light              - Target directional light.
-   * @throws {TypeError} When the inputs are invalid.
-   */
-  constructor(webglContext, light) {
-    super();
-    if (!(webglContext instanceof WebGL2RenderingContext)) {
-      throw new TypeError(ERROR_WEBGL_CONTEXT_TYPE);
-    }
-    if (!(light instanceof DirectionalLight)) {
-      throw new TypeError(ERROR_LIGHT_TYPE);
-    }
-    this.#light = light;
-    this.#buildMarker(webglContext);
-    this.#buildArrow(webglContext);
-    this.setVisible(DEFAULT_VISIBLE);
-  }
-  /**
-   * Sets gizmo visibility.
-   *
-   * @param {boolean} visible - Whether the gizmo should be visible.
-   * @returns {void}
-   * @throws {TypeError} When the visibility flag is invalid.
-   */
-  setVisible(visible) {
-    if (typeof visible !== "boolean") {
-      throw new TypeError(ERROR_VISIBLE_TYPE);
-    }
-    this.#visible = visible;
-    const opacity = this.#visible ? VISIBLE_OPACITY : HIDDEN_OPACITY;
-    for (const material of this.#materials) {
-      material.setOpacity(opacity);
-    }
-  }
-  /**
-   * Returns the target directional light.
-   *
-   * @returns {DirectionalLight} - The directional light instance, tracked by this gizmo.
-   */
-  get light() {
-    return this.#light;
-  }
-  /**
-   * Builds the position marker lines.
-   *
-   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
-   * @returns {void}
-   * @private
-   */
-  #buildMarker(webglContext) {
-    const markerMaterial = new SolidColorMaterial(webglContext, { color: MARKER_COLOR });
-    this.#materials.push(markerMaterial);
-    const xStart = new Vector3(-MARKER_HALF_SIZE, ZERO_VALUE, ZERO_VALUE);
-    const xEnd = new Vector3(MARKER_HALF_SIZE, ZERO_VALUE, ZERO_VALUE);
-    this.add(this.#createLine(webglContext, markerMaterial, [xStart, xEnd]));
-    const yStart = new Vector3(ZERO_VALUE, -MARKER_HALF_SIZE, ZERO_VALUE);
-    const yEnd = new Vector3(ZERO_VALUE, MARKER_HALF_SIZE, ZERO_VALUE);
-    this.add(this.#createLine(webglContext, markerMaterial, [yStart, yEnd]));
-    const zStart = new Vector3(ZERO_VALUE, ZERO_VALUE, -MARKER_HALF_SIZE);
-    const zEnd = new Vector3(ZERO_VALUE, ZERO_VALUE, MARKER_HALF_SIZE);
-    this.add(this.#createLine(webglContext, markerMaterial, [zStart, zEnd]));
-  }
-  /**
-   * Builds the direction arrow lines.
-   * The arrow points opposite to the shader light direction (where the light shines),
-   * while `DirectionalLight.getDirection()` still returns the `towards light` vector.
-   *
-   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
-   * @returns {void}
-   * @private
-   */
-  #buildArrow(webglContext) {
-    const arrowMaterial = new SolidColorMaterial(webglContext, { color: ARROW_COLOR });
-    this.#materials.push(arrowMaterial);
-    const shaftStart = new Vector3(ZERO_VALUE, ZERO_VALUE, ZERO_VALUE);
-    const shaftEnd = new Vector3(ZERO_VALUE, ZERO_VALUE, -ARROW_LENGTH);
-    this.add(this.#createLine(webglContext, arrowMaterial, [shaftStart, shaftEnd]));
-    const headBaseZ = -ARROW_LENGTH + ARROW_HEAD_LENGTH;
-    const headLeft = new Vector3(-ARROW_HEAD_HALF_WIDTH, ZERO_VALUE, headBaseZ);
-    const headTip = new Vector3(ZERO_VALUE, ZERO_VALUE, -ARROW_LENGTH);
-    const headRight = new Vector3(ARROW_HEAD_HALF_WIDTH, ZERO_VALUE, headBaseZ);
-    this.add(this.#createLine(webglContext, arrowMaterial, [headLeft, headTip, headRight]));
-  }
-  /**
-   * Creates a line mesh from positions and adds it to this gizmo.
-   *
-   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
-   * @param {SolidColorMaterial} material         - Material to use.
-   * @param {Vector3[]} positions                 - Line positions.
-   * @returns {Mesh}
-   * @private
-   */
-  #createLine(webglContext, material, positions) {
-    const geometry = new PolylineGeometry(webglContext, { positions });
-    return new Mesh(geometry, material);
-  }
-};
+// core/constants/keyboard-controls.js
+var KEYBOARD_CONTROLS_CONFIG = Object.freeze({ DEFAULT_NAME: "KeyboardControls" });
+var PERSON_CONTROLS_FRAME_VALIDATION = Object.freeze({
+  rotationContext: void 0,
+  transformContext: void 0,
+  isAzimuth: (value) => typeof value === ECMASCRIPT_TYPEOF_RESULTS.NUMBER
+});
+var KEYBOARD_CONTROLS_OPTION_FIELDS = Object.freeze({
+  POSITIVE: Object.freeze([
+    "rotationSpeed",
+    "moveSpeed",
+    "runSpeedMultiplier",
+    "jumpSpeed",
+    "gravity",
+    "bobbingFrequencyWalk",
+    "bobbingFrequencyRun"
+  ]),
+  NON_NEGATIVE: Object.freeze([
+    "bobbingAmplitudeWalk",
+    "bobbingAmplitudeRun",
+    "bobbingPitchAmplitudeRadians"
+  ])
+});
+var KEYBOARD_CONTROLS_OPTION_BOUND_RULES = Object.freeze([
+  Object.freeze({
+    fields: KEYBOARD_CONTROLS_OPTION_FIELDS.POSITIVE,
+    allowZero: false
+  }),
+  Object.freeze({
+    fields: KEYBOARD_CONTROLS_OPTION_FIELDS.NON_NEGATIVE,
+    allowZero: true
+  })
+]);
+var KEYBOARD_CONTROLS_LISTENER_METHODS = CONTROLS_LISTENER_METHODS;
+var KEYBOARD_CONTROLS_HANDLER_NAMES = Object.freeze({
+  POINTER_DOWN: "handlePointerDown",
+  POINTER_MOVE: "handlePointerMove",
+  POINTER_END: "handlePointerEnd",
+  KEY_DOWN: "handleKeyDown",
+  KEY_UP: "handleKeyUp"
+});
+var KEYBOARD_CONTROLS_DEFAULTS = Object.freeze({
+  GROUND_Y: MATH_COMMON_VALUES.ZERO,
+  AZIMUTH_RADIANS: MATH_COMMON_VALUES.ZERO,
+  POLAR_RADIANS: -0.35,
+  MIN_POLAR_RADIANS: -1.25,
+  MAX_POLAR_RADIANS: 0.55,
+  ROTATION_SPEED: MATH_COMMON_VALUES.UNIT,
+  MOVE_SPEED: 3,
+  RUN_SPEED_MULTIPLIER: 1.8,
+  JUMP_SPEED: 4.2,
+  GRAVITY_ACCELERATION: 9.8,
+  BOBBING_AMPLITUDE_WALK: 0.05,
+  BOBBING_AMPLITUDE_RUN: 0.09,
+  BOBBING_FREQUENCY_WALK: 9,
+  BOBBING_FREQUENCY_RUN: 13,
+  BOBBING_PITCH_AMPLITUDE_RADIANS: 0.02
+});
+var KEYBOARD_CONTROLS_OPTION_DEFAULTS = Object.freeze({
+  groundY: KEYBOARD_CONTROLS_DEFAULTS.GROUND_Y,
+  azimuthRadians: KEYBOARD_CONTROLS_DEFAULTS.AZIMUTH_RADIANS,
+  polarRadians: KEYBOARD_CONTROLS_DEFAULTS.POLAR_RADIANS,
+  minPolarRadians: KEYBOARD_CONTROLS_DEFAULTS.MIN_POLAR_RADIANS,
+  maxPolarRadians: KEYBOARD_CONTROLS_DEFAULTS.MAX_POLAR_RADIANS,
+  rotationSpeed: KEYBOARD_CONTROLS_DEFAULTS.ROTATION_SPEED,
+  moveSpeed: KEYBOARD_CONTROLS_DEFAULTS.MOVE_SPEED,
+  runSpeedMultiplier: KEYBOARD_CONTROLS_DEFAULTS.RUN_SPEED_MULTIPLIER,
+  jumpSpeed: KEYBOARD_CONTROLS_DEFAULTS.JUMP_SPEED,
+  gravity: KEYBOARD_CONTROLS_DEFAULTS.GRAVITY_ACCELERATION,
+  bobbingAmplitudeWalk: KEYBOARD_CONTROLS_DEFAULTS.BOBBING_AMPLITUDE_WALK,
+  bobbingAmplitudeRun: KEYBOARD_CONTROLS_DEFAULTS.BOBBING_AMPLITUDE_RUN,
+  bobbingFrequencyWalk: KEYBOARD_CONTROLS_DEFAULTS.BOBBING_FREQUENCY_WALK,
+  bobbingFrequencyRun: KEYBOARD_CONTROLS_DEFAULTS.BOBBING_FREQUENCY_RUN,
+  bobbingPitchAmplitudeRadians: KEYBOARD_CONTROLS_DEFAULTS.BOBBING_PITCH_AMPLITUDE_RADIANS
+});
+var KEYBOARD_CONTROLS_VALUES = Object.freeze({
+  ...CONTROLS_POINTER,
+  FORWARD_INPUT: MATH_COMMON_VALUES.UNIT,
+  NONE: MATH_COMMON_VALUES.ZERO,
+  DEFAULT_SPEED_SCALE: MATH_COMMON_VALUES.UNIT,
+  BACKWARD_INPUT: -1,
+  INPUT_EPSILON: 1e-4
+});
+var KEYBOARD_CONTROLS_ACTIONS = Object.freeze({
+  FORWARD: "forward",
+  BACKWARD: "backward",
+  LEFT: "left",
+  RIGHT: "right",
+  RUN: "run",
+  JUMP: "jump"
+});
+var KEYBOARD_CONTROLS_KEY_CODES = Object.freeze({
+  FORWARD: "KeyW",
+  BACKWARD: "KeyS",
+  LEFT: "KeyA",
+  RIGHT: "KeyD",
+  RUN: "ShiftLeft",
+  RUN_RIGHT: "ShiftRight",
+  JUMP: "Space"
+});
+var KEYBOARD_CONTROLS_KEY_VALUES = Object.freeze({
+  FORWARD: "w",
+  BACKWARD: "s",
+  LEFT: "a",
+  RIGHT: "d",
+  RUN: "shift",
+  JUMP: " ",
+  SPACEBAR: "spacebar"
+});
+var KEYBOARD_CONTROLS_CODE_TO_ACTION = Object.freeze({
+  [KEYBOARD_CONTROLS_KEY_CODES.FORWARD]: KEYBOARD_CONTROLS_ACTIONS.FORWARD,
+  [KEYBOARD_CONTROLS_KEY_CODES.BACKWARD]: KEYBOARD_CONTROLS_ACTIONS.BACKWARD,
+  [KEYBOARD_CONTROLS_KEY_CODES.LEFT]: KEYBOARD_CONTROLS_ACTIONS.LEFT,
+  [KEYBOARD_CONTROLS_KEY_CODES.RIGHT]: KEYBOARD_CONTROLS_ACTIONS.RIGHT,
+  [KEYBOARD_CONTROLS_KEY_CODES.RUN]: KEYBOARD_CONTROLS_ACTIONS.RUN,
+  [KEYBOARD_CONTROLS_KEY_CODES.RUN_RIGHT]: KEYBOARD_CONTROLS_ACTIONS.RUN,
+  [KEYBOARD_CONTROLS_KEY_CODES.JUMP]: KEYBOARD_CONTROLS_ACTIONS.JUMP
+});
+var KEYBOARD_CONTROLS_KEY_TO_ACTION = Object.freeze({
+  [KEYBOARD_CONTROLS_KEY_VALUES.FORWARD]: KEYBOARD_CONTROLS_ACTIONS.FORWARD,
+  [KEYBOARD_CONTROLS_KEY_VALUES.BACKWARD]: KEYBOARD_CONTROLS_ACTIONS.BACKWARD,
+  [KEYBOARD_CONTROLS_KEY_VALUES.LEFT]: KEYBOARD_CONTROLS_ACTIONS.LEFT,
+  [KEYBOARD_CONTROLS_KEY_VALUES.RIGHT]: KEYBOARD_CONTROLS_ACTIONS.RIGHT,
+  [KEYBOARD_CONTROLS_KEY_VALUES.RUN]: KEYBOARD_CONTROLS_ACTIONS.RUN,
+  [KEYBOARD_CONTROLS_KEY_VALUES.JUMP]: KEYBOARD_CONTROLS_ACTIONS.JUMP,
+  [KEYBOARD_CONTROLS_KEY_VALUES.SPACEBAR]: KEYBOARD_CONTROLS_ACTIONS.JUMP
+});
+var KEYBOARD_CONTROLS_EVENTS = Object.freeze({
+  KEY_DOWN: "keydown",
+  KEY_UP: "keyup",
+  ...CONTROLS_EVENTS
+});
+var KEYBOARD_CONTROLS_DOM = Object.freeze({
+  ...CONTROLS_DOM,
+  INPUT: "INPUT",
+  TEXTAREA: "TEXTAREA",
+  SELECT: "SELECT"
+});
+var KEYBOARD_CONTROLS_ERRORS = Object.freeze({
+  OPTIONS_TYPE: "`KeyboardControls` expects `options` as a plain object.",
+  CAMERA_CONSTRUCTOR_TYPE: "`KeyboardControls` expects `cameraConstructor` as a function.",
+  CONTROLS_NAME_TYPE: "`KeyboardControls` expects `controlsName` as a non-empty string.",
+  BOBBING_MODE_TYPE: "`KeyboardControls` expects `bobbingMode` as an integer or null.",
+  ABSTRACT_TRANSFORM: "`KeyboardControls.applyCameraTransform` must be implemented in a derived class.",
+  PERSON_OPTIONS_TYPE: (name) => `\`${name}\` expects \`options\` as a plain object.`,
+  CAMERA_TYPE: (name, cameraType) => `\`${name}\` expects \`camera\` as a \`${cameraType}\` instance.`,
+  TARGET_TYPE: (name) => `\`${name}\` expects \`target\` as an \`Object3D\` instance.`,
+  ELEMENT_TYPE: (name) => `\`${name}\` expects \`element\` as an \`HTMLElement\`.`,
+  NUMBER_PAIR: (name, first, second) => `\`${name}\` expects \`${first}\` and \`${second}\` as numbers.`,
+  NUMBER: (name, field) => `\`${name}\` expects \`${field}\` as a number.`,
+  FINITE: (name, field) => `\`${name}\` expects \`${field}\` as a finite number.`,
+  POSITIVE: (name, field) => `\`${name}\` expects \`${field}\` as a positive number.`,
+  NON_NEGATIVE: (name, field) => `\`${name}\` expects \`${field}\` as a non-negative number.`,
+  POLAR_RANGE: (name) => `\`${name}\` expects \`minPolarRadians\` to be <= \`maxPolarRadians\`.`,
+  FINITE_DELTA: (name) => `\`${name}.update\` expects \`deltaSeconds\` as a finite number.`,
+  NON_NEGATIVE_DELTA: (name) => `\`${name}.update\` expects \`deltaSeconds\` as a non-negative number.`,
+  FINITE_MOVEMENT: (name) => `\`${name}.update\` cannot produce non-finite movement.`,
+  ENABLED_TYPE: (name) => `\`${name}.setEnabled\` expects \`enabled\` as a boolean.`,
+  DISPOSED: (name) => `\`${name}\` has been disposed.`,
+  SET_CAMERA_TYPE: (name, cameraType) => `\`${name}.setCamera\` expects a \`${cameraType}\` instance.`,
+  SET_TARGET_TYPE: (name) => `\`${name}.setTarget\` expects an \`Object3D\` instance.`,
+  TARGET_ROTATION_TYPE: (name) => `\`${name}.updateTargetRotation\` expects \`target\` as an \`Object3D\` instance.`,
+  TARGET_ROTATION_ANGLE: (name) => `\`${name}.updateTargetRotation\` expects \`azimuthRadians\` as a number.`,
+  TRANSFORM_CAMERA_TYPE: (name, cameraType) => `\`${name}.applyCameraTransform\` expects \`camera\` as a \`${cameraType}\` instance.`,
+  TRANSFORM_TARGET_TYPE: (name) => `\`${name}.applyCameraTransform\` expects \`target\` as an \`Object3D\` instance.`,
+  POINTER_EVENT: (name, method) => `\`${name}.#${method}\` expects \`event\` as an object.`,
+  KEY_EVENT: (name, method) => `\`${name}.#${method}\` expects \`event\` as an object.`,
+  MOVEMENT_TYPE: (context) => `\`${context}\` expects \`movement\` as an object.`,
+  MOVEMENT_COMPONENTS: (context) => `\`${context}\` expects \`movement.moveX\` and \`movement.moveZ\` as numbers.`,
+  MOVEMENT_FLAG: (context) => `\`${context}\` expects \`movement.isMoving\` as a boolean.`,
+  MOVEMENT_SPEED: (context) => `\`${context}\` expects \`movement.speed\` as a number.`,
+  CAMERA_STATE_TYPE: (context) => `\`${context}\` expects \`cameraState\` as an object.`,
+  CAMERA_STATE_ANGLES: (context) => `\`${context}\` expects \`cameraState.azimuthRadians\` and \`cameraState.polarRadians\` as numbers.`,
+  CAMERA_STATE_BOBBING: (context) => `\`${context}\` expects \`cameraState.bobbingOffset\` and \`cameraState.bobbingPitch\` as numbers.`
+});
 
-// core/debug/transform-gizmo.js
-var DEFAULT_VISIBLE2 = true;
-var HIDDEN_OPACITY2 = 0;
-var PICK_OPACITY = 0;
-var AXIS_IDLE_OPACITY = 1;
-var AXIS_HOVER_OPACITY = 0.8;
-var AXIS_ACTIVE_OPACITY = 1;
-var AXIS_INACTIVE_OPACITY = 0.35;
-var AXIS_HIDDEN_OPACITY_WHEN_ACTIVE = 0;
-var AXIS_LENGTH = 2.5;
-var AXIS_HEAD_LENGTH = 0.45;
-var AXIS_HEAD_HALF_WIDTH = 0.25;
-var AXIS_PICK_THICKNESS = 0.35;
-var AXIS_PICK_LENGTH = AXIS_LENGTH;
-var AXIS_PICK_CENTER_DIVISOR = 2;
-var ZERO_VALUE2 = 0;
-var AXIS_X = "x";
-var AXIS_Y = "y";
-var AXIS_Z = "z";
-var AXIS_X_COLOR = new Float32Array([1, 0.4, 0.4]);
-var AXIS_Y_COLOR = new Float32Array([0.4, 1, 0.6]);
-var AXIS_Z_COLOR = new Float32Array([0.4, 0.6, 1]);
-var CENTER_SPHERE_RADIUS = 0.15;
-var CENTER_SPHERE_DIAMETER_MULTIPLIER = 2;
-var CENTER_SPHERE_DIAMETER = CENTER_SPHERE_RADIUS * CENTER_SPHERE_DIAMETER_MULTIPLIER;
-var CENTER_SPHERE_WIDTH_SEGMENTS = 12;
-var CENTER_SPHERE_HEIGHT_SEGMENTS = 8;
-var CENTER_SPHERE_COLOR = new Float32Array([1, 1, 1]);
-var CENTER_SPHERE_OPACITY = 0.8;
-var ERROR_WEBGL_CONTEXT_TYPE2 = "`TransformGizmo` expects a `WebGL2RenderingContext`.";
-var ERROR_TARGET_TYPE = "`TransformGizmo` expects an `Object3D` target.";
-var ERROR_VISIBLE_TYPE2 = "`TransformGizmo.setVisible` expects a boolean.";
-var ERROR_AXIS_TYPE = "`TransformGizmo.setActiveAxis` expects (x, y, z) or null.";
-var ERROR_HOVER_AXIS_TYPE = "`TransformGizmo.setHoveredAxis` expects (x, y, z) or null.";
-var ERROR_AXIS_MESH_TYPE = "`TransformGizmo.getAxisForMesh` expects a `Mesh` instance.";
-var ERROR_OPTIONS_TYPE = "`TransformGizmo` expects `options` as a plain object.";
-var AXIS_DIR_X = [1, 0, 0];
-var AXIS_DIR_Y = [0, 1, 0];
-var AXIS_DIR_Z = [0, 0, 1];
-var AXIS_HEAD_ORTHO_X = AXIS_DIR_Y;
-var AXIS_HEAD_ORTHO_Y = AXIS_DIR_X;
-var AXIS_HEAD_ORTHO_Z = AXIS_DIR_X;
-var TransformGizmo = class extends Object3D {
+// core/constants/keyboard-controls-symbols.js
+var KEYBOARD_CONTROLS_SYMBOLS = Object.freeze({
+  APPLY_TARGET_ROTATION: /* @__PURE__ */ Symbol(),
+  APPLY_CAMERA_POSITION: /* @__PURE__ */ Symbol(),
+  FRAME_VALIDATION: /* @__PURE__ */ Symbol()
+});
+
+// core/controls/keyboard-controls.js
+var KeyboardControls = class _KeyboardControls {
   /**
-   * Target object, that the gizmo follows.
+   * Jump and gravity state shared by controllers of one target.
+   *
+   * @type {WeakMap<Object3D, KeyboardControlsMovementState>}
+   * @private
+   */
+  static #sharedMovementStates = /* @__PURE__ */ new WeakMap();
+  /**
+   * Controlled camera instance.
+   *
+   * @type {Camera}
+   * @private
+   */
+  #camera;
+  /**
+   * Scene target moved by keyboard input.
    *
    * @type {Object3D}
    * @private
    */
-  #targetObject;
+  #target;
   /**
-   * Materials used by the axis lines.
+   * DOM element that receives pointer input.
    *
-   * @type {Map<string, SolidColorMaterial>}
+   * @type {HTMLElement}
    * @private
    */
-  #axisMaterials = /* @__PURE__ */ new Map();
+  #element;
   /**
-   * Pick volume materials (hidden).
+   * Controls class name used in error messages.
    *
-   * @type {SolidColorMaterial}
+   * @type {string}
    * @private
    */
-  #pickMaterial;
+  #controlsName;
   /**
-   * Center sphere material.
+   * Expected camera constructor for instance validation.
    *
-   * @type {SolidColorMaterial}
+   * @type {Function}
    * @private
    */
-  #centerMaterial;
+  #cameraConstructor;
   /**
-   * Center sphere mesh.
+   * Camera mode that enables bobbing, or null when bobbing is unavailable.
    *
-   * @type {Mesh}
+   * @type {number | null}
    * @private
    */
-  #centerMesh;
+  #bobbingMode;
   /**
-   * Axis pick meshes mapped to axis identifiers.
+   * Error contexts and yaw validation shared by direct calls and frame updates.
    *
-   * @type {Map<Mesh, string>}
+   * @type {KeyboardControlsFrameValidation}
    * @private
    */
-  #pickMeshAxisMap = /* @__PURE__ */ new Map();
+  #frameValidation;
   /**
-   * Current visibility state.
+   * Immutable, validated movement and camera configuration.
+   *
+   * @type {KeyboardControlsOptions}
+   * @private
+   */
+  #settings;
+  /**
+   * Current horizontal camera angle in radians.
+   *
+   * @type {number}
+   * @private
+   */
+  #azimuthRadians;
+  /**
+   * Current vertical camera angle in radians.
+   *
+   * @type {number}
+   * @private
+   */
+  #polarRadians;
+  /**
+   * Shared jump and gravity state for the controlled target.
+   *
+   * @type {KeyboardControlsMovementState}
+   * @private
+   */
+  #movementState;
+  /**
+   * Current camera bobbing phase in radians.
+   *
+   * @type {number}
+   * @private
+   */
+  #bobbingPhase = KEYBOARD_CONTROLS_VALUES.NONE;
+  /**
+   * Whether each directional or jump action is pressed.
+   *
+   * @type {Map<string, boolean>}
+   * @private
+   */
+  #actionStates = /* @__PURE__ */ new Map();
+  /**
+   * Physical 'Shift' keys held for running, with a single fallback for key-only events.
+   *
+   * @type {Set<string>}
+   * @private
+   */
+  #pressedRunKeys = /* @__PURE__ */ new Set();
+  /**
+   * Identifier of the currently captured pointer, or the reset value.
+   *
+   * @type {number}
+   * @private
+   */
+  #capturedPointerId = KEYBOARD_CONTROLS_VALUES.POINTER_ID_RESET;
+  /**
+   * Previous horizontal pointer position in client pixels.
+   *
+   * @type {number}
+   * @private
+   */
+  #previousPointerX = KEYBOARD_CONTROLS_VALUES.NONE;
+  /**
+   * Previous vertical pointer position in client pixels.
+   *
+   * @type {number}
+   * @private
+   */
+  #previousPointerY = KEYBOARD_CONTROLS_VALUES.NONE;
+  /**
+   * Whether the controller currently accepts input events.
    *
    * @type {boolean}
    * @private
    */
-  #visible = DEFAULT_VISIBLE2;
+  #isEnabled = true;
   /**
-   * Currently active axis (if any).
+   * Event callbacks retained so they can be removed using the same references.
    *
-   * @type {string | null}
+   * @type {KeyboardControlsEventHandlers}
    * @private
    */
-  #activeAxis = null;
+  #eventHandlers;
   /**
-   * Currently hovered axis (if any).
+   * True after the controller is permanently disposed.
    *
-   * @type {string | null}
+   * @type {boolean}
    * @private
    */
-  #hoveredAxis = null;
+  #isDisposed = false;
   /**
-   * Creates a new TransformGizmo instance.
+   * Creates shared controls with keyboard, pointer and movement state handling.
    *
-   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
-   * @param {Object3D} targetObject               - Target object to attach the gizmo to.
-   * @param {Object} [options]                    - Optional settings (reserved for future use).
-   * @throws {TypeError} When inputs are invalid.
+   * @param {Camera} camera                              - Controlled camera.
+   * @param {Object3D} target                            - Target object, that the camera follows.
+   * @param {HTMLElement} element                        - DOM element, that receives pointer input.
+   * @param {KeyboardControlsOptions} [options]          - Optional controls configuration.
+   * @param {KeyboardControlsConstructorConfig} [config] - Configuration for derived controls.
    */
-  constructor(webglContext, targetObject, options = {}) {
-    super();
-    if (!(webglContext instanceof WebGL2RenderingContext)) {
-      throw new TypeError(ERROR_WEBGL_CONTEXT_TYPE2);
+  constructor(camera, target, element, options = {}, config = {}) {
+    const { cameraConstructor, controlsName, bobbingMode } = _KeyboardControls.#validateConstructorArguments(
+      camera,
+      target,
+      element,
+      options,
+      config
+    );
+    this.#camera = camera;
+    this.#target = target;
+    this.#element = element;
+    this.#controlsName = controlsName;
+    this.#cameraConstructor = cameraConstructor;
+    this.#bobbingMode = bobbingMode;
+    this.#frameValidation = new.target[KEYBOARD_CONTROLS_SYMBOLS.FRAME_VALIDATION] ?? Object.freeze({
+      rotationContext: `${controlsName}.updateTargetRotation`,
+      transformContext: `${controlsName}.applyCameraTransform`,
+      isAzimuth: Number.isFinite
+    });
+    this.#configureOptions(options);
+    this.#movementState = _KeyboardControls.#acquireMovementState(target, this.#settings.groundY);
+    TouchActionClaims.acquire(element);
+    this.#resetInputStates();
+    this.#initializeEventHandlers();
+    try {
+      this.#addEventListeners();
+    } catch (error) {
+      this.#releaseSharedResources();
+      throw error;
     }
-    if (!(targetObject instanceof Object3D)) {
-      throw new TypeError(ERROR_TARGET_TYPE);
-    }
-    if (options === null || typeof options !== "object" || Array.isArray(options)) {
-      throw new TypeError(ERROR_OPTIONS_TYPE);
-    }
-    this.#pickMaterial = new SolidColorMaterial(webglContext, { color: AXIS_X_COLOR });
-    this.#pickMaterial.setOpacity(PICK_OPACITY);
-    this.#buildAxes(webglContext);
-    this.#buildCenterSphere(webglContext);
-    this.setTarget(targetObject);
-    this.setVisible(DEFAULT_VISIBLE2);
   }
   /**
-   * Sets gizmo visibility.
+   * Updates the controlled camera and target based on input and time delta.
    *
-   * @param {boolean} visible - Whether the gizmo should be visible.
-   * @returns {void}
-   * @throws {TypeError} When the visibility flag is invalid.
+   * @param {number} deltaSeconds - Time delta in seconds.
    */
-  setVisible(visible) {
-    if (typeof visible !== "boolean") {
-      throw new TypeError(ERROR_VISIBLE_TYPE2);
+  update(deltaSeconds) {
+    this.#assertNotDisposed();
+    if (!Number.isFinite(deltaSeconds)) {
+      throw new TypeError(KEYBOARD_CONTROLS_ERRORS.FINITE_DELTA(this.#controlsName));
     }
-    this.#visible = visible;
-    this.#applyAxisVisuals();
+    if (deltaSeconds < KEYBOARD_CONTROLS_VALUES.NONE) {
+      const message = KEYBOARD_CONTROLS_ERRORS.NON_NEGATIVE_DELTA(this.#controlsName);
+      throw new RangeError(message);
+    }
+    const movement = this.#computeMovement(deltaSeconds);
+    this.#applyMovement(movement, deltaSeconds);
+    const cameraState = this.#computeCameraState(deltaSeconds, movement.isMoving);
+    this.applyCameraTransform(movement, cameraState, this.#camera, this.#target);
   }
   /**
-   * Returns current visibility state.
+   * Enables or disables input listeners without destroying the controls.
    *
-   * @returns {boolean} - The current visibility state of the gizmo.
+   * @param {boolean} enabled - True to enable input, false to disable.
    */
-  isVisible() {
-    return this.#visible;
-  }
-  /**
-   * Updates the gizmo target and reparents this object.
-   *
-   * @param {Object3D} targetObject - Target object to attach the gizmo to.
-   * @returns {void}
-   * @throws {TypeError} When the target object is invalid.
-   */
-  setTarget(targetObject) {
-    if (!(targetObject instanceof Object3D)) {
-      throw new TypeError(ERROR_TARGET_TYPE);
+  setEnabled(enabled) {
+    this.#assertNotDisposed();
+    if (typeof enabled !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
+      throw new TypeError(KEYBOARD_CONTROLS_ERRORS.ENABLED_TYPE(this.#controlsName));
     }
-    if (this.parent) {
-      this.parent.remove(this);
-    }
-    this.#targetObject = targetObject;
-    this.#targetObject.add(this);
-  }
-  /**
-   * Returns the currently active axis (if set).
-   *
-   * @returns {string | null} - The currently active axis id (x, y, z) or null, if no axis is active.
-   */
-  getActiveAxis() {
-    return this.#activeAxis;
-  }
-  /**
-   * Sets the active axis identifier.
-   *
-   * @param {string | null} axis - Axis id (x, y, z) or null.
-   * @returns {void}
-   * @throws {TypeError} When the axis value is invalid.
-   */
-  setActiveAxis(axis) {
-    if (axis !== null && axis !== AXIS_X && axis !== AXIS_Y && axis !== AXIS_Z) {
-      throw new TypeError(ERROR_AXIS_TYPE);
-    }
-    if (this.#activeAxis !== null && axis !== null && axis !== this.#activeAxis) {
+    if (this.#isEnabled === enabled) {
       return;
     }
-    this.#activeAxis = axis;
-    this.#applyAxisVisuals();
-  }
-  /**
-   * Sets the hovered axis identifier.
-   *
-   * @param {string | null} axis - Axis id (x, y, z) or null.
-   * @returns {void}
-   * @throws {TypeError} When the axis value is invalid.
-   */
-  setHoveredAxis(axis) {
-    if (axis !== null && axis !== AXIS_X && axis !== AXIS_Y && axis !== AXIS_Z) {
-      throw new TypeError(ERROR_HOVER_AXIS_TYPE);
-    }
-    if (this.#activeAxis !== null) {
+    if (enabled) {
+      this.#addEventListeners();
+      this.#isEnabled = true;
       return;
     }
-    this.#hoveredAxis = axis;
-    this.#applyAxisVisuals();
+    this.#isEnabled = false;
+    this.#releasePointerCapture();
+    this.#removeEventListeners();
+    this.#resetInputStates();
   }
   /**
-   * Clears hovered/active state and restores the default visuals.
+   * Replaces the controlled camera.
    *
-   * @returns {void}
+   * @param {Camera} camera - New controlled camera instance.
    */
-  clearState() {
-    this.#hoveredAxis = null;
-    this.#activeAxis = null;
-    this.#applyAxisVisuals();
-  }
-  /**
-   * Returns the axis identifier for a pick mesh.
-   *
-   * @param {Mesh} mesh       - Pick the mesh instance.
-   * @returns {string | null} - The axis id (x, y, z) for the provided pick mesh or null, if the mesh is not mapped to an axis.
-   * @throws {TypeError} When the mesh input is invalid.
-   */
-  getAxisForMesh(mesh) {
-    if (!(mesh instanceof Mesh)) {
-      throw new TypeError(ERROR_AXIS_MESH_TYPE);
+  setCamera(camera) {
+    this.#assertNotDisposed();
+    if (!(camera instanceof this.#cameraConstructor)) {
+      const message = KEYBOARD_CONTROLS_ERRORS.SET_CAMERA_TYPE(
+        this.#controlsName,
+        this.#cameraConstructor.name
+      );
+      throw new TypeError(message);
     }
-    return this.#pickMeshAxisMap.get(mesh) ?? null;
+    this.#camera = camera;
   }
   /**
-   * Builds the axes lines and arrow heads.
+   * Replaces the target object.
    *
-   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
-   * @returns {void}
-   * @private
+   * @param {Object3D} target - New target object.
    */
-  #buildAxes(webglContext) {
-    this.#buildAxisX(webglContext);
-    this.#buildAxisY(webglContext);
-    this.#buildAxisZ(webglContext);
-  }
-  /**
-   * Builds the center sphere marker.
-   *
-   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
-   * @returns {void}
-   * @private
-   */
-  #buildCenterSphere(webglContext) {
-    const geometry = new SphereGeometry(webglContext, {
-      width: CENTER_SPHERE_DIAMETER,
-      height: CENTER_SPHERE_DIAMETER,
-      depth: CENTER_SPHERE_DIAMETER,
-      widthSegments: CENTER_SPHERE_WIDTH_SEGMENTS,
-      heightSegments: CENTER_SPHERE_HEIGHT_SEGMENTS
-    });
-    const material = new SolidColorMaterial(webglContext, { color: CENTER_SPHERE_COLOR });
-    material.setOpacity(CENTER_SPHERE_OPACITY);
-    const mesh = new Mesh(geometry, material);
-    this.#centerMaterial = material;
-    this.#centerMesh = mesh;
-    this.add(mesh);
-  }
-  /**
-   * Builds a single axis line, arrow head and pick volume.
-   *
-   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
-   * @param {string} axis                         - Axis identifier.
-   * @param {Float32Array} color                  - Axis color.
-   * @param {number[]} dir                        - Unit axis direction (X/Y/Z).
-   * @param {number[]} headOrtho                  - Unit orthogonal direction for arrow head width.
-   * @returns {void}
-   * @private
-   */
-  #buildAxis(webglContext, axis, color, dir, headOrtho) {
-    const material = new SolidColorMaterial(webglContext, { color });
-    this.#axisMaterials.set(axis, material);
-    const start = new Vector3(ZERO_VALUE2, ZERO_VALUE2, ZERO_VALUE2);
-    const end = new Vector3(
-      dir[0] * AXIS_LENGTH,
-      dir[1] * AXIS_LENGTH,
-      dir[2] * AXIS_LENGTH
-    );
-    this.add(this.#createLine(webglContext, material, [start, end]));
-    const headBaseLength = AXIS_LENGTH - AXIS_HEAD_LENGTH;
-    const headBase = new Vector3(
-      dir[0] * headBaseLength,
-      dir[1] * headBaseLength,
-      dir[2] * headBaseLength
-    );
-    const headTip = new Vector3(
-      dir[0] * AXIS_LENGTH,
-      dir[1] * AXIS_LENGTH,
-      dir[2] * AXIS_LENGTH
-    );
-    const headLeft = new Vector3(
-      headBase.x + headOrtho[0] * -AXIS_HEAD_HALF_WIDTH,
-      headBase.y + headOrtho[1] * -AXIS_HEAD_HALF_WIDTH,
-      headBase.z + headOrtho[2] * -AXIS_HEAD_HALF_WIDTH
-    );
-    const headRight = new Vector3(
-      headBase.x + headOrtho[0] * AXIS_HEAD_HALF_WIDTH,
-      headBase.y + headOrtho[1] * AXIS_HEAD_HALF_WIDTH,
-      headBase.z + headOrtho[2] * AXIS_HEAD_HALF_WIDTH
-    );
-    this.add(this.#createLine(webglContext, material, [headLeft, headTip, headRight]));
-    this.#addPickMesh(webglContext, axis);
-  }
-  #buildAxisX(webglContext) {
-    this.#buildAxis(webglContext, AXIS_X, AXIS_X_COLOR, AXIS_DIR_X, AXIS_HEAD_ORTHO_X);
-  }
-  #buildAxisY(webglContext) {
-    this.#buildAxis(webglContext, AXIS_Y, AXIS_Y_COLOR, AXIS_DIR_Y, AXIS_HEAD_ORTHO_Y);
-  }
-  #buildAxisZ(webglContext) {
-    this.#buildAxis(webglContext, AXIS_Z, AXIS_Z_COLOR, AXIS_DIR_Z, AXIS_HEAD_ORTHO_Z);
-  }
-  /**
-   * Adds a pick mesh for the given axis.
-   *
-   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
-   * @param {string} axis                         - Axis identifier.
-   * @returns {void}
-   * @private
-   */
-  #addPickMesh(webglContext, axis) {
-    const geometry = new BoxGeometry(webglContext, {
-      width: axis === AXIS_X ? AXIS_PICK_LENGTH : AXIS_PICK_THICKNESS,
-      height: axis === AXIS_Y ? AXIS_PICK_LENGTH : AXIS_PICK_THICKNESS,
-      depth: axis === AXIS_Z ? AXIS_PICK_LENGTH : AXIS_PICK_THICKNESS
-    });
-    const mesh = new Mesh(geometry, this.#pickMaterial, { ownsMaterial: false });
-    switch (axis) {
-      case AXIS_X:
-        mesh.position.x = AXIS_PICK_LENGTH / AXIS_PICK_CENTER_DIVISOR;
-        break;
-      case AXIS_Y:
-        mesh.position.y = AXIS_PICK_LENGTH / AXIS_PICK_CENTER_DIVISOR;
-        break;
-      case AXIS_Z:
-        mesh.position.z = AXIS_PICK_LENGTH / AXIS_PICK_CENTER_DIVISOR;
-        break;
-      default:
-        throw new Error(`Unknown axis: ${axis}`);
+  setTarget(target) {
+    this.#assertNotDisposed();
+    if (!(target instanceof Object3D)) {
+      throw new TypeError(KEYBOARD_CONTROLS_ERRORS.SET_TARGET_TYPE(this.#controlsName));
     }
-    this.add(mesh);
-    this.#pickMeshAxisMap.set(mesh, axis);
+    if (this.#target === target) {
+      return;
+    }
+    _KeyboardControls.#releaseMovementState(this.#target);
+    this.#movementState = _KeyboardControls.#acquireMovementState(target, this.#settings.groundY);
+    this.#target = target;
   }
   /**
-   * Creates a line mesh from positions.
-   *
-   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
-   * @param {SolidColorMaterial} material         - Material to use.
-   * @param {Vector3[]} positions                 - Line positions.
-   * @returns {Mesh}                              - A new line object, built from the provided positions and material.
-   * @private
+   * Disposes the controller by removing all event listeners.
    */
-  #createLine(webglContext, material, positions) {
-    const geometry = new PolylineGeometry(webglContext, { positions });
-    return new Mesh(geometry, material);
+  dispose() {
+    if (this.#isDisposed) {
+      return;
+    }
+    this.#releasePointerCapture();
+    this.#removeEventListeners();
+    this.#resetInputStates();
+    this.#releaseSharedResources();
+    this.#isEnabled = false;
+    this.#isDisposed = true;
   }
   /**
-   * Updates the axis materials based on current hover/active state.
+   * Updates target rotation based on movement and orientation.
    *
-   * @returns {void}
+   * @param {Object3D} target       - Controlled target.
+   * @param {MovementData} movement - Movement data.
+   * @param {number} azimuthRadians - Current yaw angle in radians.
+   */
+  updateTargetRotation(target, movement, azimuthRadians) {
+    const errors = KEYBOARD_CONTROLS_ERRORS;
+    if (!(target instanceof Object3D)) {
+      throw new TypeError(errors.TARGET_ROTATION_TYPE(this.#controlsName));
+    }
+    _KeyboardControls.assertMovementData(movement, this.#frameValidation.rotationContext);
+    if (!this.#frameValidation.isAzimuth(azimuthRadians)) {
+      throw new TypeError(errors.TARGET_ROTATION_ANGLE(this.#controlsName));
+    }
+    this[KEYBOARD_CONTROLS_SYMBOLS.APPLY_TARGET_ROTATION](target, movement, azimuthRadians);
+  }
+  /**
+   * Leaves the target facing its current direction unless the view supplies a rotation (hook method pattern).
+   *
+   * @param {Object3D} target       - Controlled target.
+   * @param {MovementData} movement - Validated movement data.
+   * @param {number} azimuthRadians - Current yaw angle in radians.
+   * @protected
+   */
+  [KEYBOARD_CONTROLS_SYMBOLS.APPLY_TARGET_ROTATION]() {
+  }
+  /**
+   * Applies camera transforms for the active camera type.
+   *
+   * @param {MovementData} movement   - Movement data.
+   * @param {CameraState} cameraState - Derived camera state.
+   * @param {Camera} camera           - Controlled camera.
+   * @param {Object3D} target         - Controlled target.
+   */
+  applyCameraTransform(movement, cameraState, camera, target) {
+    const errors = KEYBOARD_CONTROLS_ERRORS;
+    const context = this.#frameValidation.transformContext;
+    _KeyboardControls.assertMovementData(movement, context);
+    _KeyboardControls.assertCameraState(cameraState, context);
+    if (!(camera instanceof this.#cameraConstructor)) {
+      const cameraName = this.#frameValidation.cameraName ?? this.#cameraConstructor.name;
+      const message = errors.TRANSFORM_CAMERA_TYPE(this.#controlsName, cameraName);
+      throw new TypeError(message);
+    }
+    if (!(target instanceof Object3D)) {
+      throw new TypeError(errors.TRANSFORM_TARGET_TYPE(this.#controlsName));
+    }
+    this[KEYBOARD_CONTROLS_SYMBOLS.APPLY_CAMERA_POSITION](cameraState, camera, target);
+    camera.rotation.set(
+      cameraState.polarRadians + cameraState.bobbingPitch,
+      cameraState.azimuthRadians,
+      MATH_COMMON_VALUES.ZERO
+    );
+  }
+  /**
+   * Positions the camera before its rotation is applied.
+   *
+   * @param {CameraState} cameraState - Validated angles and bobbing offsets.
+   * @param {Camera} camera           - Controlled camera.
+   * @param {Object3D} target         - Controlled target.
+   * @throws {Error}                  - When the view does not implement camera positioning.
+   * @abstract
+   * @protected
+   */
+  [KEYBOARD_CONTROLS_SYMBOLS.APPLY_CAMERA_POSITION]() {
+    throw new Error(KEYBOARD_CONTROLS_ERRORS.ABSTRACT_TRANSFORM);
+  }
+  /**
+   * Checks scene arguments before reading view-specific options.
+   * The base constructor rechecks the supplied objects after any user-defined option getters have run.
+   *
+   * @param {Camera} camera                            - Controlled camera.
+   * @param {Object3D} target                          - Controlled target.
+   * @param {HTMLElement} element                      - Input element.
+   * @param {KeyboardControlsOptions} options          - User configuration.
+   * @param {KeyboardControlsConstructorConfig} config - Camera and controls settings.
+   * @param {string} cameraName                        - Camera type used in view-specific diagnostics.
+   * @throws {TypeError}                               - For invalid controller arguments.
+   * @protected
+   */
+  static assertPersonArguments(camera, target, element, options, config, cameraName) {
+    const { cameraConstructor, controlsName } = config;
+    _KeyboardControls.#assertOptions(options, controlsName);
+    _KeyboardControls.#assertSceneArguments(camera, target, element, cameraConstructor, controlsName, cameraName);
+  }
+  /**
+   * Checks the options container before reading the configuration or any numeric fields.
+   *
+   * @param {KeyboardControlsOptions} options - User configuration.
+   * @param {string} [controlsName]           - Person controller name for view-specific diagnostics.
    * @private
    */
-  #applyAxisVisuals() {
-    const isVisible = this.#visible;
-    const activeAxis = this.#activeAxis;
-    const hoveredAxis = this.#hoveredAxis;
-    for (const [axis, material] of this.#axisMaterials.entries()) {
-      let opacity = HIDDEN_OPACITY2;
-      if (isVisible) {
-        if (activeAxis) {
-          opacity = axis === activeAxis ? AXIS_ACTIVE_OPACITY : AXIS_HIDDEN_OPACITY_WHEN_ACTIVE;
-        } else if (hoveredAxis) {
-          opacity = axis === hoveredAxis ? AXIS_HOVER_OPACITY : AXIS_INACTIVE_OPACITY;
-        } else {
-          opacity = AXIS_IDLE_OPACITY;
-        }
+  static #assertOptions(options, controlsName) {
+    if (options === null || typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(options)) {
+      const errors = KEYBOARD_CONTROLS_ERRORS;
+      const message = controlsName === void 0 ? errors.OPTIONS_TYPE : errors.PERSON_OPTIONS_TYPE(controlsName);
+      throw new TypeError(message);
+    }
+  }
+  /**
+   * Validates the controlled objects in the order used by all keyboard controllers.
+   *
+   * @param {Camera} camera              - Controlled camera.
+   * @param {Object3D} target            - Controlled target.
+   * @param {HTMLElement} element        - Input element.
+   * @param {Function} cameraConstructor - Expected camera constructor.
+   * @param {string} controlsName        - Error context.
+   * @param {string} [cameraName]        - Camera name for the initial person controls check.
+   * @private
+   */
+  static #assertSceneArguments(camera, target, element, cameraConstructor, controlsName, cameraName) {
+    if (!(camera instanceof cameraConstructor)) {
+      const message = KEYBOARD_CONTROLS_ERRORS.CAMERA_TYPE(
+        controlsName,
+        cameraName ?? cameraConstructor.name
+      );
+      throw new TypeError(message);
+    }
+    if (!(target instanceof Object3D)) {
+      throw new TypeError(KEYBOARD_CONTROLS_ERRORS.TARGET_TYPE(controlsName));
+    }
+    if (!(element instanceof HTMLElement)) {
+      throw new TypeError(KEYBOARD_CONTROLS_ERRORS.ELEMENT_TYPE(controlsName));
+    }
+  }
+  /**
+   * Validates constructor arguments before registering global event handlers.
+   *
+   * @param {Camera} camera                            - Controlled camera.
+   * @param {Object3D} target                          - Target object.
+   * @param {HTMLElement} element                      - Input element.
+   * @param {KeyboardControlsOptions} options          - User configuration.
+   * @param {KeyboardControlsConstructorConfig} config - Configuration for derived controls.
+   * @returns {KeyboardControlsResolvedConfig}         - Validated camera and controls configuration.
+   * @private
+   */
+  static #validateConstructorArguments(camera, target, element, options, config) {
+    _KeyboardControls.#assertOptions(options);
+    const {
+      cameraConstructor = Camera,
+      controlsName = KEYBOARD_CONTROLS_CONFIG.DEFAULT_NAME,
+      bobbingMode = null
+    } = config;
+    if (typeof cameraConstructor !== ECMASCRIPT_TYPEOF_RESULTS.FUNCTION) {
+      throw new TypeError(KEYBOARD_CONTROLS_ERRORS.CAMERA_CONSTRUCTOR_TYPE);
+    }
+    if (typeof controlsName !== ECMASCRIPT_TYPEOF_RESULTS.STRING || controlsName.length === MATH_COMMON_VALUES.ZERO) {
+      throw new TypeError(KEYBOARD_CONTROLS_ERRORS.CONTROLS_NAME_TYPE);
+    }
+    _KeyboardControls.#assertSceneArguments(camera, target, element, cameraConstructor, controlsName);
+    if (bobbingMode !== null && !Number.isInteger(bobbingMode)) {
+      throw new TypeError(KEYBOARD_CONTROLS_ERRORS.BOBBING_MODE_TYPE);
+    }
+    return {
+      cameraConstructor,
+      controlsName,
+      bobbingMode
+    };
+  }
+  /**
+   * Applies defaults and validates the camera and movement configuration.
+   *
+   * @param {KeyboardControlsOptions} options - User configuration.
+   * @private
+   */
+  #configureOptions(options) {
+    const defaults = KEYBOARD_CONTROLS_OPTION_DEFAULTS;
+    const resolved = {};
+    for (const [optionName, defaultValue] of Object.entries(defaults)) {
+      const optionValue = options[optionName];
+      resolved[optionName] = optionValue === void 0 ? defaultValue : optionValue;
+    }
+    _KeyboardControls.#validateResolvedOptions(resolved, this.#controlsName);
+    this.#settings = Object.freeze(resolved);
+    this.#azimuthRadians = resolved.azimuthRadians;
+    this.#polarRadians = _KeyboardControls.#clamp(
+      resolved.polarRadians,
+      resolved.minPolarRadians,
+      resolved.maxPolarRadians
+    );
+  }
+  /**
+   * Keeps validation in one place while preserving the public error contract.
+   *
+   * @param {KeyboardControlsOptions} options - Options with defaults applied.
+   * @param {string} controlsName             - Error context.
+   * @private
+   */
+  static #validateResolvedOptions(options, controlsName) {
+    const errors = KEYBOARD_CONTROLS_ERRORS;
+    if (!Number.isFinite(options.groundY)) {
+      throw new TypeError(errors.NUMBER(controlsName, "groundY"));
+    }
+    if (!Number.isFinite(options.azimuthRadians) || !Number.isFinite(options.polarRadians)) {
+      throw new TypeError(errors.NUMBER_PAIR(controlsName, "azimuthRadians", "polarRadians"));
+    }
+    if (!Number.isFinite(options.minPolarRadians) || !Number.isFinite(options.maxPolarRadians)) {
+      throw new TypeError(errors.NUMBER_PAIR(controlsName, "minPolarRadians", "maxPolarRadians"));
+    }
+    if (options.minPolarRadians > options.maxPolarRadians) {
+      throw new RangeError(errors.POLAR_RANGE(controlsName));
+    }
+    const rules = KEYBOARD_CONTROLS_OPTION_BOUND_RULES;
+    for (const { fields, allowZero } of rules) {
+      _KeyboardControls.#validateBoundedOptions(options, fields, controlsName, allowZero);
+    }
+  }
+  /**
+   * Validates numeric option groups with a shared lower-bound rule.
+   *
+   * @param {KeyboardControlsOptions} options - Resolved options.
+   * @param {string[]} fields                 - Names of numeric options.
+   * @param {string} controlsName             - Error context.
+   * @param {boolean} allowZero               - Whether zero is permitted.
+   * @private
+   */
+  static #validateBoundedOptions(options, fields, controlsName, allowZero) {
+    const errors = KEYBOARD_CONTROLS_ERRORS;
+    for (const field of fields) {
+      const value = options[field];
+      const isOutOfRange = allowZero ? value < MATH_COMMON_VALUES.ZERO : value <= MATH_COMMON_VALUES.ZERO;
+      if (!Number.isFinite(value) || isOutOfRange) {
+        const message = allowZero ? errors.NON_NEGATIVE(controlsName, field) : errors.POSITIVE(controlsName, field);
+        throw new RangeError(message);
       }
-      material.setOpacity(opacity);
     }
-    if (this.#centerMesh && this.#centerMaterial) {
-      this.#centerMaterial.setOpacity(isVisible ? CENTER_SPHERE_OPACITY : HIDDEN_OPACITY2);
+  }
+  /**
+   * Reuses the same callback references for both event registration and removal.
+   *
+   * @private
+   */
+  #initializeEventHandlers() {
+    this.#eventHandlers = Object.freeze({
+      pointerDown: (event) => this.#handlePointerDown(event),
+      pointerMove: (event) => this.#handlePointerMove(event),
+      pointerEnd: (event) => this.#handlePointerEnd(event),
+      lostPointerCapture: (event) => this.#handleLostPointerCapture(event),
+      keyDown: (event) => this.#handleKeyDown(event),
+      keyUp: (event) => this.#handleKeyUp(event),
+      contextMenu: (event) => event.preventDefault(),
+      blur: () => this.#handleBlur()
+    });
+  }
+  /**
+   * Releases pointer capture and clears held keys when the window loses focus.
+   *
+   * @private
+   */
+  #handleBlur() {
+    this.#releasePointerCapture();
+    this.#resetInputStates();
+  }
+  /**
+   * Ensures a disposed controller cannot be reactivated.
+   *
+   * @private
+   */
+  #assertNotDisposed() {
+    if (this.#isDisposed) {
+      throw new Error(KEYBOARD_CONTROLS_ERRORS.DISPOSED(this.#controlsName));
     }
+  }
+  /**
+   * Shares physics between controllers attached to the same target.
+   *
+   * @param {Object3D} target                 - Controlled target.
+   * @param {number} groundY                  - Ground height.
+   * @returns {KeyboardControlsMovementState} - Shared state.
+   * @private
+   */
+  static #acquireMovementState(target, groundY) {
+    let state = _KeyboardControls.#sharedMovementStates.get(target);
+    if (!state) {
+      state = {
+        verticalVelocity: KEYBOARD_CONTROLS_VALUES.NONE,
+        isGrounded: target.position.y <= groundY,
+        references: KEYBOARD_CONTROLS_VALUES.NONE
+      };
+      _KeyboardControls.#sharedMovementStates.set(target, state);
+    }
+    state.references += MATH_COMMON_VALUES.UNIT;
+    return state;
+  }
+  /**
+   * Releases a shared movement state when a controller stops using its target.
+   *
+   * @param {Object3D} target - Target that is no longer controlled.
+   * @private
+   */
+  static #releaseMovementState(target) {
+    const state = _KeyboardControls.#sharedMovementStates.get(target);
+    state.references -= MATH_COMMON_VALUES.UNIT;
+    if (state.references === KEYBOARD_CONTROLS_VALUES.NONE) {
+      _KeyboardControls.#sharedMovementStates.delete(target);
+    }
+  }
+  /**
+   * Ignores movement shortcuts while the user is editing text.
+   *
+   * @param {EventTarget | null} target - Keyboard event target.
+   * @returns {boolean}                 - Whether the target accepts text input.
+   * @private
+   */
+  static #isEditableTarget(target) {
+    if (!target || typeof target !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT) {
+      return false;
+    }
+    return target.isContentEditable === true || target.tagName === KEYBOARD_CONTROLS_DOM.INPUT || target.tagName === KEYBOARD_CONTROLS_DOM.TEXTAREA || target.tagName === KEYBOARD_CONTROLS_DOM.SELECT;
+  }
+  /**
+   * True when the run action is currently held.
+   *
+   * @returns {boolean}
+   * @private
+   */
+  get #isRunning() {
+    return this.#pressedRunKeys.size > MATH_COMMON_VALUES.ZERO;
+  }
+  /**
+   * Initializes or clears the state of every supported input action.
+   *
+   * @private
+   */
+  #resetInputStates() {
+    this.#actionStates.clear();
+    this.#pressedRunKeys.clear();
+  }
+  /**
+   * Releases this controller's claims on the target and the input element.
+   *
+   * @private
+   */
+  #releaseSharedResources() {
+    _KeyboardControls.#releaseMovementState(this.#target);
+    TouchActionClaims.release(this.#element);
+  }
+  /**
+   * Removes partially registered handlers if input registration fails.
+   *
+   * @private
+   */
+  #addEventListeners() {
+    try {
+      this.#updateEventListeners(KEYBOARD_CONTROLS_LISTENER_METHODS.ADD);
+    } catch (error) {
+      this.#removeEventListeners();
+      throw error;
+    }
+  }
+  /**
+   * Removes input event listeners.
+   *
+   * @private
+   */
+  #removeEventListeners() {
+    this.#updateEventListeners(KEYBOARD_CONTROLS_LISTENER_METHODS.REMOVE);
+  }
+  /**
+   * Registers or removes exactly the same set of handlers.
+   *
+   * @param {string} method - `EventTarget` listener method.
+   * @private
+   */
+  #updateEventListeners(method) {
+    const events = KEYBOARD_CONTROLS_EVENTS;
+    const element = this.#element;
+    element[method](events.POINTER_DOWN, this.#eventHandlers.pointerDown);
+    window[method](events.POINTER_MOVE, this.#eventHandlers.pointerMove);
+    window[method](events.POINTER_UP, this.#eventHandlers.pointerEnd);
+    window[method](events.POINTER_CANCEL, this.#eventHandlers.pointerEnd);
+    element[method](events.LOST_POINTER_CAPTURE, this.#eventHandlers.lostPointerCapture);
+    window[method](events.KEY_DOWN, this.#eventHandlers.keyDown);
+    window[method](events.KEY_UP, this.#eventHandlers.keyUp);
+    element[method](events.CONTEXT_MENU, this.#eventHandlers.contextMenu);
+    window[method](events.WINDOW_BLUR, this.#eventHandlers.blur);
+  }
+  /**
+   * Computes movement intent from the current action states.
+   *
+   * @param {number} deltaSeconds - Time delta in seconds.
+   * @returns {MovementData}      - Movement offsets, activity and frame speed.
+   * @private
+   */
+  #computeMovement(deltaSeconds) {
+    const actions = KEYBOARD_CONTROLS_ACTIONS;
+    const forwardInput = this.#getActionValue(actions.FORWARD, actions.BACKWARD);
+    const rightInput = this.#getActionValue(actions.RIGHT, actions.LEFT);
+    const inputLength = Math.hypot(forwardInput, rightInput);
+    const isMoving = inputLength > KEYBOARD_CONTROLS_VALUES.INPUT_EPSILON;
+    const speed = this.#getFrameMovementSpeed(deltaSeconds);
+    if (!isMoving) {
+      return {
+        moveX: KEYBOARD_CONTROLS_VALUES.NONE,
+        moveZ: KEYBOARD_CONTROLS_VALUES.NONE,
+        isMoving,
+        speed
+      };
+    }
+    const { moveX, moveZ } = this.#computeWorldMovement(forwardInput, rightInput, inputLength, speed);
+    return {
+      moveX,
+      moveZ,
+      isMoving,
+      speed
+    };
+  }
+  /**
+   * Returns frame distance, including the running multiplier when active.
+   *
+   * @param {number} deltaSeconds - Frame duration.
+   * @returns {number}            - Frame movement distance.
+   * @private
+   */
+  #getFrameMovementSpeed(deltaSeconds) {
+    const speedScale = this.#isRunning ? this.#settings.runSpeedMultiplier : KEYBOARD_CONTROLS_VALUES.DEFAULT_SPEED_SCALE;
+    const speed = this.#settings.moveSpeed * speedScale * deltaSeconds;
+    if (!Number.isFinite(speed)) {
+      const message = KEYBOARD_CONTROLS_ERRORS.FINITE_MOVEMENT(this.#controlsName);
+      throw new RangeError(message);
+    }
+    return speed;
+  }
+  /**
+   * Rotates normalized input from camera-local into world space.
+   *
+   * @param {number} forwardInput             - Forward movement intent.
+   * @param {number} rightInput               - Lateral movement intent.
+   * @param {number} inputLength              - Combined input length.
+   * @param {number} speed                    - Distance to move this frame.
+   * @returns {KeyboardControlsWorldMovement} - World movement offsets.
+   * @private
+   */
+  #computeWorldMovement(forwardInput, rightInput, inputLength, speed) {
+    const normalizedForward = forwardInput / inputLength;
+    const normalizedRight = rightInput / inputLength;
+    const yawSin = Math.sin(this.#azimuthRadians);
+    const yawCos = Math.cos(this.#azimuthRadians);
+    const forwardX = -yawSin;
+    const forwardZ = -yawCos;
+    const rightX = yawCos;
+    const rightZ = -yawSin;
+    return {
+      moveX: (forwardX * normalizedForward + rightX * normalizedRight) * speed,
+      moveZ: (forwardZ * normalizedForward + rightZ * normalizedRight) * speed
+    };
+  }
+  /**
+   * Applies movement and jump physics to the target.
+   *
+   * @param {MovementData} movement - Movement data.
+   * @param {number} deltaSeconds   - Time delta in seconds.
+   * @private
+   */
+  #applyMovement(movement, deltaSeconds) {
+    _KeyboardControls.assertMovementData(movement, `${this.#controlsName}.#applyMovement`);
+    this.#applyHorizontalMovement(movement);
+    this.#applyVerticalMovement(deltaSeconds);
+  }
+  /**
+   * Updates the target position and facing direction on the ground plane.
+   *
+   * @param {MovementData} movement - Movement data.
+   * @private
+   */
+  #applyHorizontalMovement(movement) {
+    const position = this.#target.position;
+    position.x += movement.moveX;
+    position.z += movement.moveZ;
+    this.updateTargetRotation(this.#target, movement, this.#azimuthRadians);
+  }
+  /**
+   * Aligns a grounded target with the floor before jumping or applying gravity.
+   *
+   * @param {number} deltaSeconds - Frame duration.
+   * @private
+   */
+  #applyVerticalMovement(deltaSeconds) {
+    const movementState = this.#movementState;
+    const position = this.#target.position;
+    const groundY = this.#settings.groundY;
+    if (movementState.isGrounded) {
+      if (position.y < groundY) {
+        position.y = groundY;
+      } else if (position.y > groundY) {
+        movementState.isGrounded = false;
+      }
+    }
+    const isJumpPressed = this.#actionStates.get(KEYBOARD_CONTROLS_ACTIONS.JUMP);
+    if (isJumpPressed && movementState.isGrounded) {
+      movementState.verticalVelocity = this.#settings.jumpSpeed;
+      movementState.isGrounded = false;
+    }
+    if (!movementState.isGrounded) {
+      this.#advanceVerticalMovement(deltaSeconds);
+    }
+  }
+  /**
+   * Integrates gravity and lands the shared target when it reaches the ground.
+   *
+   * @param {number} deltaSeconds - Frame duration.
+   * @private
+   */
+  #advanceVerticalMovement(deltaSeconds) {
+    const movementState = this.#movementState;
+    const position = this.#target.position;
+    movementState.verticalVelocity -= this.#settings.gravity * deltaSeconds;
+    position.y += movementState.verticalVelocity * deltaSeconds;
+    if (position.y <= this.#settings.groundY) {
+      position.y = this.#settings.groundY;
+      movementState.verticalVelocity = KEYBOARD_CONTROLS_VALUES.NONE;
+      movementState.isGrounded = true;
+    }
+  }
+  /**
+   * Computes camera bobbing for the current frame.
+   *
+   * @param {number} deltaSeconds - Frame duration.
+   * @param {boolean} isMoving    - True when the character moves.
+   * @returns {CameraState}       - Current camera angles and bobbing offsets.
+   * @private
+   */
+  #computeCameraState(deltaSeconds, isMoving) {
+    const { bobbingOffset, bobbingPitch } = this.#computeBobbing(deltaSeconds, isMoving);
+    return {
+      azimuthRadians: this.#azimuthRadians,
+      polarRadians: this.#polarRadians,
+      bobbingOffset,
+      bobbingPitch
+    };
+  }
+  /**
+   * Advances the bobbing phase only when the camera requests it.
+   *
+   * @param {number} deltaSeconds           - Frame duration.
+   * @param {boolean} isMoving              - Whether any movement is active.
+   * @returns {KeyboardControlsBobbingData} - Camera bobbing offsets.
+   * @private
+   */
+  #computeBobbing(deltaSeconds, isMoving) {
+    if (this.#bobbingMode === null || this.#camera.mode !== this.#bobbingMode || !isMoving) {
+      this.#bobbingPhase = KEYBOARD_CONTROLS_VALUES.NONE;
+      return {
+        bobbingOffset: KEYBOARD_CONTROLS_VALUES.NONE,
+        bobbingPitch: KEYBOARD_CONTROLS_VALUES.NONE
+      };
+    }
+    const isRunning = this.#isRunning;
+    const frequency = isRunning ? this.#settings.bobbingFrequencyRun : this.#settings.bobbingFrequencyWalk;
+    const amplitude = isRunning ? this.#settings.bobbingAmplitudeRun : this.#settings.bobbingAmplitudeWalk;
+    this.#bobbingPhase += frequency * deltaSeconds;
+    const bobbingSin = Math.sin(this.#bobbingPhase);
+    return {
+      bobbingOffset: bobbingSin * amplitude,
+      bobbingPitch: bobbingSin * this.#settings.bobbingPitchAmplitudeRadians
+    };
+  }
+  /**
+   * Returns a signed input value based on forward/backward action states.
+   *
+   * @param {string} positiveAction - Action mapped to `+1`.
+   * @param {string} negativeAction - Action mapped to `-1`.
+   * @returns {number}              - Input value in range [-1, 1].
+   * @private
+   */
+  #getActionValue(positiveAction, negativeAction) {
+    const positive = this.#actionStates.get(positiveAction) ? KEYBOARD_CONTROLS_VALUES.FORWARD_INPUT : KEYBOARD_CONTROLS_VALUES.NONE;
+    const negative = this.#actionStates.get(negativeAction) ? KEYBOARD_CONTROLS_VALUES.BACKWARD_INPUT : KEYBOARD_CONTROLS_VALUES.NONE;
+    return positive + negative;
+  }
+  /**
+   * Begins a primary-button pointer drag.
+   *
+   * @param {PointerEvent} event - Pointer event.
+   * @private
+   */
+  #handlePointerDown(event) {
+    this.#assertPointerEvent(event, KEYBOARD_CONTROLS_HANDLER_NAMES.POINTER_DOWN);
+    const primaryButton = KEYBOARD_CONTROLS_VALUES.ROTATE_POINTER_BUTTON;
+    const isPrimaryButton = event.button === primaryButton;
+    if (!isPrimaryButton || this.#hasActivePointer()) {
+      return;
+    }
+    if (!_KeyboardControls.#hasValidPointerCoordinates(event)) {
+      return;
+    }
+    this.#element.setPointerCapture(event.pointerId);
+    this.#capturedPointerId = event.pointerId;
+    this.#rememberPointerPosition(event);
+    event.preventDefault();
+  }
+  /**
+   * Applies pointer movement to yaw and pitch.
+   *
+   * @param {PointerEvent} event - Pointer event.
+   * @private
+   */
+  #handlePointerMove(event) {
+    this.#assertPointerEvent(event, KEYBOARD_CONTROLS_HANDLER_NAMES.POINTER_MOVE);
+    if (!this.#isCapturedPointer(event.pointerId) || !_KeyboardControls.#hasValidPointerCoordinates(event)) {
+      return;
+    }
+    const deltaX = event.clientX - this.#previousPointerX;
+    const deltaY = event.clientY - this.#previousPointerY;
+    this.#rememberPointerPosition(event);
+    this.#applyPointerRotation(deltaX, deltaY);
+    event.preventDefault();
+  }
+  /**
+   * Ends a pointer drag for pointerup or pointercancel.
+   *
+   * @param {PointerEvent} event - Pointer event.
+   * @private
+   */
+  #handlePointerEnd(event) {
+    this.#assertPointerEvent(event, KEYBOARD_CONTROLS_HANDLER_NAMES.POINTER_END);
+    if (!this.#isCapturedPointer(event.pointerId)) {
+      return;
+    }
+    this.#releasePointerCapture();
+    event.preventDefault();
+  }
+  /**
+   * Validates the shape expected from the DOM event handler.
+   *
+   * @param {PointerEvent} event - Pointer event.
+   * @param {string} method      - Method name used in errors.
+   * @private
+   */
+  #assertPointerEvent(event, method) {
+    if (event === null || typeof event !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT) {
+      const message = KEYBOARD_CONTROLS_ERRORS.POINTER_EVENT(
+        this.#controlsName,
+        method
+      );
+      throw new TypeError(message);
+    }
+  }
+  /**
+   * Checks that both pointer coordinates can be used for camera rotation.
+   *
+   * @param {PointerEvent} event - Pointer event.
+   * @returns {boolean}          - Whether both client coordinates are finite.
+   * @private
+   */
+  static #hasValidPointerCoordinates(event) {
+    return Number.isFinite(event.clientX) && Number.isFinite(event.clientY);
+  }
+  /**
+   * Stores pointer coordinates for calculating the next drag delta.
+   *
+   * @param {PointerEvent} event - Pointer event.
+   * @private
+   */
+  #rememberPointerPosition(event) {
+    this.#previousPointerX = event.clientX;
+    this.#previousPointerY = event.clientY;
+  }
+  /**
+   * Rotates the camera with the current pointer delta.
+   *
+   * @param {number} deltaX - Pointer movement along X.
+   * @param {number} deltaY - Pointer movement along Y.
+   * @private
+   */
+  #applyPointerRotation(deltaX, deltaY) {
+    const rotationStep = KEYBOARD_CONTROLS_VALUES.ROTATION_RADIANS_PER_PIXEL * this.#settings.rotationSpeed;
+    const nextPolarRadians = this.#polarRadians - deltaY * rotationStep;
+    this.#azimuthRadians -= deltaX * rotationStep;
+    this.#polarRadians = _KeyboardControls.#clamp(
+      nextPolarRadians,
+      this.#settings.minPolarRadians,
+      this.#settings.maxPolarRadians
+    );
+  }
+  /**
+   * Checks whether the controls currently own a pointer drag.
+   *
+   * @returns {boolean} - True if any pointer drag is active.
+   * @private
+   */
+  #hasActivePointer() {
+    return this.#capturedPointerId !== KEYBOARD_CONTROLS_VALUES.POINTER_ID_RESET;
+  }
+  /**
+   * Checks whether a pointer event belongs to the current drag.
+   *
+   * @param {number} pointerId - Candidate pointer identifier.
+   * @returns {boolean}        - True if the id matches the active pointer.
+   * @private
+   */
+  #isCapturedPointer(pointerId) {
+    return this.#hasActivePointer() && pointerId === this.#capturedPointerId;
+  }
+  /**
+   * Discards a pointer drag after the browser revokes pointer capture.
+   *
+   * @param {PointerEvent} event - Lost pointer capture event.
+   * @private
+   */
+  #handleLostPointerCapture(event) {
+    if (event.pointerId === this.#capturedPointerId) {
+      this.#capturedPointerId = KEYBOARD_CONTROLS_VALUES.POINTER_ID_RESET;
+    }
+  }
+  /**
+   * Releases pointer capture if the pointer is still owned by this element.
+   *
+   * @private
+   */
+  #releasePointerCapture() {
+    const pointerId = this.#capturedPointerId;
+    this.#capturedPointerId = KEYBOARD_CONTROLS_VALUES.POINTER_ID_RESET;
+    if (pointerId === KEYBOARD_CONTROLS_VALUES.POINTER_ID_RESET) {
+      return;
+    }
+    if (this.#element.hasPointerCapture(pointerId)) {
+      this.#element.releasePointerCapture(pointerId);
+    }
+  }
+  /**
+   * Processes a keyboard keydown event.
+   *
+   * @param {KeyboardEvent} event - Keyboard event.
+   * @private
+   */
+  #handleKeyDown(event) {
+    this.#handleKeyboardEvent(event, true, KEYBOARD_CONTROLS_HANDLER_NAMES.KEY_DOWN);
+  }
+  /**
+   * Processes a keyboard keyup event.
+   *
+   * @param {KeyboardEvent} event - Keyboard event.
+   * @private
+   */
+  #handleKeyUp(event) {
+    this.#handleKeyboardEvent(event, false, KEYBOARD_CONTROLS_HANDLER_NAMES.KEY_UP);
+  }
+  /**
+   * Updates the action map while letting text editors and browser shortcuts work.
+   *
+   * @param {KeyboardEvent} event - Keyboard event.
+   * @param {boolean} isPressed   - Keydown if true, keyup otherwise.
+   * @param {string} handlerName  - Error context.
+   * @private
+   */
+  #handleKeyboardEvent(event, isPressed, handlerName) {
+    if (event === null || typeof event !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT) {
+      const message = KEYBOARD_CONTROLS_ERRORS.KEY_EVENT(
+        this.#controlsName,
+        handlerName
+      );
+      throw new TypeError(message);
+    }
+    const isReservedInput = _KeyboardControls.#isEditableTarget(event.target) || event.ctrlKey || event.metaKey || event.altKey;
+    if (isPressed && isReservedInput) {
+      return;
+    }
+    const action = _KeyboardControls.#mapEventToAction(event);
+    if (action === null) {
+      return;
+    }
+    action === KEYBOARD_CONTROLS_ACTIONS.RUN ? this.#updateRunKeys(event.code, isPressed) : this.#actionStates.set(action, isPressed);
+    if (!isReservedInput) {
+      event.preventDefault();
+    }
+  }
+  /**
+   * Tracks each Shift key once. An unidentified release clears the run state.
+   *
+   * @param {string | undefined} code - Physical key code when available.
+   * @param {boolean} isPressed       - 'true' for keydown, 'false' for keyup.
+   * @private
+   */
+  #updateRunKeys(code, isPressed) {
+    const codes = KEYBOARD_CONTROLS_KEY_CODES;
+    const fallback = KEYBOARD_CONTROLS_KEY_VALUES.RUN;
+    const isPhysical = code === codes.RUN || code === codes.RUN_RIGHT;
+    if (isPressed) {
+      this.#pressedRunKeys.add(isPhysical ? code : fallback);
+    } else if (isPhysical) {
+      this.#pressedRunKeys.delete(code);
+      this.#pressedRunKeys.delete(fallback);
+    } else {
+      this.#pressedRunKeys.clear();
+    }
+  }
+  /**
+   * Maps keyboard events to action constants.
+   *
+   * @param {KeyboardEvent} event - Keyboard event.
+   * @returns {string | null}     - Action id or null if not mapped.
+   * @private
+   */
+  static #mapEventToAction(event) {
+    if (typeof event.code === ECMASCRIPT_TYPEOF_RESULTS.STRING && event.code.length > MATH_COMMON_VALUES.ZERO) {
+      const mappedCode = _KeyboardControls.#mapCodeToAction(event.code);
+      if (mappedCode !== null) {
+        return mappedCode;
+      }
+    }
+    if (typeof event.key === ECMASCRIPT_TYPEOF_RESULTS.STRING && event.key.length > MATH_COMMON_VALUES.ZERO) {
+      return _KeyboardControls.#mapKeyToAction(event.key);
+    }
+    return null;
+  }
+  /**
+   * Maps `KeyboardEvent.key` values to actions.
+   *
+   * @param {string} key      - Keyboard event key.
+   * @returns {string | null} - Action or null for an unknown key.
+   * @private
+   */
+  static #mapKeyToAction(key) {
+    const actions = KEYBOARD_CONTROLS_KEY_TO_ACTION;
+    const normalizedKey = key.toLowerCase();
+    return Object.hasOwn(actions, normalizedKey) ? actions[normalizedKey] : null;
+  }
+  /**
+   * Maps `KeyboardEvent.code` values to actions.
+   *
+   * @param {string} code     - Physical key identifier.
+   * @returns {string | null} - Action or null for an unknown code.
+   * @private
+   */
+  static #mapCodeToAction(code) {
+    const actions = KEYBOARD_CONTROLS_CODE_TO_ACTION;
+    return Object.hasOwn(actions, code) ? actions[code] : null;
+  }
+  /**
+   * Clamps a numeric value to an inclusive range.
+   *
+   * @param {number} value - Value to clamp.
+   * @param {number} min   - Inclusive lower bound.
+   * @param {number} max   - Inclusive upper bound.
+   * @returns {number}     - Clamped value.
+   * @private
+   */
+  static #clamp(value, min, max) {
+    return Math.min(Math.max(value, min), max);
+  }
+  /**
+   * Validates the movement shape received by a concrete controls class.
+   *
+   * @param {unknown} movement - Candidate movement data.
+   * @param {string} [context] - Error message context.
+   * @returns {void}
+   * @throws {TypeError}       - When `movement` does not match {@link MovementData}.
+   */
+  static assertMovementData(movement, context = "KeyboardControls.assertMovementData") {
+    if (movement === null || typeof movement !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(movement)) {
+      throw new TypeError(KEYBOARD_CONTROLS_ERRORS.MOVEMENT_TYPE(context));
+    }
+    if (!Number.isFinite(movement.moveX) || !Number.isFinite(movement.moveZ)) {
+      throw new TypeError(KEYBOARD_CONTROLS_ERRORS.MOVEMENT_COMPONENTS(context));
+    }
+    if (typeof movement.isMoving !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
+      throw new TypeError(KEYBOARD_CONTROLS_ERRORS.MOVEMENT_FLAG(context));
+    }
+    if (!Number.isFinite(movement.speed)) {
+      throw new TypeError(KEYBOARD_CONTROLS_ERRORS.MOVEMENT_SPEED(context));
+    }
+  }
+  /**
+   * Validates the camera state received by a concrete controls class.
+   *
+   * @param {unknown} cameraState - Candidate camera state.
+   * @param {string} [context]    - Error message context.
+   * @returns {void}
+   * @throws {TypeError}          - When `cameraState` does not match {@link CameraState}.
+   */
+  static assertCameraState(cameraState, context = "KeyboardControls.assertCameraState") {
+    if (cameraState === null || typeof cameraState !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(cameraState)) {
+      throw new TypeError(KEYBOARD_CONTROLS_ERRORS.CAMERA_STATE_TYPE(context));
+    }
+    if (!Number.isFinite(cameraState.azimuthRadians) || !Number.isFinite(cameraState.polarRadians)) {
+      throw new TypeError(KEYBOARD_CONTROLS_ERRORS.CAMERA_STATE_ANGLES(context));
+    }
+    if (!Number.isFinite(cameraState.bobbingOffset) || !Number.isFinite(cameraState.bobbingPitch)) {
+      throw new TypeError(KEYBOARD_CONTROLS_ERRORS.CAMERA_STATE_BOBBING(context));
+    }
+  }
+};
+
+// core/constants/third-person-controls.js
+var THIRD_PERSON_CONTROLS_DEFAULTS = Object.freeze({
+  DISTANCE: 6,
+  TARGET_HEIGHT: 1.4
+});
+var THIRD_PERSON_CONTROLS_NAMES = Object.freeze({
+  CONTROLS: "ThirdPersonControls",
+  CAMERA: "ThirdPersonCamera",
+  DISTANCE: "distance",
+  TARGET_HEIGHT: "targetHeight"
+});
+var THIRD_PERSON_CONTROLS_FRAME_VALIDATION = Object.freeze({
+  ...PERSON_CONTROLS_FRAME_VALIDATION,
+  cameraName: THIRD_PERSON_CONTROLS_NAMES.CAMERA
+});
+
+// core/controls/third-person-controls.js
+var ThirdPersonControls = class extends KeyboardControls {
+  /**
+   * Camera follow distance.
+   *
+   * @type {number}
+   * @private
+   */
+  #distance;
+  /**
+   * Look-at height offset from the target.
+   *
+   * @type {number}
+   * @private
+   */
+  #targetHeight;
+  /**
+   * Creates controls for the third-person view.
+   *
+   * @param {ThirdPersonCamera} camera                                       - Controlled third-person camera.
+   * @param {Object3D} target                                                - Target object, that the camera follows.
+   * @param {HTMLElement} element                                            - DOM element, that receives pointer input.
+   * @param {(KeyboardControlsOptions|ThirdPersonControlsOptions)} [options] - Optional controls configuration.
+   * @throws {TypeError}                                                     - For invalid inputs or option types.
+   * @throws {RangeError}                                                    - For invalid option ranges.
+   */
+  constructor(camera, target, element, options = {}) {
+    const defaults = THIRD_PERSON_CONTROLS_DEFAULTS;
+    const names = THIRD_PERSON_CONTROLS_NAMES;
+    const errors = KEYBOARD_CONTROLS_ERRORS;
+    const config = {
+      cameraConstructor: ThirdPersonCamera,
+      controlsName: names.CONTROLS,
+      bobbingMode: ThirdPersonCamera.Modes.BOBBING
+    };
+    KeyboardControls.assertPersonArguments(camera, target, element, options, config, names.CAMERA);
+    const {
+      distance = defaults.DISTANCE,
+      targetHeight = defaults.TARGET_HEIGHT
+    } = options;
+    if (typeof distance !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+      throw new TypeError(errors.NUMBER(names.CONTROLS, names.DISTANCE));
+    }
+    if (typeof targetHeight !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+      throw new TypeError(errors.NUMBER(names.CONTROLS, names.TARGET_HEIGHT));
+    }
+    if (!Number.isFinite(distance) || distance <= MATH_COMMON_VALUES.ZERO) {
+      throw new RangeError(errors.POSITIVE(names.CONTROLS, names.DISTANCE));
+    }
+    if (!Number.isFinite(targetHeight)) {
+      throw new RangeError(errors.FINITE(names.CONTROLS, names.TARGET_HEIGHT));
+    }
+    super(camera, target, element, options, config);
+    this.#distance = distance;
+    this.#targetHeight = targetHeight;
+  }
+  /**
+   * Validation rules for direct calls on person controls.
+   *
+   * @returns {KeyboardControlsFrameValidation} - Shared contexts and yaw check.
+   * @protected
+   */
+  static get [KEYBOARD_CONTROLS_SYMBOLS.FRAME_VALIDATION]() {
+    return THIRD_PERSON_CONTROLS_FRAME_VALIDATION;
+  }
+  /**
+   * Faces the direction of travel while preserving the previous yaw at rest.
+   *
+   * @param {Object3D} target       - Controlled target.
+   * @param {MovementData} movement - Validated movement data.
+   * @protected
+   * @override
+   */
+  [KEYBOARD_CONTROLS_SYMBOLS.APPLY_TARGET_ROTATION](target, movement) {
+    const { moveX, moveZ, isMoving } = movement;
+    if (isMoving && (moveX !== MATH_COMMON_VALUES.ZERO || moveZ !== MATH_COMMON_VALUES.ZERO)) {
+      target.rotation.y = Math.atan2(moveX, moveZ);
+    }
+  }
+  /**
+   * Orbits the camera around the target at the configured height and distance.
+   *
+   * @param {CameraState} cameraState  - Validated angles and bobbing offsets.
+   * @param {ThirdPersonCamera} camera - Controlled camera.
+   * @param {Object3D} target          - Controlled target.
+   * @protected
+   * @override
+   */
+  [KEYBOARD_CONTROLS_SYMBOLS.APPLY_CAMERA_POSITION](cameraState, camera, target) {
+    const targetPosition = target.position;
+    const targetX = targetPosition.x;
+    const targetY = targetPosition.y + this.#targetHeight;
+    const targetZ = targetPosition.z;
+    const cosPolar = Math.cos(cameraState.polarRadians);
+    const sinPolar = Math.sin(cameraState.polarRadians);
+    const sinAzimuth = Math.sin(cameraState.azimuthRadians);
+    const cosAzimuth = Math.cos(cameraState.azimuthRadians);
+    const cameraX = targetX + sinAzimuth * cosPolar * this.#distance;
+    const cameraY = targetY - sinPolar * this.#distance + cameraState.bobbingOffset;
+    const cameraZ = targetZ + cosAzimuth * cosPolar * this.#distance;
+    camera.position.set(cameraX, cameraY, cameraZ);
+  }
+};
+
+// core/constants/first-person-controls.js
+var FIRST_PERSON_CONTROLS_DEFAULTS = Object.freeze({
+  EYE_HEIGHT: 1.6,
+  POLAR_RADIANS: MATH_COMMON_VALUES.ZERO,
+  MIN_POLAR_RADIANS: -1.35,
+  MAX_POLAR_RADIANS: 1.35
+});
+var FIRST_PERSON_CONTROLS_NAMES = Object.freeze({
+  CONTROLS: "FirstPersonControls",
+  CAMERA: "FirstPersonCamera",
+  EYE_HEIGHT: "eyeHeight",
+  POLAR_RADIANS: "polarRadians",
+  MIN_POLAR_RADIANS: "minPolarRadians",
+  MAX_POLAR_RADIANS: "maxPolarRadians"
+});
+var FIRST_PERSON_CONTROLS_FRAME_VALIDATION = Object.freeze({
+  ...PERSON_CONTROLS_FRAME_VALIDATION,
+  cameraName: FIRST_PERSON_CONTROLS_NAMES.CAMERA
+});
+
+// core/controls/first-person-controls.js
+var FirstPersonControls = class extends KeyboardControls {
+  /**
+   * Eye height above the target.
+   *
+   * @type {number}
+   * @private
+   */
+  #eyeHeight;
+  /**
+   * Creates controls for the first-person view.
+   *
+   * @param {FirstPersonCamera} camera                                       - Controlled first-person camera.
+   * @param {Object3D} target                                                - Target object, that the camera follows.
+   * @param {HTMLElement} element                                            - DOM element, that receives pointer input.
+   * @param {(KeyboardControlsOptions|FirstPersonControlsOptions)} [options] - Optional controls configuration.
+   * @throws {TypeError}                                                     - For invalid inputs or option types.
+   * @throws {RangeError}                                                    - For invalid option ranges.
+   */
+  constructor(camera, target, element, options = {}) {
+    const defaults = FIRST_PERSON_CONTROLS_DEFAULTS;
+    const names = FIRST_PERSON_CONTROLS_NAMES;
+    const errors = KEYBOARD_CONTROLS_ERRORS;
+    const config = {
+      cameraConstructor: FirstPersonCamera,
+      controlsName: names.CONTROLS,
+      bobbingMode: FirstPersonCamera.Modes.BOBBING
+    };
+    KeyboardControls.assertPersonArguments(camera, target, element, options, config, names.CAMERA);
+    const {
+      eyeHeight = defaults.EYE_HEIGHT,
+      polarRadians = defaults.POLAR_RADIANS,
+      minPolarRadians = defaults.MIN_POLAR_RADIANS,
+      maxPolarRadians = defaults.MAX_POLAR_RADIANS
+    } = options;
+    if (typeof eyeHeight !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+      throw new TypeError(errors.NUMBER(names.CONTROLS, names.EYE_HEIGHT));
+    }
+    if (typeof polarRadians !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+      throw new TypeError(errors.NUMBER(names.CONTROLS, names.POLAR_RADIANS));
+    }
+    if (typeof minPolarRadians !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER || typeof maxPolarRadians !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+      const message = errors.NUMBER_PAIR(names.CONTROLS, names.MIN_POLAR_RADIANS, names.MAX_POLAR_RADIANS);
+      throw new TypeError(message);
+    }
+    if (!Number.isFinite(eyeHeight) || eyeHeight <= MATH_COMMON_VALUES.ZERO) {
+      throw new RangeError(errors.POSITIVE(names.CONTROLS, names.EYE_HEIGHT));
+    }
+    if (minPolarRadians > maxPolarRadians) {
+      throw new RangeError(errors.POLAR_RANGE(names.CONTROLS));
+    }
+    const fields = KEYBOARD_CONTROLS_OPTION_DEFAULTS;
+    const keyboardOptions = { polarRadians, minPolarRadians, maxPolarRadians };
+    for (const field of Object.keys(options)) {
+      if (Object.hasOwn(fields, field) && !Object.hasOwn(keyboardOptions, field)) {
+        keyboardOptions[field] = options[field];
+      }
+    }
+    super(camera, target, element, keyboardOptions, config);
+    this.#eyeHeight = eyeHeight;
+  }
+  /**
+   * Validation rules for direct calls on person controls.
+   *
+   * @returns {KeyboardControlsFrameValidation} - Shared contexts and yaw check.
+   * @protected
+   */
+  static get [KEYBOARD_CONTROLS_SYMBOLS.FRAME_VALIDATION]() {
+    return FIRST_PERSON_CONTROLS_FRAME_VALIDATION;
+  }
+  /**
+   * Faces the camera yaw even when the target is standing still.
+   *
+   * @param {Object3D} target       - Controlled target.
+   * @param {MovementData} movement - Unused in the first-person view.
+   * @param {number} azimuthRadians - Current yaw angle in radians.
+   * @protected
+   * @override
+   */
+  [KEYBOARD_CONTROLS_SYMBOLS.APPLY_TARGET_ROTATION](target, movement, azimuthRadians) {
+    void movement;
+    target.rotation.y = azimuthRadians;
+  }
+  /**
+   * Places the camera at eye level with the current vertical bobbing offset.
+   *
+   * @param {CameraState} cameraState  - Validated angles and bobbing offsets.
+   * @param {FirstPersonCamera} camera - Controlled camera.
+   * @param {Object3D} target          - Controlled target.
+   * @protected
+   * @override
+   */
+  [KEYBOARD_CONTROLS_SYMBOLS.APPLY_CAMERA_POSITION](cameraState, camera, target) {
+    const targetPosition = target.position;
+    camera.position.set(
+      targetPosition.x,
+      targetPosition.y + this.#eyeHeight + cameraState.bobbingOffset,
+      targetPosition.z
+    );
   }
 };
 
@@ -11661,7 +13428,7 @@ var COLOR_COMPONENT_COUNT = 3;
 var DEFAULT_UV = [0, 0];
 var DEFAULT_NORMAL = [0, 0, 1];
 var OBJ_INDEX_NOT_PROVIDED = -1;
-var ZERO_VALUE3 = 0;
+var ZERO_VALUE = 0;
 var FIRST_INDEX = 0;
 var SECOND_INDEX = 1;
 var THIRD_INDEX = 2;
@@ -11674,7 +13441,7 @@ var LINE_MIN_VERTEX_COUNT = 2;
 var ENTRY_TYPE_MESH = "mesh";
 var ENTRY_TYPE_POINTS = "points";
 var ENTRY_TYPE_LINE = "line";
-var ERROR_WEBGL_CONTEXT_TYPE3 = "`ObjGeometryBuilder` expects a `WebGL2RenderingContext`.";
+var ERROR_WEBGL_CONTEXT_TYPE = "`ObjGeometryBuilder` expects a `WebGL2RenderingContext`.";
 var ERROR_PARSED_DATA_TYPE = "`ObjGeometryBuilder.build` expects parsed OBJ data as an object.";
 var ObjGeometryBuilder = class _ObjGeometryBuilder {
   /**
@@ -11690,7 +13457,7 @@ var ObjGeometryBuilder = class _ObjGeometryBuilder {
    */
   constructor(webglContext) {
     if (!(webglContext instanceof WebGL2RenderingContext)) {
-      throw new TypeError(ERROR_WEBGL_CONTEXT_TYPE3);
+      throw new TypeError(ERROR_WEBGL_CONTEXT_TYPE);
     }
     this.#webglContext = webglContext;
   }
@@ -11775,7 +13542,7 @@ var ObjGeometryBuilder = class _ObjGeometryBuilder {
     const normals = [];
     const colors = parsedData.hasVertexColors ? [] : null;
     const indices = [];
-    if (chunk.smoothingGroup === ZERO_VALUE3) {
+    if (chunk.smoothingGroup === ZERO_VALUE) {
       this.#appendFlatGeometry(chunk, parsedData, positions, uvs, normals, colors, indices);
     } else {
       this.#appendSmoothGeometry(chunk, parsedData, positions, uvs, normals, colors, indices);
@@ -11836,7 +13603,7 @@ var ObjGeometryBuilder = class _ObjGeometryBuilder {
     const uvs = parsedData.uvs;
     const normals = parsedData.normals;
     const colors = parsedData.colors;
-    let vertexIndex = ZERO_VALUE3;
+    let vertexIndex = ZERO_VALUE;
     for (const triangle of chunk.triangles) {
       const faceNormal = this.#computeFaceNormal(triangle, positions);
       for (const vertex of triangle) {
@@ -11930,7 +13697,7 @@ var ObjGeometryBuilder = class _ObjGeometryBuilder {
           continue;
         }
         const key = _ObjGeometryBuilder.#buildVertexKey(vertex);
-        const current = accumulators.get(key) || [ZERO_VALUE3, ZERO_VALUE3, ZERO_VALUE3];
+        const current = accumulators.get(key) || [ZERO_VALUE, ZERO_VALUE, ZERO_VALUE];
         current[COMPONENT_INDEX_X] += faceNormal[COMPONENT_INDEX_X];
         current[COMPONENT_INDEX_Y] += faceNormal[COMPONENT_INDEX_Y];
         current[COMPONENT_INDEX_Z] += faceNormal[COMPONENT_INDEX_Z];
@@ -11939,7 +13706,7 @@ var ObjGeometryBuilder = class _ObjGeometryBuilder {
     }
     for (const [key, normal] of accumulators.entries()) {
       const length = Math.hypot(normal[COMPONENT_INDEX_X], normal[COMPONENT_INDEX_Y], normal[COMPONENT_INDEX_Z]);
-      if (length > ZERO_VALUE3) {
+      if (length > ZERO_VALUE) {
         normal[COMPONENT_INDEX_X] /= length;
         normal[COMPONENT_INDEX_Y] /= length;
         normal[COMPONENT_INDEX_Z] /= length;
@@ -11979,7 +13746,7 @@ var ObjGeometryBuilder = class _ObjGeometryBuilder {
     const ny = abz * acx - abx * acz;
     const nz = abx * acy - aby * acx;
     const length = Math.hypot(nx, ny, nz);
-    if (length > ZERO_VALUE3) {
+    if (length > ZERO_VALUE) {
       return [nx / length, ny / length, nz / length];
     }
     return DEFAULT_NORMAL;
@@ -12011,7 +13778,7 @@ var ObjGeometryBuilder = class _ObjGeometryBuilder {
    * @private
    */
   static #appendUv(sourceUvs, index, target) {
-    if (index !== OBJ_INDEX_NOT_PROVIDED && index >= ZERO_VALUE3 && index * UV_COMPONENT_COUNT < sourceUvs.length) {
+    if (index !== OBJ_INDEX_NOT_PROVIDED && index >= ZERO_VALUE && index * UV_COMPONENT_COUNT < sourceUvs.length) {
       const baseIndex = index * UV_COMPONENT_COUNT;
       target.push(sourceUvs[baseIndex + COMPONENT_INDEX_X], sourceUvs[baseIndex + COMPONENT_INDEX_Y]);
       return;
@@ -12028,7 +13795,7 @@ var ObjGeometryBuilder = class _ObjGeometryBuilder {
    * @private
    */
   static #appendNormal(sourceNormals, index, target) {
-    if (index !== OBJ_INDEX_NOT_PROVIDED && index >= ZERO_VALUE3 && index * NORMAL_COMPONENT_COUNT < sourceNormals.length) {
+    if (index !== OBJ_INDEX_NOT_PROVIDED && index >= ZERO_VALUE && index * NORMAL_COMPONENT_COUNT < sourceNormals.length) {
       const baseIndex = index * NORMAL_COMPONENT_COUNT;
       target.push(
         sourceNormals[baseIndex + COMPONENT_INDEX_X],
@@ -12104,10 +13871,10 @@ var ObjGeometryBuilder = class _ObjGeometryBuilder {
 };
 
 // core/loaders/obj-mtl/mtl-texture-cache.js
-var ERROR_WEBGL_CONTEXT_TYPE4 = "`MtlTextureCache` expects a `WebGL2RenderingContext`.";
+var ERROR_WEBGL_CONTEXT_TYPE2 = "`MtlTextureCache` expects a `WebGL2RenderingContext`.";
 var ERROR_TEXTURE_URL_TYPE = "`MtlTextureCache.getTexture` expects `url` as a string.";
 var ERROR_OUTPUT_LIST_TYPE = "`MtlTextureCache.getTexture` expects `output` as an array.";
-var ERROR_OPTIONS_TYPE2 = "`MtlTextureCache.getTexture` expects `options` as a plain object.";
+var ERROR_OPTIONS_TYPE = "`MtlTextureCache.getTexture` expects `options` as a plain object.";
 var ERROR_CLAMP_OPTION_TYPE = "`MtlTextureCache.getTexture` expects `options.clamp` as a boolean.";
 var ERROR_WRAP_S_OPTION_TYPE = "`MtlTextureCache.getTexture` expects `options.wrapS` as a number.";
 var ERROR_WRAP_T_OPTION_TYPE = "`MtlTextureCache.getTexture` expects `options.wrapT` as a number.";
@@ -12133,21 +13900,21 @@ var MtlTextureCache = class _MtlTextureCache {
    */
   constructor(webglContext) {
     if (!(webglContext instanceof WebGL2RenderingContext)) {
-      throw new TypeError(ERROR_WEBGL_CONTEXT_TYPE4);
+      throw new TypeError(ERROR_WEBGL_CONTEXT_TYPE2);
     }
     this.#webglContext = webglContext;
   }
   /**
-   * Returns cached or newly loaded texture.
+   * Reuses a live texture or loads a replacement for a disposed entry.
    *
    * @param {string} url                      - Texture URL.
-   * @param {Texture2D[]} output              - Output list of created textures.
+   * @param {Texture2D[]} output              - Receives only newly loaded textures.
    * @param {Object} [options]                - Texture options.
    * @param {boolean} [options.clamp = false] - When true, uses `clamp-to-edge` on both S and T-axes.
    * @param {number} [options.wrapS]          - Optional wrap mode for S-axis.
    * @param {number} [options.wrapT]          - Optional wrap mode for T-axis.
    * @returns {Promise<Texture2D>}            - Promise, that resolves with the cached or newly created `Texture2D` instance for the given URL.
-   * @throws {TypeError} When url or output are invalid.
+   * @throws {TypeError}                        When url or output are invalid.
    */
   async getTexture(url, output, options = {}) {
     if (typeof url !== ECMASCRIPT_TYPEOF_RESULTS.STRING) {
@@ -12157,7 +13924,7 @@ var MtlTextureCache = class _MtlTextureCache {
       throw new TypeError(ERROR_OUTPUT_LIST_TYPE);
     }
     if (options === null || typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(options)) {
-      throw new TypeError(ERROR_OPTIONS_TYPE2);
+      throw new TypeError(ERROR_OPTIONS_TYPE);
     }
     const { clamp = false, wrapS, wrapT } = options;
     if (typeof clamp !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
@@ -12172,14 +13939,23 @@ var MtlTextureCache = class _MtlTextureCache {
     const resolvedWrapS = wrapS !== void 0 ? wrapS : clamp ? this.#webglContext.CLAMP_TO_EDGE : this.#webglContext.REPEAT;
     const resolvedWrapT = wrapT !== void 0 ? wrapT : clamp ? this.#webglContext.CLAMP_TO_EDGE : this.#webglContext.REPEAT;
     const cacheKey = _MtlTextureCache.#buildCacheKey(url, resolvedWrapS, resolvedWrapT);
-    if (this.#cache.has(cacheKey)) {
-      return this.#cache.get(cacheKey);
+    const cachedTexture = this.#cache.get(cacheKey);
+    if (cachedTexture) {
+      if (!cachedTexture.isDisposed) {
+        return cachedTexture;
+      }
+      this.#cache.delete(cacheKey);
     }
     const texture = new Texture2D(this.#webglContext, {
       wrapS: resolvedWrapS,
       wrapT: resolvedWrapT
     });
-    await texture.loadFromUrl(url);
+    try {
+      await texture.loadFromUrl(url);
+    } catch (error) {
+      texture.dispose();
+      throw error;
+    }
     this.#cache.set(cacheKey, texture);
     output.push(texture);
     return texture;
@@ -12209,7 +13985,7 @@ var DEFAULT_SPECULAR_STRENGTH = 1;
 var DEFAULT_OPTICAL_DENSITY = 1;
 var MIN_SHININESS = 1;
 var MAX_SHININESS = 128;
-var ZERO_VALUE4 = 0;
+var ZERO_VALUE2 = 0;
 var AMBIENT_COLOR_EPSILON = 1e-4;
 var FIRST_INDEX2 = 0;
 var SECOND_INDEX2 = 1;
@@ -12222,8 +13998,8 @@ var TEXTURE_UNIT_BUMP = 4;
 var TEXTURE_UNIT_DISPLACEMENT = 5;
 var TEXTURE_UNIT_REFLECTION = 6;
 var MAX_TEXTURE_UNIT_OFFSET = TEXTURE_UNIT_REFLECTION;
-var ERROR_WEBGL_CONTEXT_TYPE5 = "`ObjMaterialFactory` expects a `WebGL2RenderingContext`.";
-var ERROR_OPTIONS_TYPE3 = "`ObjMaterialFactory` expects options as a plain object.";
+var ERROR_WEBGL_CONTEXT_TYPE3 = "`ObjMaterialFactory` expects a `WebGL2RenderingContext`.";
+var ERROR_OPTIONS_TYPE2 = "`ObjMaterialFactory` expects options as a plain object.";
 var ERROR_TEXTURE_UNIT_INDEX_TYPE = "`ObjMaterialFactory` expects `textureUnitIndex` as a non-negative integer.";
 var ERROR_DEFAULT_COLOR_TYPE = "`ObjMaterialFactory` expects `defaultColor` as `number[]` or `Float32Array`.";
 var ERROR_DEFAULT_COLOR_LENGTH = "`ObjMaterialFactory` expects `defaultColor` to have 3 components.";
@@ -12266,17 +14042,17 @@ var ObjMaterialFactory = class _ObjMaterialFactory {
    */
   constructor(webglContext, options = {}) {
     if (!(webglContext instanceof WebGL2RenderingContext)) {
-      throw new TypeError(ERROR_WEBGL_CONTEXT_TYPE5);
+      throw new TypeError(ERROR_WEBGL_CONTEXT_TYPE3);
     }
     if (options === null || typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(options)) {
-      throw new TypeError(ERROR_OPTIONS_TYPE3);
+      throw new TypeError(ERROR_OPTIONS_TYPE2);
     }
     const {
       textureUnitIndex = DEFAULT_TEXTURE_UNIT_INDEX,
       defaultColor,
       textureCache
     } = options;
-    if (!Number.isInteger(textureUnitIndex) || textureUnitIndex < ZERO_VALUE4) {
+    if (!Number.isInteger(textureUnitIndex) || textureUnitIndex < ZERO_VALUE2) {
       throw new TypeError(ERROR_TEXTURE_UNIT_INDEX_TYPE);
     }
     if (defaultColor !== void 0) {
@@ -12439,7 +14215,7 @@ var ObjMaterialFactory = class _ObjMaterialFactory {
       return true;
     }
     const specular = definition.specularColor;
-    return Boolean(specular && (specular[FIRST_INDEX2] > ZERO_VALUE4 || specular[SECOND_INDEX2] > ZERO_VALUE4 || specular[THIRD_INDEX2] > ZERO_VALUE4));
+    return Boolean(specular && (specular[FIRST_INDEX2] > ZERO_VALUE2 || specular[SECOND_INDEX2] > ZERO_VALUE2 || specular[THIRD_INDEX2] > ZERO_VALUE2));
   }
   /**
    * Resolves the ambient color, applying fallback to diffuse the color, when needed.
@@ -12530,7 +14306,7 @@ var ObjMaterialFactory = class _ObjMaterialFactory {
    */
   #assertTextureUnitsAvailable(definition, textureUrls) {
     const maxUnits = this.#webglContext.getParameter(this.#webglContext.MAX_COMBINED_TEXTURE_IMAGE_UNITS);
-    if (!Number.isInteger(maxUnits) || maxUnits <= ZERO_VALUE4) {
+    if (!Number.isInteger(maxUnits) || maxUnits <= ZERO_VALUE2) {
       throw new Error(ERROR_TEXTURE_UNITS_LIMIT);
     }
     const usesDiffuse = Boolean(textureUrls && definition.diffuseMap && textureUrls.diffuse);
@@ -12540,7 +14316,7 @@ var ObjMaterialFactory = class _ObjMaterialFactory {
     const usesBump = Boolean(textureUrls && definition.bumpMap && textureUrls.bump);
     const usesDisplacement = Boolean(textureUrls && definition.displacementMap && textureUrls.displacement);
     const usesReflection = Boolean(textureUrls && definition.reflectionMap && textureUrls.reflection);
-    let maxOffset = ZERO_VALUE4;
+    let maxOffset = ZERO_VALUE2;
     if (usesDiffuse) {
       maxOffset = Math.max(maxOffset, TEXTURE_UNIT_DIFFUSE);
     }
@@ -13318,7 +15094,7 @@ var DEFAULT_DIFFUSE_COLOR2 = new Float32Array([1, 1, 1]);
 var DEFAULT_SPECULAR_COLOR = new Float32Array([0, 0, 0]);
 var DEFAULT_AMBIENT_COLOR = new Float32Array([0, 0, 0]);
 var DEFAULT_EMISSIVE_COLOR = new Float32Array([0, 0, 0]);
-var ZERO_VALUE5 = 0;
+var ZERO_VALUE3 = 0;
 var EMPTY_STRING3 = "";
 var SPACE_SEPARATOR3 = " ";
 var LINE_SPLIT_REGEX2 = /\s+/u;
@@ -13532,7 +15308,7 @@ var MtlParser = class _MtlParser {
    */
   static #parseFloatTriplet(parts, expected) {
     if (parts.length <= expected) {
-      return [ZERO_VALUE5, ZERO_VALUE5, ZERO_VALUE5];
+      return [ZERO_VALUE3, ZERO_VALUE3, ZERO_VALUE3];
     }
     return [
       Number.parseFloat(parts[SECOND_INDEX5]),
@@ -13794,13 +15570,13 @@ var QUOTE_TOKEN4 = '"';
 var NOT_FOUND_INDEX3 = -1;
 var SECOND_INDEX6 = 1;
 var BASE_PATH_SLICE_OFFSET = 1;
-var ZERO_VALUE6 = 0;
+var ZERO_VALUE4 = 0;
 var COLOR_COMPONENT_COUNT5 = 3;
 var ENTRY_TYPE_MESH2 = "mesh";
 var ENTRY_TYPE_POINTS2 = "points";
 var ENTRY_TYPE_LINE2 = "line";
-var ERROR_WEBGL_CONTEXT_TYPE6 = "`ObjMtlLoader` expects a `WebGL2RenderingContext`.";
-var ERROR_OPTIONS_TYPE4 = "`ObjMtlLoader` expects options as a plain object.";
+var ERROR_WEBGL_CONTEXT_TYPE4 = "`ObjMtlLoader` expects a `WebGL2RenderingContext`.";
+var ERROR_OPTIONS_TYPE3 = "`ObjMtlLoader` expects options as a plain object.";
 var ERROR_TEXTURE_UNIT_INDEX_TYPE2 = "`ObjMtlLoader` expects `textureUnitIndex` as a non-negative integer.";
 var ERROR_DEFAULT_COLOR_TYPE2 = "`ObjMtlLoader` expects `defaultColor` as `number[]` or `Float32Array`.";
 var ERROR_DEFAULT_COLOR_LENGTH2 = "`ObjMtlLoader` expects `defaultColor` to have 3 components.";
@@ -13891,16 +15667,16 @@ var ObjMtlLoader = class _ObjMtlLoader {
    */
   constructor(webglContext, options = {}) {
     if (!(webglContext instanceof WebGL2RenderingContext)) {
-      throw new TypeError(ERROR_WEBGL_CONTEXT_TYPE6);
+      throw new TypeError(ERROR_WEBGL_CONTEXT_TYPE4);
     }
     if (options === null || typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(options)) {
-      throw new TypeError(ERROR_OPTIONS_TYPE4);
+      throw new TypeError(ERROR_OPTIONS_TYPE3);
     }
     const {
       textureUnitIndex = DEFAULT_TEXTURE_UNIT_INDEX2,
       defaultColor
     } = options;
-    if (!Number.isInteger(textureUnitIndex) || textureUnitIndex < ZERO_VALUE6) {
+    if (!Number.isInteger(textureUnitIndex) || textureUnitIndex < ZERO_VALUE4) {
       throw new TypeError(ERROR_TEXTURE_UNIT_INDEX_TYPE2);
     }
     if (defaultColor !== void 0) {
@@ -13971,7 +15747,7 @@ var ObjMtlLoader = class _ObjMtlLoader {
         console.warn(`${WARNING_MTL_LOAD_FAILED_PREFIX}${resolvedMtlUrl}${WARNING_MTL_LOAD_FAILED_REASON_PREFIX}${errorMessage}`);
       }
     }
-    if (!mtlUrl && objData.materialLibraries.length > ZERO_VALUE6) {
+    if (!mtlUrl && objData.materialLibraries.length > ZERO_VALUE4) {
       for (const library of objData.materialLibraries) {
         if (!library) {
           continue;
@@ -14078,7 +15854,7 @@ var ObjMtlLoader = class _ObjMtlLoader {
     const missingMaterialWarnings = /* @__PURE__ */ new Set();
     const missingDiffuseWarnings = /* @__PURE__ */ new Set();
     const availableMaterials = Array.from(mtlData.keys());
-    const availablePreview = availableMaterials.slice(ZERO_VALUE6, WARNING_MTL_AVAILABLE_LIMIT);
+    const availablePreview = availableMaterials.slice(ZERO_VALUE4, WARNING_MTL_AVAILABLE_LIMIT);
     for (const entry of buildResult.entries) {
       const materialDefinition = mtlData.get(entry.materialName) || null;
       const textureUrls = _ObjMtlLoader.#resolveTextureUrls(materialDefinition, textureBaseUrl, assetUrlMap);
@@ -14194,7 +15970,7 @@ var ObjMtlLoader = class _ObjMtlLoader {
     if (lastSlashIndex === NOT_FOUND_INDEX3) {
       return DEFAULT_BASE_URL;
     }
-    return url.slice(ZERO_VALUE6, lastSlashIndex + BASE_PATH_SLICE_OFFSET);
+    return url.slice(ZERO_VALUE4, lastSlashIndex + BASE_PATH_SLICE_OFFSET);
   }
   /**
    * Resolves a relative path against a base URL.
@@ -14330,1997 +16106,899 @@ var ObjMtlLoader = class _ObjMtlLoader {
   }
 };
 
-// core/controls/orbit-controls.js
-var DEFAULT_TARGET_X = 0;
-var DEFAULT_TARGET_Y = 0;
-var DEFAULT_TARGET_Z = 0;
-var DEFAULT_DISTANCE = 6;
-var DEFAULT_MIN_DISTANCE = 0.1;
-var DEFAULT_MAX_DISTANCE = 1e3;
-var DEFAULT_AZIMUTH_RADIANS = 0.7;
-var DEFAULT_CAMERA_ROLL_RADIANS = 0;
-var DEFAULT_POLAR_RADIANS = -0.6;
-var DEFAULT_MIN_POLAR_RADIANS = -1.5;
-var DEFAULT_MAX_POLAR_RADIANS = 1.5;
-var DEFAULT_ROTATION_SPEED = 1;
-var DEFAULT_ZOOM_SPEED = 1;
-var DEFAULT_ROTATION_ENABLED = true;
-var ROTATE_BUTTON = 0;
-var ROTATION_RADIANS_PER_PIXEL = 5e-3;
-var WHEEL_DISTANCE_MULTIPLIER = 0.01;
-var WHEEL_LISTENER_OPTIONS = { passive: false };
-var POINTER_ID_RESET_VALUE = -1;
-var ERROR_ROTATION_ENABLED_TYPE = "`OrbitControls.setRotationEnabled` expects a boolean.";
-var OrbitControls = class _OrbitControls {
+// core/debug/fps-counter.js
+var DEFAULT_LABEL = "performance";
+var DEFAULT_UPDATE_INTERVAL_MS = 250;
+var DEFAULT_SMOOTHING_FACTOR = 0.15;
+var MIN_UPDATE_INTERVAL_MS = 16;
+var MIN_NORMALIZED = 0;
+var MAX_NORMALIZED = 1;
+var DEFAULT_GOOD_FPS_THRESHOLD = 55;
+var DEFAULT_OK_FPS_THRESHOLD = 30;
+var DIV_TAG_NAME = "div";
+var PLACEHOLDER_TEXT = "--";
+var FPS_ROW_LABEL = "FPS";
+var FRAME_TIME_ROW_LABEL = "MS";
+var MILLISECONDS_PER_SECOND = 1e3;
+var MIN_DENOMINATOR = 1;
+var NON_NEGATIVE_MIN = 0;
+var INITIAL_FRAMES_SINCE_LAST_UPDATE = 0;
+var INITIAL_ACCUMULATED_FRAME_TIME_MS = 0;
+var FRAMES_INCREMENT = 1;
+var FPS_FALLBACK_VALUE = 0;
+var FRAME_TIME_DECIMAL_PLACES = 1;
+var ARIA_ROLE_STATUS = "status";
+var ARIA_LIVE_POLITE = "polite";
+var ROOT_CLASS = "gwFpsCounter";
+var STATE_CLASS_GOOD = "gwFpsCounter-good";
+var STATE_CLASS_OK = "gwFpsCounter-ok";
+var STATE_CLASS_BAD = "gwFpsCounter-bad";
+var HEADER_CLASS = "gwFpsCounterHeader";
+var ROW_CLASS = "gwFpsCounterRow";
+var ROW_LABEL_CLASS = "gwFpsCounterRowLabel";
+var ROW_VALUE_CLASS = "gwFpsCounterRowValue";
+var UNINITIALIZED_NUMBER = -1;
+var DEFAULT_SHOW_FRAME_TIME = true;
+var FpsCounter = class _FpsCounter {
   /**
-   * Controlled camera instance.
-   *
-   * @type {Camera}
-   * @private
-   */
-  #camera;
-  /**
-   * DOM element that receives pointer/wheel input (usually the canvas).
+   * Root DOM element.
    *
    * @type {HTMLElement}
    * @private
    */
-  #element;
+  #domElement;
   /**
-   * Orbit target (point in world space that the camera looks at).
+   * DOM element, that shows the FPS value.
    *
-   * Changing the returned vector via `.target.x = ...` will automatically mark controls as dirty.
-   *
-   * @type {Vector3}
+   * @type {HTMLElement}
    * @private
    */
-  #target;
+  #fpsValueElement;
   /**
-   * Orbit distance from the target.
+   * DOM element, that shows the frame time value (ms).
+   *
+   * @type {HTMLElement | null}
+   * @private
+   */
+  #frameTimeValueElement;
+  /**
+   * DOM refresh interval in milliseconds.
    *
    * @type {number}
    * @private
    */
-  #distance;
+  #updateIntervalMs;
   /**
-   * Minimum orbit distance.
+   * Exponential smoothing factor in [0..1].
    *
    * @type {number}
    * @private
    */
-  #minDistance;
+  #smoothingFactor;
   /**
-   * Maximum orbit distance.
-   *
-   * @type {number}
-   * @private
-   */
-  #maxDistance;
-  /**
-   * Azimuth angle (yaw) in radians.
-   *
-   * @type {number}
-   * @private
-   */
-  #azimuthRadians;
-  /**
-   * Polar angle (pitch) in radians.
-   *
-   * @type {number}
-   * @private
-   */
-  #polarRadians;
-  /**
-   * Minimum allowed polar angle (pitch) in radians.
-   *
-   * @type {number}
-   * @private
-   */
-  #minPolarRadians;
-  /**
-   * Maximum allowed polar angle (pitch) in radians.
-   *
-   * @type {number}
-   * @private
-   */
-  #maxPolarRadians;
-  /**
-   * Rotation speed multiplier.
-   *
-   * @type {number}
-   * @private
-   */
-  #rotationSpeed;
-  /**
-   * Zoom speed multiplier.
-   *
-   * @type {number}
-   * @private
-   */
-  #zoomSpeed;
-  /**
-   * Flag controlling whether rotation input is enabled.
+   * When true, frame time (ms) is displayed.
    *
    * @type {boolean}
    * @private
    */
-  #rotationEnabled = DEFAULT_ROTATION_ENABLED;
+  #showFrameTime;
   /**
-   * True when controls need to recompute camera transform.
-   *
-   * @type {boolean}
-   * @private
-   */
-  #isDirty = true;
-  /**
-   * Captured pointer id used during dragging.
+   * FPS value considered `good`.
    *
    * @type {number}
    * @private
    */
-  #capturedPointerId = POINTER_ID_RESET_VALUE;
+  #goodFpsThreshold;
   /**
-   * Previous pointer X position in client pixels.
+   * FPS value considered `ok`.
    *
    * @type {number}
    * @private
    */
-  #previousPointerX = 0;
+  #okFpsThreshold;
   /**
-   * Previous pointer Y position in client pixels.
+   * Frame start timestamp (ms).
    *
    * @type {number}
    * @private
    */
-  #previousPointerY = 0;
+  #frameStartTimeMs = UNINITIALIZED_NUMBER;
   /**
-   * Cached pointerdown handler reference used for `removeEventListener`.
+   * Timestamp (ms) of the last DOM refresh.
    *
-   * @type {function(PointerEvent): void}
+   * @type {number}
    * @private
    */
-  #onPointerDown;
+  #lastUpdateTimeMs = UNINITIALIZED_NUMBER;
   /**
-   * Cached pointermove handler reference used for `removeEventListener`.
+   * Number of frames since the last DOM refresh.
    *
-   * @type {function(PointerEvent): void}
+   * @type {number}
    * @private
    */
-  #onPointerMove;
+  #framesSinceLastUpdate = INITIAL_FRAMES_SINCE_LAST_UPDATE;
   /**
-   * Cached pointerup handler reference used for `removeEventListener`.
+   * Accumulated frame time in milliseconds since the last DOM refresh.
    *
-   * @type {function(PointerEvent): void}
+   * @type {number}
    * @private
    */
-  #onPointerUp;
+  #accumulatedFrameTimeMs = INITIAL_ACCUMULATED_FRAME_TIME_MS;
   /**
-   * Cached wheel handler reference used for `removeEventListener`.
+   * Smoothed FPS value.
    *
-   * @type {function(WheelEvent): void}
+   * @type {number}
    * @private
    */
-  #onWheel;
+  #smoothedFps = UNINITIALIZED_NUMBER;
   /**
-   * Cached contextmenu handler reference used for `removeEventListener`.
+   * Smoothed frame time (ms).
    *
-   * @type {function(MouseEvent): void}
+   * @type {number}
    * @private
    */
-  #onContextMenu;
+  #smoothedFrameTimeMs = UNINITIALIZED_NUMBER;
   /**
-   * @param {Camera}      camera                         - Controlled camera instance.
-   * @param {HTMLElement} element                        - DOM element that receives input (usually the canvas).
-   * @param {Object}      [options]                      - Orbit options (plain object).
-   * @param {number}      [options.targetX=0]            - Orbit target X component.
-   * @param {number}      [options.targetY=0]            - Orbit target Y component.
-   * @param {number}      [options.targetZ=0]            - Orbit target Z component.
-   * @param {number}      [options.distance=6]           - Orbit distance from the target.
-   * @param {number}      [options.minDistance=0.1]      - Minimum orbit distance.
-   * @param {number}      [options.maxDistance=1000]     - Maximum orbit distance.
-   * @param {number}      [options.azimuthRadians=0.7]   - Initial yaw angle in radians.
-   * @param {number}      [options.polarRadians=-0.6]    - Initial pitch angle in radians.
-   * @param {number}      [options.minPolarRadians=-1.5] - Minimum pitch angle in radians.
-   * @param {number}      [options.maxPolarRadians=1.5]  - Maximum pitch angle in radians.
-   * @param {number}      [options.rotationSpeed=1.0]    - Rotation speed multiplier.
-   * @param {number}      [options.zoomSpeed=1.0]        - Zoom speed multiplier.
+   * @param {FpsCounterOptions} [options] - Counter options.
    */
-  constructor(camera, element, options = {}) {
-    if (!(camera instanceof Camera)) {
-      throw new TypeError("`OrbitControls` expects `camera` as a `Camera` derived-instance.");
-    }
-    if (!(element instanceof HTMLElement)) {
-      throw new TypeError("`OrbitControls` expects `element` as an `HTMLElement`.");
-    }
+  constructor(options = {}) {
     if (options === null || typeof options !== "object" || Array.isArray(options)) {
-      throw new TypeError("`OrbitControls` expects `options` as a plain object.");
+      throw new TypeError("`FpsCounter` expects an options object (plain object).");
     }
     const {
-      targetX = DEFAULT_TARGET_X,
-      targetY = DEFAULT_TARGET_Y,
-      targetZ = DEFAULT_TARGET_Z,
-      distance = DEFAULT_DISTANCE,
-      minDistance = DEFAULT_MIN_DISTANCE,
-      maxDistance = DEFAULT_MAX_DISTANCE,
-      azimuthRadians = DEFAULT_AZIMUTH_RADIANS,
-      polarRadians = DEFAULT_POLAR_RADIANS,
-      minPolarRadians = DEFAULT_MIN_POLAR_RADIANS,
-      maxPolarRadians = DEFAULT_MAX_POLAR_RADIANS,
-      rotationSpeed = DEFAULT_ROTATION_SPEED,
-      zoomSpeed = DEFAULT_ZOOM_SPEED
+      label = DEFAULT_LABEL,
+      updateIntervalMs = DEFAULT_UPDATE_INTERVAL_MS,
+      smoothingFactor = DEFAULT_SMOOTHING_FACTOR,
+      showFrameTime = DEFAULT_SHOW_FRAME_TIME,
+      goodFpsThreshold = DEFAULT_GOOD_FPS_THRESHOLD,
+      okFpsThreshold = DEFAULT_OK_FPS_THRESHOLD
     } = options;
-    if (typeof targetX !== "number" || typeof targetY !== "number" || typeof targetZ !== "number") {
-      throw new TypeError("`OrbitControls` options: `targetX/Y/Z` must be numbers.");
+    if (typeof label !== "string") {
+      throw new TypeError("`FpsCounter` option `label` must be a string.");
     }
-    if (typeof distance !== "number" || typeof minDistance !== "number" || typeof maxDistance !== "number") {
-      throw new TypeError("`OrbitControls` options: `distance/minDistance/maxDistance` must be numbers.");
+    if (typeof updateIntervalMs !== "number" || updateIntervalMs < MIN_UPDATE_INTERVAL_MS) {
+      throw new RangeError(`\`FpsCounter\` option \`updateIntervalMs\` must be a number >= ${MIN_UPDATE_INTERVAL_MS}.`);
     }
-    if (distance <= 0 || minDistance <= 0 || maxDistance <= 0) {
-      throw new RangeError("`OrbitControls` options: `distance/minDistance/maxDistance` must be positive numbers.");
+    if (typeof smoothingFactor !== "number" || smoothingFactor < MIN_NORMALIZED || smoothingFactor > MAX_NORMALIZED) {
+      throw new RangeError("`FpsCounter` option `smoothingFactor` must be a number in [0..1].");
     }
-    if (minDistance > maxDistance) {
-      throw new RangeError("`OrbitControls` options: `minDistance` must be less or equal to `maxDistance`.");
+    if (typeof showFrameTime !== "boolean") {
+      throw new TypeError("`FpsCounter` option `showFrameTime` must be a boolean.");
     }
-    if (typeof azimuthRadians !== "number" || typeof polarRadians !== "number" || typeof minPolarRadians !== "number" || typeof maxPolarRadians !== "number") {
-      throw new TypeError("`OrbitControls` options: angle values must be numbers.");
+    if (typeof goodFpsThreshold !== "number" || goodFpsThreshold <= NON_NEGATIVE_MIN) {
+      throw new RangeError("`FpsCounter` option `goodFpsThreshold` must be a positive number.");
     }
-    if (minPolarRadians > maxPolarRadians) {
-      throw new RangeError("`OrbitControls` options: `minPolarRadians` must be less or equal to `maxPolarRadians`.");
+    if (typeof okFpsThreshold !== "number" || okFpsThreshold <= NON_NEGATIVE_MIN) {
+      throw new RangeError("`FpsCounter` option `okFpsThreshold` must be a positive number.");
     }
-    if (typeof rotationSpeed !== "number" || rotationSpeed <= 0) {
-      throw new RangeError("`OrbitControls` options: `rotationSpeed` must be a positive number.");
+    if (okFpsThreshold > goodFpsThreshold) {
+      throw new RangeError("`FpsCounter` options must satisfy: `okFpsThreshold <= goodFpsThreshold`.");
     }
-    if (typeof zoomSpeed !== "number" || zoomSpeed <= 0) {
-      throw new RangeError("`OrbitControls` options: `zoomSpeed` must be a positive number.");
+    if (typeof document === "undefined") {
+      throw new Error("`FpsCounter` requires a browser environment with `document` available.");
     }
-    this.#camera = camera;
-    this.#element = element;
-    this.#target = new Vector3(targetX, targetY, targetZ, () => this.#markDirty());
-    this.#distance = _OrbitControls.#clamp(distance, minDistance, maxDistance);
-    this.#minDistance = minDistance;
-    this.#maxDistance = maxDistance;
-    this.#azimuthRadians = azimuthRadians;
-    this.#polarRadians = _OrbitControls.#clamp(polarRadians, minPolarRadians, maxPolarRadians);
-    this.#minPolarRadians = minPolarRadians;
-    this.#maxPolarRadians = maxPolarRadians;
-    this.#rotationSpeed = rotationSpeed;
-    this.#zoomSpeed = zoomSpeed;
-    this.#element.style.touchAction = "none";
-    this.#onPointerDown = (event) => this.#handlePointerDown(event);
-    this.#onPointerMove = (event) => this.#handlePointerMove(event);
-    this.#onPointerUp = (event) => this.#handlePointerUp(event);
-    this.#onWheel = (event) => this.#handleWheel(event);
-    this.#onContextMenu = (event) => event.preventDefault();
-    this.#element.addEventListener("pointerdown", this.#onPointerDown);
-    window.addEventListener("pointermove", this.#onPointerMove);
-    window.addEventListener("pointerup", this.#onPointerUp);
-    this.#element.addEventListener("wheel", this.#onWheel, WHEEL_LISTENER_OPTIONS);
-    this.#element.addEventListener("contextmenu", this.#onContextMenu);
+    this.#updateIntervalMs = updateIntervalMs;
+    this.#smoothingFactor = smoothingFactor;
+    this.#showFrameTime = showFrameTime;
+    this.#goodFpsThreshold = goodFpsThreshold;
+    this.#okFpsThreshold = okFpsThreshold;
+    this.#domElement = document.createElement(DIV_TAG_NAME);
+    this.#domElement.className = `${ROOT_CLASS} ${STATE_CLASS_GOOD}`;
+    this.#domElement.setAttribute("role", ARIA_ROLE_STATUS);
+    this.#domElement.setAttribute("aria-live", ARIA_LIVE_POLITE);
+    const headerElement = document.createElement(DIV_TAG_NAME);
+    headerElement.className = HEADER_CLASS;
+    headerElement.textContent = label;
+    this.#domElement.appendChild(headerElement);
+    const fpsRow = _FpsCounter.#createRow(FPS_ROW_LABEL, PLACEHOLDER_TEXT);
+    this.#fpsValueElement = fpsRow.valueElement;
+    this.#domElement.appendChild(fpsRow.rowElement);
+    if (this.#showFrameTime) {
+      const frameTimeRow = _FpsCounter.#createRow(FRAME_TIME_ROW_LABEL, PLACEHOLDER_TEXT);
+      this.#frameTimeValueElement = frameTimeRow.valueElement;
+      this.#domElement.appendChild(frameTimeRow.rowElement);
+    } else {
+      this.#frameTimeValueElement = null;
+    }
+  }
+  /** @returns {HTMLElement} */
+  get domElement() {
+    return this.#domElement;
   }
   /**
-   * Orbit target (the point camera looks at).
+   * Marks the beginning of a frame.
+   */
+  begin() {
+    this.#frameStartTimeMs = performance.now();
+  }
+  /**
+   * Marks the end of a frame.
    *
-   * @returns {Vector3} - Mutable target vector (changes mark controls as dirty).
+   * @returns {number} - Latest smoothed FPS value.
    */
-  get target() {
-    return this.#target;
+  end() {
+    const nowMs = performance.now();
+    const frameStartTimeMs = this.#frameStartTimeMs === UNINITIALIZED_NUMBER ? nowMs : this.#frameStartTimeMs;
+    const frameTimeMs = Math.max(NON_NEGATIVE_MIN, nowMs - frameStartTimeMs);
+    this.#recordFrame(frameTimeMs, nowMs);
+    this.#frameStartTimeMs = nowMs;
+    return this.#smoothedFps === UNINITIALIZED_NUMBER ? FPS_FALLBACK_VALUE : this.#smoothedFps;
   }
   /**
-   * Current orbit distance.
+   * Updates the counter using a known delta time.
    *
-   * @returns {number} - Distance value in world units.
+   * @param {number} deltaTimeSeconds - Time since previous frame in seconds.
    */
-  get distance() {
-    return this.#distance;
+  update(deltaTimeSeconds) {
+    if (typeof deltaTimeSeconds !== "number" || !Number.isFinite(deltaTimeSeconds) || deltaTimeSeconds < NON_NEGATIVE_MIN) {
+      throw new TypeError("`FpsCounter.update` expects a non-negative finite number (seconds).");
+    }
+    const deltaTimeMs = deltaTimeSeconds * MILLISECONDS_PER_SECOND;
+    this.#recordFrame(deltaTimeMs, performance.now());
   }
   /**
-   * Sets orbit target components.
+   * Resets internal counters and UI.
+   */
+  reset() {
+    this.#frameStartTimeMs = UNINITIALIZED_NUMBER;
+    this.#lastUpdateTimeMs = UNINITIALIZED_NUMBER;
+    this.#framesSinceLastUpdate = INITIAL_FRAMES_SINCE_LAST_UPDATE;
+    this.#accumulatedFrameTimeMs = INITIAL_ACCUMULATED_FRAME_TIME_MS;
+    this.#smoothedFps = UNINITIALIZED_NUMBER;
+    this.#smoothedFrameTimeMs = UNINITIALIZED_NUMBER;
+    this.#fpsValueElement.textContent = PLACEHOLDER_TEXT;
+    if (this.#frameTimeValueElement) {
+      this.#frameTimeValueElement.textContent = PLACEHOLDER_TEXT;
+    }
+    this.#applyStateClass(STATE_CLASS_GOOD);
+  }
+  /**
+   * Records a single frame measurement.
    *
-   * @param {number} x - Target X component.
-   * @param {number} y - Target Y component.
-   * @param {number} z - Target Z component.
-   */
-  setTarget(x, y, z) {
-    if (typeof x !== "number" || typeof y !== "number" || typeof z !== "number") {
-      throw new TypeError("`OrbitControls.setTarget` expects numeric `x/y/z` components.");
-    }
-    this.#target.set(x, y, z);
-    this.#markDirty();
-  }
-  /**
-   * Replaces the controlled camera.
-   *
-   * @param {Camera} camera - New controlled camera instance.
-   */
-  setCamera(camera) {
-    if (!(camera instanceof Camera)) {
-      throw new TypeError("`OrbitControls.setCamera` expects a `Camera` derived-instance.");
-    }
-    this.#camera = camera;
-    this.#markDirty();
-  }
-  /**
-   * Applies the current orbit state to the camera (position + rotation).
-   */
-  update() {
-    if (this.#isDirty !== true) {
-      return;
-    }
-    const target = this.#target;
-    const distance = this.#distance;
-    const azimuth = this.#azimuthRadians;
-    const polar = this.#polarRadians;
-    const cosPolar = Math.cos(polar);
-    const sinPolar = Math.sin(polar);
-    const sinAzimuth = Math.sin(azimuth);
-    const cosAzimuth = Math.cos(azimuth);
-    const cameraX = target.x + sinAzimuth * cosPolar * distance;
-    const cameraY = target.y - sinPolar * distance;
-    const cameraZ = target.z + cosAzimuth * cosPolar * distance;
-    const camera = this.#camera;
-    camera.position.set(cameraX, cameraY, cameraZ);
-    camera.rotation.set(polar, azimuth, DEFAULT_CAMERA_ROLL_RADIANS);
-    this.#isDirty = false;
-  }
-  /**
-   * Sets orbit distance (useful for UI sliders).
-   *
-   * @param {number} distance - New distance value.
-   */
-  setDistance(distance) {
-    if (!Number.isFinite(distance)) {
-      return;
-    }
-    this.#distance = _OrbitControls.#clamp(distance, this.#minDistance, this.#maxDistance);
-    this.#markDirty();
-  }
-  /**
-   * Enables or disables the pointer-driven rotation.
-   *
-   * @param {boolean} enabled - Whether the rotation input is enabled.
-   * @returns {void}
-   * @throws {TypeError} When the enabled flag is invalid.
-   */
-  setRotationEnabled(enabled) {
-    if (typeof enabled !== "boolean") {
-      throw new TypeError(ERROR_ROTATION_ENABLED_TYPE);
-    }
-    this.#rotationEnabled = enabled;
-    if (!enabled && this.#capturedPointerId !== POINTER_ID_RESET_VALUE) {
-      this.#element.releasePointerCapture(this.#capturedPointerId);
-      this.#capturedPointerId = POINTER_ID_RESET_VALUE;
-    }
-  }
-  /**
-   * Returns the current state of the pointer-driven camera rotation input.
-   *
-   * @returns {boolean} - True if the rotation input is enabled, otherwise false.
-   */
-  isRotationEnabled() {
-    return this.#rotationEnabled;
-  }
-  /**
-   * Disposes the controller by removing all event listeners.
-   */
-  dispose() {
-    this.#element.removeEventListener("pointerdown", this.#onPointerDown);
-    window.removeEventListener("pointermove", this.#onPointerMove);
-    window.removeEventListener("pointerup", this.#onPointerUp);
-    this.#element.removeEventListener("wheel", this.#onWheel, WHEEL_LISTENER_OPTIONS);
-    this.#element.removeEventListener("contextmenu", this.#onContextMenu);
-    this.#capturedPointerId = POINTER_ID_RESET_VALUE;
-  }
-  /**
+   * @param {number} frameTimeMs - Frame time in milliseconds.
+   * @param {number} nowMs       - Current timestamp in milliseconds.
    * @private
    */
-  #markDirty() {
-    this.#isDirty = true;
+  #recordFrame(frameTimeMs, nowMs) {
+    if (this.#lastUpdateTimeMs === UNINITIALIZED_NUMBER) {
+      this.#lastUpdateTimeMs = nowMs;
+    }
+    this.#framesSinceLastUpdate += FRAMES_INCREMENT;
+    this.#accumulatedFrameTimeMs += frameTimeMs;
+    const elapsedMs = nowMs - this.#lastUpdateTimeMs;
+    if (elapsedMs < this.#updateIntervalMs) {
+      return;
+    }
+    const fps = this.#framesSinceLastUpdate * MILLISECONDS_PER_SECOND / Math.max(MIN_DENOMINATOR, elapsedMs);
+    const avgFrameTimeMs = this.#accumulatedFrameTimeMs / Math.max(MIN_DENOMINATOR, this.#framesSinceLastUpdate);
+    this.#smoothedFps = this.#smoothValue(this.#smoothedFps, fps);
+    this.#smoothedFrameTimeMs = this.#smoothValue(this.#smoothedFrameTimeMs, avgFrameTimeMs);
+    this.#updateDom();
+    this.#lastUpdateTimeMs = nowMs;
+    this.#framesSinceLastUpdate = INITIAL_FRAMES_SINCE_LAST_UPDATE;
+    this.#accumulatedFrameTimeMs = INITIAL_ACCUMULATED_FRAME_TIME_MS;
   }
   /**
-   * @param {PointerEvent} event - Pointer event.
+   * @param {number} currentValue - Current smoothed value or `UNINITIALIZED_NUMBER`.
+   * @param {number} nextValue    - New measurement.
+   * @returns {number}            - Smoothed value computed using exponential moving average.
    * @private
    */
-  #handlePointerDown(event) {
-    if (!this.#rotationEnabled) {
-      return;
+  #smoothValue(currentValue, nextValue) {
+    if (currentValue === UNINITIALIZED_NUMBER) {
+      return nextValue;
     }
-    if (event.button !== ROTATE_BUTTON) {
-      return;
-    }
-    if (this.#capturedPointerId !== POINTER_ID_RESET_VALUE) {
-      return;
-    }
-    this.#capturedPointerId = event.pointerId;
-    this.#previousPointerX = event.clientX;
-    this.#previousPointerY = event.clientY;
-    this.#element.setPointerCapture(event.pointerId);
-    event.preventDefault();
+    return currentValue + (nextValue - currentValue) * this.#smoothingFactor;
   }
   /**
-   * @param {PointerEvent} event - Pointer event.
+   * Updates the UI using current smoothed values.
+   *
    * @private
    */
-  #handlePointerMove(event) {
-    if (!this.#rotationEnabled) {
-      return;
+  #updateDom() {
+    const fps = this.#smoothedFps;
+    const frameTimeMs = this.#smoothedFrameTimeMs;
+    this.#fpsValueElement.textContent = String(Math.round(fps));
+    if (this.#frameTimeValueElement) {
+      this.#frameTimeValueElement.textContent = frameTimeMs.toFixed(FRAME_TIME_DECIMAL_PLACES);
     }
-    if (event.pointerId !== this.#capturedPointerId) {
-      return;
+    if (fps >= this.#goodFpsThreshold) {
+      this.#applyStateClass(STATE_CLASS_GOOD);
+    } else if (fps >= this.#okFpsThreshold) {
+      this.#applyStateClass(STATE_CLASS_OK);
+    } else {
+      this.#applyStateClass(STATE_CLASS_BAD);
     }
-    const deltaX = event.clientX - this.#previousPointerX;
-    const deltaY = event.clientY - this.#previousPointerY;
-    this.#previousPointerX = event.clientX;
-    this.#previousPointerY = event.clientY;
-    const rotationStep = ROTATION_RADIANS_PER_PIXEL * this.#rotationSpeed;
-    this.#azimuthRadians -= deltaX * rotationStep;
-    this.#polarRadians -= deltaY * rotationStep;
-    this.#polarRadians = _OrbitControls.#clamp(
-      this.#polarRadians,
-      this.#minPolarRadians,
-      this.#maxPolarRadians
-    );
-    this.#markDirty();
-    event.preventDefault();
   }
   /**
-   * @param {PointerEvent} event - Pointer event.
+   * Applies one of the state classes to the root element.
+   *
+   * @param {string} nextStateClass - One of: `STATE_CLASS_GOOD/OK/BAD`.
    * @private
    */
-  #handlePointerUp(event) {
-    if (event.pointerId !== this.#capturedPointerId) {
-      return;
-    }
-    this.#capturedPointerId = POINTER_ID_RESET_VALUE;
-    event.preventDefault();
+  #applyStateClass(nextStateClass) {
+    this.#domElement.classList.remove(STATE_CLASS_GOOD, STATE_CLASS_OK, STATE_CLASS_BAD);
+    this.#domElement.classList.add(ROOT_CLASS, nextStateClass);
   }
   /**
-   * @param {WheelEvent} event - Wheel event.
+   * @param {string} labelText        - Left label string.
+   * @param {string} initialValueText - Initial value text.
+   * @returns {{ rowElement: HTMLElement, valueElement: HTMLElement }}
    * @private
    */
-  #handleWheel(event) {
-    const delta = event.deltaY;
-    if (typeof delta !== "number") {
-      return;
-    }
-    const distanceDelta = delta * this.#zoomSpeed * WHEEL_DISTANCE_MULTIPLIER;
-    const nextDistance = this.#distance + distanceDelta;
-    this.#distance = _OrbitControls.#clamp(nextDistance, this.#minDistance, this.#maxDistance);
-    this.#markDirty();
-    event.preventDefault();
-  }
-  /**
-   * @param {number} value - Value to clamp.
-   * @param {number} min   - Inclusive lower bound.
-   * @param {number} max   - Inclusive upper bound.
-   * @returns {number}     - Clamped value.
-   * @private
-   */
-  static #clamp(value, min, max) {
-    if (value < min) {
-      return min;
-    }
-    if (value > max) {
-      return max;
-    }
-    return value;
+  static #createRow(labelText, initialValueText) {
+    const rowElement = document.createElement(DIV_TAG_NAME);
+    rowElement.className = ROW_CLASS;
+    const labelElement = document.createElement(DIV_TAG_NAME);
+    labelElement.className = ROW_LABEL_CLASS;
+    labelElement.textContent = labelText;
+    const valueElement = document.createElement(DIV_TAG_NAME);
+    valueElement.className = ROW_VALUE_CLASS;
+    valueElement.textContent = initialValueText;
+    rowElement.appendChild(labelElement);
+    rowElement.appendChild(valueElement);
+    return { rowElement, valueElement };
   }
 };
 
-// core/controls/keyboard-controls.js
-var DEFAULT_GROUND_Y = 0;
-var DEFAULT_AZIMUTH_RADIANS2 = 0;
-var DEFAULT_POLAR_RADIANS2 = -0.35;
-var DEFAULT_MIN_POLAR_RADIANS2 = -1.25;
-var DEFAULT_MAX_POLAR_RADIANS2 = 0.55;
-var DEFAULT_ROTATION_SPEED2 = 1;
-var DEFAULT_MOVE_SPEED = 3;
-var DEFAULT_RUN_SPEED_MULTIPLIER = 1.8;
-var DEFAULT_JUMP_SPEED = 4.2;
-var DEFAULT_GRAVITY_ACCELERATION = 9.8;
-var ROTATION_RADIANS_PER_PIXEL2 = 5e-3;
-var DEFAULT_BOBBING_AMPLITUDE_WALK = 0.05;
-var DEFAULT_BOBBING_AMPLITUDE_RUN = 0.09;
-var DEFAULT_BOBBING_FREQUENCY_WALK = 9;
-var DEFAULT_BOBBING_FREQUENCY_RUN = 13;
-var DEFAULT_BOBBING_PITCH_AMPLITUDE_RADIANS = 0.02;
-var ROTATE_POINTER_BUTTON = 0;
-var POINTER_ID_RESET_VALUE2 = -1;
-var ACTION_FORWARD = "forward";
-var ACTION_BACKWARD = "backward";
-var ACTION_LEFT = "left";
-var ACTION_RIGHT = "right";
-var ACTION_RUN = "run";
-var ACTION_JUMP = "jump";
-var ACTIONS = Object.freeze({
-  FORWARD: ACTION_FORWARD,
-  BACKWARD: ACTION_BACKWARD,
-  LEFT: ACTION_LEFT,
-  RIGHT: ACTION_RIGHT,
-  RUN: ACTION_RUN,
-  JUMP: ACTION_JUMP
-});
-var KEY_CODES = Object.freeze({
-  FORWARD: "KeyW",
-  BACKWARD: "KeyS",
-  LEFT: "KeyA",
-  RIGHT: "KeyD",
-  RUN: "ShiftLeft",
-  JUMP: "Space"
-});
-var EVENT_KEYDOWN = "keydown";
-var EVENT_KEYUP = "keyup";
-var EVENT_POINTERDOWN = "pointerdown";
-var EVENT_POINTERMOVE = "pointermove";
-var EVENT_POINTERUP = "pointerup";
-var EVENT_CONTEXT_MENU = "contextmenu";
-var EVENT_WINDOW_BLUR = "blur";
-var TOUCH_ACTION_NONE = "none";
-var INPUT_FORWARD = 1;
-var INPUT_BACKWARD = -1;
-var INPUT_NONE = 0;
-var SPEED_SCALE_DEFAULT = 1;
-var INPUT_EPSILON = 1e-4;
-var LOOP_START_INDEX = 0;
-var LOOP_INDEX_INCREMENT = 1;
-var MINIMUM_NON_NEGATIVE_VALUE = 0;
-var MINIMUM_POSITIVE_VALUE = 0;
-var EMPTY_STRING_LENGTH = 0;
-var KEY_VALUES = Object.freeze({
-  FORWARD: "w",
-  BACKWARD: "s",
-  LEFT: "a",
-  RIGHT: "d",
-  RUN: "shift",
-  JUMP: " ",
-  SPACEBAR: "spacebar"
-});
-var KeyboardControls = class _KeyboardControls {
+// core/debug/light-gizmo.js
+var DEFAULT_VISIBLE = true;
+var ZERO_VALUE5 = 0;
+var VISIBLE_OPACITY = 1;
+var HIDDEN_OPACITY = 0;
+var MARKER_HALF_SIZE = 0.4;
+var ARROW_LENGTH = 2;
+var ARROW_HEAD_LENGTH = 0.5;
+var ARROW_HEAD_HALF_WIDTH = 0.25;
+var MARKER_COLOR = new Float32Array([0.35, 0.9, 1]);
+var ARROW_COLOR = new Float32Array([1, 0.9, 0.2]);
+var ERROR_WEBGL_CONTEXT_TYPE5 = "`LightGizmo` expects `WebGL2RenderingContext`.";
+var ERROR_LIGHT_TYPE = "`LightGizmo` expects a `DirectionalLight` instance.";
+var ERROR_VISIBLE_TYPE = "`LightGizmo.setVisible` expects a boolean.";
+var LightGizmo = class extends Object3D {
   /**
-   * Controlled camera instance.
+   * Target directional light.
    *
-   * @type {Camera}
+   * @type {DirectionalLight}
    * @private
    */
-  #camera;
+  #light;
   /**
-   * Controlled target object (player).
+   * Line materials, used by the gizmo.
+   *
+   * @type {SolidColorMaterial[]}
+   * @private
+   */
+  #materials = [];
+  /**
+   * Current visibility state.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #visible = DEFAULT_VISIBLE;
+  /**
+   * Creates a new LightGizmo instance.
+   *
+   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
+   * @param {DirectionalLight} light              - Target directional light.
+   * @throws {TypeError} When the inputs are invalid.
+   */
+  constructor(webglContext, light) {
+    super();
+    if (!(webglContext instanceof WebGL2RenderingContext)) {
+      throw new TypeError(ERROR_WEBGL_CONTEXT_TYPE5);
+    }
+    if (!(light instanceof DirectionalLight)) {
+      throw new TypeError(ERROR_LIGHT_TYPE);
+    }
+    this.#light = light;
+    this.#buildMarker(webglContext);
+    this.#buildArrow(webglContext);
+    this.setVisible(DEFAULT_VISIBLE);
+  }
+  /**
+   * Sets gizmo visibility.
+   *
+   * @param {boolean} visible - Whether the gizmo should be visible.
+   * @returns {void}
+   * @throws {TypeError} When the visibility flag is invalid.
+   */
+  setVisible(visible) {
+    if (typeof visible !== "boolean") {
+      throw new TypeError(ERROR_VISIBLE_TYPE);
+    }
+    this.#visible = visible;
+    const opacity = this.#visible ? VISIBLE_OPACITY : HIDDEN_OPACITY;
+    for (const material of this.#materials) {
+      material.setOpacity(opacity);
+    }
+  }
+  /**
+   * Returns the target directional light.
+   *
+   * @returns {DirectionalLight} - The directional light instance, tracked by this gizmo.
+   */
+  get light() {
+    return this.#light;
+  }
+  /**
+   * Builds the position marker lines.
+   *
+   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
+   * @returns {void}
+   * @private
+   */
+  #buildMarker(webglContext) {
+    const markerMaterial = new SolidColorMaterial(webglContext, { color: MARKER_COLOR });
+    this.#materials.push(markerMaterial);
+    const xStart = new Vector3(-MARKER_HALF_SIZE, ZERO_VALUE5, ZERO_VALUE5);
+    const xEnd = new Vector3(MARKER_HALF_SIZE, ZERO_VALUE5, ZERO_VALUE5);
+    this.add(this.#createLine(webglContext, markerMaterial, [xStart, xEnd]));
+    const yStart = new Vector3(ZERO_VALUE5, -MARKER_HALF_SIZE, ZERO_VALUE5);
+    const yEnd = new Vector3(ZERO_VALUE5, MARKER_HALF_SIZE, ZERO_VALUE5);
+    this.add(this.#createLine(webglContext, markerMaterial, [yStart, yEnd]));
+    const zStart = new Vector3(ZERO_VALUE5, ZERO_VALUE5, -MARKER_HALF_SIZE);
+    const zEnd = new Vector3(ZERO_VALUE5, ZERO_VALUE5, MARKER_HALF_SIZE);
+    this.add(this.#createLine(webglContext, markerMaterial, [zStart, zEnd]));
+  }
+  /**
+   * Builds the direction arrow lines.
+   * The arrow points opposite to the shader light direction (where the light shines),
+   * while `DirectionalLight.getDirection()` still returns the `towards light` vector.
+   *
+   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
+   * @returns {void}
+   * @private
+   */
+  #buildArrow(webglContext) {
+    const arrowMaterial = new SolidColorMaterial(webglContext, { color: ARROW_COLOR });
+    this.#materials.push(arrowMaterial);
+    const shaftStart = new Vector3(ZERO_VALUE5, ZERO_VALUE5, ZERO_VALUE5);
+    const shaftEnd = new Vector3(ZERO_VALUE5, ZERO_VALUE5, -ARROW_LENGTH);
+    this.add(this.#createLine(webglContext, arrowMaterial, [shaftStart, shaftEnd]));
+    const headBaseZ = -ARROW_LENGTH + ARROW_HEAD_LENGTH;
+    const headLeft = new Vector3(-ARROW_HEAD_HALF_WIDTH, ZERO_VALUE5, headBaseZ);
+    const headTip = new Vector3(ZERO_VALUE5, ZERO_VALUE5, -ARROW_LENGTH);
+    const headRight = new Vector3(ARROW_HEAD_HALF_WIDTH, ZERO_VALUE5, headBaseZ);
+    this.add(this.#createLine(webglContext, arrowMaterial, [headLeft, headTip, headRight]));
+  }
+  /**
+   * Creates a line mesh from positions and adds it to this gizmo.
+   *
+   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
+   * @param {SolidColorMaterial} material         - Material to use.
+   * @param {Vector3[]} positions                 - Line positions.
+   * @returns {Mesh}
+   * @private
+   */
+  #createLine(webglContext, material, positions) {
+    const geometry = new PolylineGeometry(webglContext, { positions });
+    return new Mesh(geometry, material);
+  }
+};
+
+// core/debug/transform-gizmo.js
+var DEFAULT_VISIBLE2 = true;
+var HIDDEN_OPACITY2 = 0;
+var PICK_OPACITY = 0;
+var AXIS_IDLE_OPACITY = 1;
+var AXIS_HOVER_OPACITY = 0.8;
+var AXIS_ACTIVE_OPACITY = 1;
+var AXIS_INACTIVE_OPACITY = 0.35;
+var AXIS_HIDDEN_OPACITY_WHEN_ACTIVE = 0;
+var AXIS_LENGTH = 2.5;
+var AXIS_HEAD_LENGTH = 0.45;
+var AXIS_HEAD_HALF_WIDTH = 0.25;
+var AXIS_PICK_THICKNESS = 0.35;
+var AXIS_PICK_LENGTH = AXIS_LENGTH;
+var AXIS_PICK_CENTER_DIVISOR = 2;
+var ZERO_VALUE6 = 0;
+var AXIS_X = "x";
+var AXIS_Y = "y";
+var AXIS_Z = "z";
+var AXIS_X_COLOR = new Float32Array([1, 0.4, 0.4]);
+var AXIS_Y_COLOR = new Float32Array([0.4, 1, 0.6]);
+var AXIS_Z_COLOR = new Float32Array([0.4, 0.6, 1]);
+var CENTER_SPHERE_RADIUS = 0.15;
+var CENTER_SPHERE_DIAMETER_MULTIPLIER = 2;
+var CENTER_SPHERE_DIAMETER = CENTER_SPHERE_RADIUS * CENTER_SPHERE_DIAMETER_MULTIPLIER;
+var CENTER_SPHERE_WIDTH_SEGMENTS = 12;
+var CENTER_SPHERE_HEIGHT_SEGMENTS = 8;
+var CENTER_SPHERE_COLOR = new Float32Array([1, 1, 1]);
+var CENTER_SPHERE_OPACITY = 0.8;
+var ERROR_WEBGL_CONTEXT_TYPE6 = "`TransformGizmo` expects a `WebGL2RenderingContext`.";
+var ERROR_TARGET_TYPE = "`TransformGizmo` expects an `Object3D` target.";
+var ERROR_VISIBLE_TYPE2 = "`TransformGizmo.setVisible` expects a boolean.";
+var ERROR_AXIS_TYPE = "`TransformGizmo.setActiveAxis` expects (x, y, z) or null.";
+var ERROR_HOVER_AXIS_TYPE = "`TransformGizmo.setHoveredAxis` expects (x, y, z) or null.";
+var ERROR_AXIS_MESH_TYPE = "`TransformGizmo.getAxisForMesh` expects a `Mesh` instance.";
+var ERROR_OPTIONS_TYPE4 = "`TransformGizmo` expects `options` as a plain object.";
+var AXIS_DIR_X = [1, 0, 0];
+var AXIS_DIR_Y = [0, 1, 0];
+var AXIS_DIR_Z = [0, 0, 1];
+var AXIS_HEAD_ORTHO_X = AXIS_DIR_Y;
+var AXIS_HEAD_ORTHO_Y = AXIS_DIR_X;
+var AXIS_HEAD_ORTHO_Z = AXIS_DIR_X;
+var TransformGizmo = class extends Object3D {
+  /**
+   * Target object, that the gizmo follows.
    *
    * @type {Object3D}
    * @private
    */
-  #target;
+  #targetObject;
   /**
-   * DOM element, that receives pointer input (usually the canvas).
+   * Materials used by the axis lines.
    *
-   * @type {HTMLElement}
+   * @type {Map<string, SolidColorMaterial>}
    * @private
    */
-  #element;
+  #axisMaterials = /* @__PURE__ */ new Map();
   /**
-   * Controls class name for error messages.
+   * Pick volume materials (hidden).
    *
-   * @type {string}
+   * @type {SolidColorMaterial}
    * @private
    */
-  #controlsName;
+  #pickMaterial;
   /**
-   * Required camera constructor for validation.
+   * Center sphere material.
    *
-   * @type {Function}
+   * @type {SolidColorMaterial}
    * @private
    */
-  #cameraConstructor;
+  #centerMaterial;
   /**
-   * Camera mode value, that enables bobbing.
+   * Center sphere mesh.
    *
-   * @type {number | null}
+   * @type {Mesh}
    * @private
    */
-  #bobbingMode;
+  #centerMesh;
   /**
-   * Ground Y coordinate for landing.
+   * Axis pick meshes mapped to axis identifiers.
    *
-   * @type {number}
+   * @type {Map<Mesh, string>}
    * @private
    */
-  #groundY;
+  #pickMeshAxisMap = /* @__PURE__ */ new Map();
   /**
-   * Azimuth angle (yaw) in radians.
-   *
-   * @type {number}
-   * @private
-   */
-  #azimuthRadians;
-  /**
-   * Polar angle (pitch) in radians.
-   *
-   * @type {number}
-   * @private
-   */
-  #polarRadians;
-  /**
-   * Minimum allowed polar angle in radians.
-   *
-   * @type {number}
-   * @private
-   */
-  #minPolarRadians;
-  /**
-   * Maximum allowed polar angle in radians.
-   *
-   * @type {number}
-   * @private
-   */
-  #maxPolarRadians;
-  /**
-   * Rotation speed multiplier.
-   *
-   * @type {number}
-   * @private
-   */
-  #rotationSpeed;
-  /**
-   * Base movement speed (walking).
-   *
-   * @type {number}
-   * @private
-   */
-  #moveSpeed;
-  /**
-   * Running speed multiplier.
-   *
-   * @type {number}
-   * @private
-   */
-  #runSpeedMultiplier;
-  /**
-   * Jump velocity.
-   *
-   * @type {number}
-   * @private
-   */
-  #jumpSpeed;
-  /**
-   * Gravity acceleration magnitude.
-   *
-   * @type {number}
-   * @private
-   */
-  #gravity;
-  /**
-   * Current vertical velocity.
-   *
-   * @type {number}
-   * @private
-   */
-  #verticalVelocity = INPUT_NONE;
-  /**
-   * True when the target is grounded.
+   * Current visibility state.
    *
    * @type {boolean}
    * @private
    */
-  #isGrounded = true;
+  #visible = DEFAULT_VISIBLE2;
   /**
-   * Camera bobbing height while walking.
+   * Currently active axis (if any).
    *
-   * @type {number}
+   * @type {string | null}
    * @private
    */
-  #bobbingAmplitudeWalk;
+  #activeAxis = null;
   /**
-   * Camera bobbing height while running.
+   * Currently hovered axis (if any).
    *
-   * @type {number}
+   * @type {string | null}
    * @private
    */
-  #bobbingAmplitudeRun;
+  #hoveredAxis = null;
   /**
-   * Camera bobbing angular speed while walking.
+   * Creates a new TransformGizmo instance.
    *
-   * @type {number}
-   * @private
+   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
+   * @param {Object3D} targetObject               - Target object to attach the gizmo to.
+   * @param {Object} [options]                    - Optional settings (reserved for future use).
+   * @throws {TypeError} When inputs are invalid.
    */
-  #bobbingFrequencyWalk;
-  /**
-   * Camera bobbing angular speed while running.
-   *
-   * @type {number}
-   * @private
-   */
-  #bobbingFrequencyRun;
-  /**
-   * Camera pitch bobbing amplitude in radians.
-   *
-   * @type {number}
-   * @private
-   */
-  #bobbingPitchAmplitude;
-  /**
-   * Current bobbing phase in radians.
-   *
-   * @type {number}
-   * @private
-   */
-  #bobbingPhase = INPUT_NONE;
-  /**
-   * Current camera bobbing offset.
-   *
-   * @type {number}
-   * @private
-   */
-  #bobbingOffset = INPUT_NONE;
-  /**
-   * Action states map.
-   *
-   * @type {Map<string, boolean>}
-   * @private
-   */
-  #actionStates = /* @__PURE__ */ new Map();
-  /**
-   * Captured pointer id used during dragging.
-   *
-   * @type {number}
-   * @private
-   */
-  #capturedPointerId = POINTER_ID_RESET_VALUE2;
-  /**
-   * Previous pointer X position in client pixels.
-   *
-   * @type {number}
-   * @private
-   */
-  #previousPointerX = INPUT_NONE;
-  /**
-   * Previous pointer Y position in client pixels.
-   *
-   * @type {number}
-   * @private
-   */
-  #previousPointerY = INPUT_NONE;
-  /**
-   * True when input listeners are enabled.
-   *
-   * @type {boolean}
-   * @private
-   */
-  #isEnabled = true;
-  /**
-   * Cached pointerdown handler reference used for `removeEventListener`.
-   *
-   * @type {function(PointerEvent): void}
-   * @private
-   */
-  #onPointerDown;
-  /**
-   * Cached pointermove handler reference used for `removeEventListener`.
-   *
-   * @type {function(PointerEvent): void}
-   * @private
-   */
-  #onPointerMove;
-  /**
-   * Cached pointerup handler reference used for `removeEventListener`.
-   *
-   * @type {function(PointerEvent): void}
-   * @private
-   */
-  #onPointerUp;
-  /**
-   * Cached keydown handler reference used for `removeEventListener`.
-   *
-   * @type {function(KeyboardEvent): void}
-   * @private
-   */
-  #onKeyDown;
-  /**
-   * Cached keyup handler reference used for `removeEventListener`.
-   *
-   * @type {function(KeyboardEvent): void}
-   * @private
-   */
-  #onKeyUp;
-  /**
-   * Cached contextmenu handler reference used for `removeEventListener`.
-   *
-   * @type {function(MouseEvent): void}
-   * @private
-   */
-  #onContextMenu;
-  /**
-   * Cached blur handler reference used for `removeEventListener`.
-   *
-   * @type {function(): void}
-   * @private
-   */
-  #onBlur;
-  /**
-   * @param {Camera} camera                                     - Controlled camera.
-   * @param {Object3D} target                                   - Target object, that the camera follows.
-   * @param {HTMLElement} element                               - DOM element, that receives pointer input.
-   * @param {KeyboardControlsOptions} [options]                 - Optional controls configuration.
-   * @param {Object} [config]                                   - Internal configuration for derived controls.
-   * @param {Function} [config.cameraConstructor = Camera]      - Expected camera constructor for validation.
-   * @param {string} [config.controlsName = 'KeyboardControls'] - Controls class name for error messages.
-   * @param {(number|null)} [config.bobbingMode = null]         - Camera mode, that enables bobbing (or null to disable).
-   */
-  constructor(camera, target, element, options = {}, config = {}) {
+  constructor(webglContext, targetObject, options = {}) {
+    super();
+    if (!(webglContext instanceof WebGL2RenderingContext)) {
+      throw new TypeError(ERROR_WEBGL_CONTEXT_TYPE6);
+    }
+    if (!(targetObject instanceof Object3D)) {
+      throw new TypeError(ERROR_TARGET_TYPE);
+    }
     if (options === null || typeof options !== "object" || Array.isArray(options)) {
-      throw new TypeError("`KeyboardControls` expects `options` as a plain object.");
+      throw new TypeError(ERROR_OPTIONS_TYPE4);
     }
-    const {
-      cameraConstructor = Camera,
-      controlsName = "KeyboardControls",
-      bobbingMode = null
-    } = config;
-    if (typeof cameraConstructor !== "function") {
-      throw new TypeError("`KeyboardControls` expects `cameraConstructor` as a function.");
-    }
-    if (typeof controlsName !== "string" || controlsName.length === 0) {
-      throw new TypeError("`KeyboardControls` expects `controlsName` as a non-empty string.");
-    }
-    if (!(camera instanceof cameraConstructor)) {
-      throw new TypeError(`\`${controlsName}\` expects \`camera\` as a \`${cameraConstructor.name}\` instance.`);
-    }
-    if (!(target instanceof Object3D)) {
-      throw new TypeError(`\`${controlsName}\` expects \`target\` as an \`Object3D\` instance.`);
-    }
-    if (!(element instanceof HTMLElement)) {
-      throw new TypeError(`\`${controlsName}\` expects \`element\` as an \`HTMLElement\`.`);
-    }
-    if (bobbingMode !== null && !Number.isInteger(bobbingMode)) {
-      throw new TypeError("`KeyboardControls` expects `bobbingMode` as an integer or null.");
-    }
-    const {
-      groundY = DEFAULT_GROUND_Y,
-      azimuthRadians = DEFAULT_AZIMUTH_RADIANS2,
-      polarRadians = DEFAULT_POLAR_RADIANS2,
-      minPolarRadians = DEFAULT_MIN_POLAR_RADIANS2,
-      maxPolarRadians = DEFAULT_MAX_POLAR_RADIANS2,
-      rotationSpeed = DEFAULT_ROTATION_SPEED2,
-      moveSpeed = DEFAULT_MOVE_SPEED,
-      runSpeedMultiplier = DEFAULT_RUN_SPEED_MULTIPLIER,
-      jumpSpeed = DEFAULT_JUMP_SPEED,
-      gravity = DEFAULT_GRAVITY_ACCELERATION,
-      bobbingAmplitudeWalk = DEFAULT_BOBBING_AMPLITUDE_WALK,
-      bobbingAmplitudeRun = DEFAULT_BOBBING_AMPLITUDE_RUN,
-      bobbingFrequencyWalk = DEFAULT_BOBBING_FREQUENCY_WALK,
-      bobbingFrequencyRun = DEFAULT_BOBBING_FREQUENCY_RUN,
-      bobbingPitchAmplitudeRadians = DEFAULT_BOBBING_PITCH_AMPLITUDE_RADIANS
-    } = options;
-    if (typeof groundY !== "number") {
-      throw new TypeError(`\`${controlsName}\` expects \`groundY\` as a number.`);
-    }
-    if (typeof azimuthRadians !== "number" || typeof polarRadians !== "number") {
-      throw new TypeError(`\`${controlsName}\` expects \`azimuthRadians\` and \`polarRadians\` as numbers.`);
-    }
-    if (typeof minPolarRadians !== "number" || typeof maxPolarRadians !== "number") {
-      throw new TypeError(`\`${controlsName}\` expects \`minPolarRadians\` and \`maxPolarRadians\` as numbers.`);
-    }
-    if (minPolarRadians > maxPolarRadians) {
-      throw new RangeError(`\`${controlsName}\` expects \`minPolarRadians\` to be <= \`maxPolarRadians\`.`);
-    }
-    if (typeof rotationSpeed !== "number" || rotationSpeed <= MINIMUM_POSITIVE_VALUE) {
-      throw new RangeError(`\`${controlsName}\` expects \`rotationSpeed\` as a positive number.`);
-    }
-    if (typeof moveSpeed !== "number" || moveSpeed <= MINIMUM_POSITIVE_VALUE) {
-      throw new RangeError(`\`${controlsName}\` expects \`moveSpeed\` as a positive number.`);
-    }
-    if (typeof runSpeedMultiplier !== "number" || runSpeedMultiplier <= MINIMUM_POSITIVE_VALUE) {
-      throw new RangeError(`\`${controlsName}\` expects \`runSpeedMultiplier\` as a positive number.`);
-    }
-    if (typeof jumpSpeed !== "number" || jumpSpeed <= MINIMUM_POSITIVE_VALUE) {
-      throw new RangeError(`\`${controlsName}\` expects \`jumpSpeed\` as a positive number.`);
-    }
-    if (typeof gravity !== "number" || gravity <= MINIMUM_POSITIVE_VALUE) {
-      throw new RangeError(`\`${controlsName}\` expects \`gravity\` as a positive number.`);
-    }
-    if (typeof bobbingAmplitudeWalk !== "number" || bobbingAmplitudeWalk < MINIMUM_NON_NEGATIVE_VALUE) {
-      throw new RangeError(`\`${controlsName}\` expects \`bobbingAmplitudeWalk\` as a non-negative number.`);
-    }
-    if (typeof bobbingAmplitudeRun !== "number" || bobbingAmplitudeRun < MINIMUM_NON_NEGATIVE_VALUE) {
-      throw new RangeError(`\`${controlsName}\` expects \`bobbingAmplitudeRun\` as a non-negative number.`);
-    }
-    if (typeof bobbingFrequencyWalk !== "number" || bobbingFrequencyWalk <= MINIMUM_POSITIVE_VALUE) {
-      throw new RangeError(`\`${controlsName}\` expects \`bobbingFrequencyWalk\` as a positive number.`);
-    }
-    if (typeof bobbingFrequencyRun !== "number" || bobbingFrequencyRun <= MINIMUM_POSITIVE_VALUE) {
-      throw new RangeError(`\`${controlsName}\` expects \`bobbingFrequencyRun\` as a positive number.`);
-    }
-    if (typeof bobbingPitchAmplitudeRadians !== "number" || bobbingPitchAmplitudeRadians < MINIMUM_NON_NEGATIVE_VALUE) {
-      throw new RangeError(`\`${controlsName}\` expects \`bobbingPitchAmplitudeRadians\` as a non-negative number.`);
-    }
-    this.#camera = camera;
-    this.#target = target;
-    this.#element = element;
-    this.#controlsName = controlsName;
-    this.#cameraConstructor = cameraConstructor;
-    this.#bobbingMode = bobbingMode;
-    this.#groundY = groundY;
-    this.#azimuthRadians = azimuthRadians;
-    this.#polarRadians = _KeyboardControls.#clamp(polarRadians, minPolarRadians, maxPolarRadians);
-    this.#minPolarRadians = minPolarRadians;
-    this.#maxPolarRadians = maxPolarRadians;
-    this.#rotationSpeed = rotationSpeed;
-    this.#moveSpeed = moveSpeed;
-    this.#runSpeedMultiplier = runSpeedMultiplier;
-    this.#jumpSpeed = jumpSpeed;
-    this.#gravity = gravity;
-    this.#bobbingAmplitudeWalk = bobbingAmplitudeWalk;
-    this.#bobbingAmplitudeRun = bobbingAmplitudeRun;
-    this.#bobbingFrequencyWalk = bobbingFrequencyWalk;
-    this.#bobbingFrequencyRun = bobbingFrequencyRun;
-    this.#bobbingPitchAmplitude = bobbingPitchAmplitudeRadians;
-    this.#element.style.touchAction = TOUCH_ACTION_NONE;
-    this.#initActionStates();
-    this.#onPointerDown = (event) => this.#handlePointerDown(event);
-    this.#onPointerMove = (event) => this.#handlePointerMove(event);
-    this.#onPointerUp = (event) => this.#handlePointerUp(event);
-    this.#onKeyDown = (event) => this.#handleKeyDown(event);
-    this.#onKeyUp = (event) => this.#handleKeyUp(event);
-    this.#onContextMenu = (event) => event.preventDefault();
-    this.#onBlur = () => this.#resetInputStates();
-    this.#addEventListeners();
+    this.#pickMaterial = new SolidColorMaterial(webglContext, { color: AXIS_X_COLOR });
+    this.#pickMaterial.setOpacity(PICK_OPACITY);
+    this.#buildAxes(webglContext);
+    this.#buildCenterSphere(webglContext);
+    this.setTarget(targetObject);
+    this.setVisible(DEFAULT_VISIBLE2);
   }
   /**
-   * Updates the controlled camera and target based on input and time delta.
+   * Sets gizmo visibility.
    *
-   * @param {number} deltaSeconds - Time delta in seconds.
+   * @param {boolean} visible - Whether the gizmo should be visible.
+   * @returns {void}
+   * @throws {TypeError} When the visibility flag is invalid.
    */
-  update(deltaSeconds) {
-    if (typeof deltaSeconds !== "number" || Number.isFinite(deltaSeconds) !== true) {
-      throw new TypeError(`\`${this.#controlsName}.update\` expects \`deltaSeconds\` as a finite number.`);
+  setVisible(visible) {
+    if (typeof visible !== "boolean") {
+      throw new TypeError(ERROR_VISIBLE_TYPE2);
     }
-    const movement = this.#computeMovement(deltaSeconds);
-    this.#applyMovement(movement, deltaSeconds);
-    const cameraState = this.#computeCameraState(deltaSeconds, movement.isMoving);
-    this.applyCameraTransform(movement, cameraState, this.#camera, this.#target);
+    this.#visible = visible;
+    this.#applyAxisVisuals();
   }
   /**
-   * Enables or disables input listeners without destroying the controls.
+   * Returns current visibility state.
    *
-   * @param {boolean} enabled - True to enable input, false to disable.
+   * @returns {boolean} - The current visibility state of the gizmo.
    */
-  setEnabled(enabled) {
-    if (typeof enabled !== "boolean") {
-      throw new TypeError(`\`${this.#controlsName}.setEnabled\` expects \`enabled\` as a boolean.`);
+  isVisible() {
+    return this.#visible;
+  }
+  /**
+   * Updates the gizmo target and reparents this object.
+   *
+   * @param {Object3D} targetObject - Target object to attach the gizmo to.
+   * @returns {void}
+   * @throws {TypeError} When the target object is invalid.
+   */
+  setTarget(targetObject) {
+    if (!(targetObject instanceof Object3D)) {
+      throw new TypeError(ERROR_TARGET_TYPE);
     }
-    if (this.#isEnabled === enabled) {
+    if (this.parent) {
+      this.parent.remove(this);
+    }
+    this.#targetObject = targetObject;
+    this.#targetObject.add(this);
+  }
+  /**
+   * Returns the currently active axis (if set).
+   *
+   * @returns {string | null} - The currently active axis id (x, y, z) or null, if no axis is active.
+   */
+  getActiveAxis() {
+    return this.#activeAxis;
+  }
+  /**
+   * Sets the active axis identifier.
+   *
+   * @param {string | null} axis - Axis id (x, y, z) or null.
+   * @returns {void}
+   * @throws {TypeError} When the axis value is invalid.
+   */
+  setActiveAxis(axis) {
+    if (axis !== null && axis !== AXIS_X && axis !== AXIS_Y && axis !== AXIS_Z) {
+      throw new TypeError(ERROR_AXIS_TYPE);
+    }
+    if (this.#activeAxis !== null && axis !== null && axis !== this.#activeAxis) {
       return;
     }
-    this.#isEnabled = enabled;
-    if (enabled) {
-      this.#addEventListeners();
+    this.#activeAxis = axis;
+    this.#applyAxisVisuals();
+  }
+  /**
+   * Sets the hovered axis identifier.
+   *
+   * @param {string | null} axis - Axis id (x, y, z) or null.
+   * @returns {void}
+   * @throws {TypeError} When the axis value is invalid.
+   */
+  setHoveredAxis(axis) {
+    if (axis !== null && axis !== AXIS_X && axis !== AXIS_Y && axis !== AXIS_Z) {
+      throw new TypeError(ERROR_HOVER_AXIS_TYPE);
+    }
+    if (this.#activeAxis !== null) {
       return;
     }
-    this.#removeEventListeners();
-    this.#capturedPointerId = POINTER_ID_RESET_VALUE2;
-    this.#resetInputStates();
+    this.#hoveredAxis = axis;
+    this.#applyAxisVisuals();
   }
   /**
-   * Replaces the controlled camera.
+   * Clears hovered/active state and restores the default visuals.
    *
-   * @param {Camera} camera - New controlled camera instance.
+   * @returns {void}
    */
-  setCamera(camera) {
-    if (!(camera instanceof this.#cameraConstructor)) {
-      throw new TypeError(`\`${this.#controlsName}.setCamera\` expects a \`${this.#cameraConstructor.name}\` instance.`);
-    }
-    this.#camera = camera;
+  clearState() {
+    this.#hoveredAxis = null;
+    this.#activeAxis = null;
+    this.#applyAxisVisuals();
   }
   /**
-   * Replaces the target object.
+   * Returns the axis identifier for a pick mesh.
    *
-   * @param {Object3D} target - New target object.
+   * @param {Mesh} mesh       - Pick the mesh instance.
+   * @returns {string | null} - The axis id (x, y, z) for the provided pick mesh or null, if the mesh is not mapped to an axis.
+   * @throws {TypeError} When the mesh input is invalid.
    */
-  setTarget(target) {
-    if (!(target instanceof Object3D)) {
-      throw new TypeError(`\`${this.#controlsName}.setTarget\` expects an \`Object3D\` instance.`);
+  getAxisForMesh(mesh) {
+    if (!(mesh instanceof Mesh)) {
+      throw new TypeError(ERROR_AXIS_MESH_TYPE);
     }
-    this.#target = target;
+    return this.#pickMeshAxisMap.get(mesh) ?? null;
   }
   /**
-   * Disposes the controller by removing all event listeners.
-   */
-  dispose() {
-    this.#removeEventListeners();
-    this.#capturedPointerId = POINTER_ID_RESET_VALUE2;
-    this.#resetInputStates();
-    this.#isEnabled = false;
-  }
-  /**
-   * Updates target rotation based on movement and orientation.
+   * Builds the axes lines and arrow heads.
    *
-   * @param {Object3D} target       - Controlled target.
-   * @param {MovementData} movement - Movement data.
-   * @param {number} azimuthRadians - Current yaw angle in radians.
-   */
-  updateTargetRotation(target, movement, azimuthRadians) {
-    if (!(target instanceof Object3D)) {
-      throw new TypeError(`\`${this.#controlsName}.updateTargetRotation\` expects \`target\` as an \`Object3D\` instance.`);
-    }
-    _KeyboardControls.assertMovementData(movement, `${this.#controlsName}.updateTargetRotation`);
-    if (typeof azimuthRadians !== "number") {
-      throw new TypeError(`\`${this.#controlsName}.updateTargetRotation\` expects \`azimuthRadians\` as a number.`);
-    }
-  }
-  /**
-   * Applies camera transforms for the active camera type.
-   *
-   * @param {MovementData} movement   - Movement data.
-   * @param {CameraState} cameraState - Derived camera state.
-   * @param {Camera} camera           - Controlled camera.
-   * @param {Object3D} target         - Controlled target.
-   */
-  applyCameraTransform(movement, cameraState, camera, target) {
-    _KeyboardControls.assertMovementData(movement, `${this.#controlsName}.applyCameraTransform`);
-    _KeyboardControls.assertCameraState(cameraState, `${this.#controlsName}.applyCameraTransform`);
-    if (!(camera instanceof this.#cameraConstructor)) {
-      throw new TypeError(`\`${this.#controlsName}.applyCameraTransform\` expects \`camera\` as a \`${this.#cameraConstructor.name}\` instance.`);
-    }
-    if (!(target instanceof Object3D)) {
-      throw new TypeError(`\`${this.#controlsName}.applyCameraTransform\` expects \`target\` as an \`Object3D\` instance.`);
-    }
-    throw new Error("`KeyboardControls.applyCameraTransform` must be implemented in a derived class.");
-  }
-  /**
-   * Initializes action state registry.
-   *
+   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
+   * @returns {void}
    * @private
    */
-  #initActionStates() {
-    const actionValues = Object.values(ACTIONS);
-    for (let index = LOOP_START_INDEX; index < actionValues.length; index += LOOP_INDEX_INCREMENT) {
-      this.#actionStates.set(actionValues[index], false);
-    }
+  #buildAxes(webglContext) {
+    this.#buildAxisX(webglContext);
+    this.#buildAxisY(webglContext);
+    this.#buildAxisZ(webglContext);
   }
   /**
-   * Clears all action states.
+   * Builds the center sphere marker.
    *
+   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
+   * @returns {void}
    * @private
    */
-  #resetInputStates() {
-    const entries = this.#actionStates.entries();
-    for (const [action] of entries) {
-      this.#actionStates.set(action, false);
-    }
+  #buildCenterSphere(webglContext) {
+    const geometry = new SphereGeometry(webglContext, {
+      width: CENTER_SPHERE_DIAMETER,
+      height: CENTER_SPHERE_DIAMETER,
+      depth: CENTER_SPHERE_DIAMETER,
+      widthSegments: CENTER_SPHERE_WIDTH_SEGMENTS,
+      heightSegments: CENTER_SPHERE_HEIGHT_SEGMENTS
+    });
+    const material = new SolidColorMaterial(webglContext, { color: CENTER_SPHERE_COLOR });
+    material.setOpacity(CENTER_SPHERE_OPACITY);
+    const mesh = new Mesh(geometry, material);
+    this.#centerMaterial = material;
+    this.#centerMesh = mesh;
+    this.add(mesh);
   }
   /**
-   * Adds input event listeners.
+   * Builds a single axis line, arrow head and pick volume.
    *
+   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
+   * @param {string} axis                         - Axis identifier.
+   * @param {Float32Array} color                  - Axis color.
+   * @param {number[]} dir                        - Unit axis direction (X/Y/Z).
+   * @param {number[]} headOrtho                  - Unit orthogonal direction for arrow head width.
+   * @returns {void}
    * @private
    */
-  #addEventListeners() {
-    this.#element.addEventListener(EVENT_POINTERDOWN, this.#onPointerDown);
-    window.addEventListener(EVENT_POINTERMOVE, this.#onPointerMove);
-    window.addEventListener(EVENT_POINTERUP, this.#onPointerUp);
-    window.addEventListener(EVENT_KEYDOWN, this.#onKeyDown);
-    window.addEventListener(EVENT_KEYUP, this.#onKeyUp);
-    this.#element.addEventListener(EVENT_CONTEXT_MENU, this.#onContextMenu);
-    window.addEventListener(EVENT_WINDOW_BLUR, this.#onBlur);
-  }
-  /**
-   * Removes input event listeners.
-   *
-   * @private
-   */
-  #removeEventListeners() {
-    this.#element.removeEventListener(EVENT_POINTERDOWN, this.#onPointerDown);
-    window.removeEventListener(EVENT_POINTERMOVE, this.#onPointerMove);
-    window.removeEventListener(EVENT_POINTERUP, this.#onPointerUp);
-    window.removeEventListener(EVENT_KEYDOWN, this.#onKeyDown);
-    window.removeEventListener(EVENT_KEYUP, this.#onKeyUp);
-    this.#element.removeEventListener(EVENT_CONTEXT_MENU, this.#onContextMenu);
-    window.removeEventListener(EVENT_WINDOW_BLUR, this.#onBlur);
-  }
-  /**
-   * Computes movement intent from the current action states.
-   *
-   * @param {number} deltaSeconds - Time delta in seconds.
-   * @returns {MovementData}
-   * @private
-   */
-  #computeMovement(deltaSeconds) {
-    const forwardInput = this.#getActionValue(ACTIONS.FORWARD, ACTIONS.BACKWARD);
-    const rightInput = this.#getActionValue(ACTIONS.RIGHT, ACTIONS.LEFT);
-    const inputLength = Math.hypot(forwardInput, rightInput);
-    const isMoving = inputLength > INPUT_EPSILON;
-    const speedScale = this.#actionStates.get(ACTIONS.RUN) ? this.#runSpeedMultiplier : SPEED_SCALE_DEFAULT;
-    const speed = this.#moveSpeed * speedScale * deltaSeconds;
-    if (!isMoving) {
-      return {
-        moveX: INPUT_NONE,
-        moveZ: INPUT_NONE,
-        isMoving: false,
-        speed
-      };
-    }
-    const normalizedForward = forwardInput / inputLength;
-    const normalizedRight = rightInput / inputLength;
-    const yawSin = Math.sin(this.#azimuthRadians);
-    const yawCos = Math.cos(this.#azimuthRadians);
-    const forwardX = -yawSin;
-    const forwardZ = -yawCos;
-    const rightX = yawCos;
-    const rightZ = -yawSin;
-    const moveX = (forwardX * normalizedForward + rightX * normalizedRight) * speed;
-    const moveZ = (forwardZ * normalizedForward + rightZ * normalizedRight) * speed;
-    return {
-      moveX,
-      moveZ,
-      isMoving: true,
-      speed
-    };
-  }
-  /**
-   * Applies movement and jump physics to the target.
-   *
-   * @param {MovementData} movement - Movement data.
-   * @param {number} deltaSeconds   - Time delta in seconds.
-   * @private
-   */
-  #applyMovement(movement, deltaSeconds) {
-    _KeyboardControls.assertMovementData(movement, `${this.#controlsName}.#applyMovement`);
-    if (typeof deltaSeconds !== "number" || Number.isFinite(deltaSeconds) !== true) {
-      throw new TypeError(`\`${this.#controlsName}.#applyMovement\` expects \`deltaSeconds\` as a finite number.`);
-    }
-    const targetPosition = this.#target.position;
-    targetPosition.x += movement.moveX;
-    targetPosition.z += movement.moveZ;
-    this.updateTargetRotation(this.#target, movement, this.#azimuthRadians);
-    if (this.#actionStates.get(ACTIONS.JUMP) && this.#isGrounded) {
-      this.#verticalVelocity = this.#jumpSpeed;
-      this.#isGrounded = false;
-    }
-    if (!this.#isGrounded) {
-      this.#verticalVelocity -= this.#gravity * deltaSeconds;
-      targetPosition.y += this.#verticalVelocity * deltaSeconds;
-      if (targetPosition.y <= this.#groundY) {
-        targetPosition.y = this.#groundY;
-        this.#verticalVelocity = INPUT_NONE;
-        this.#isGrounded = true;
-      }
-    }
-  }
-  /**
-   * Computes bobbing offsets and pitch for the current frame.
-   *
-   * @param {number} deltaSeconds - Time delta in seconds.
-   * @param {boolean} isMoving    - True when target is moving.
-   * @returns {CameraState}
-   * @private
-   */
-  #computeCameraState(deltaSeconds, isMoving) {
-    if (typeof deltaSeconds !== "number" || Number.isFinite(deltaSeconds) !== true) {
-      throw new TypeError(`\`${this.#controlsName}.#computeCameraState\` expects \`deltaSeconds\` as a finite number.`);
-    }
-    if (typeof isMoving !== "boolean") {
-      throw new TypeError(`\`${this.#controlsName}.#computeCameraState\` expects \`isMoving\` as a boolean.`);
-    }
-    let bobbingOffset = INPUT_NONE;
-    let bobbingPitch = INPUT_NONE;
-    if (this.#bobbingMode !== null && this.#camera.mode === this.#bobbingMode && isMoving) {
-      const isRunning = this.#actionStates.get(ACTIONS.RUN);
-      const frequency = isRunning ? this.#bobbingFrequencyRun : this.#bobbingFrequencyWalk;
-      const amplitude = isRunning ? this.#bobbingAmplitudeRun : this.#bobbingAmplitudeWalk;
-      this.#bobbingPhase += frequency * deltaSeconds;
-      this.#bobbingOffset = Math.sin(this.#bobbingPhase) * amplitude;
-      bobbingOffset = this.#bobbingOffset;
-      bobbingPitch = Math.sin(this.#bobbingPhase) * this.#bobbingPitchAmplitude;
-    } else {
-      this.#bobbingPhase = INPUT_NONE;
-      this.#bobbingOffset = INPUT_NONE;
-    }
-    return {
-      azimuthRadians: this.#azimuthRadians,
-      polarRadians: this.#polarRadians,
-      bobbingOffset,
-      bobbingPitch
-    };
-  }
-  /**
-   * Returns a signed input value based on forward/backward action states.
-   *
-   * @param {string} positiveAction - Action mapped to `+1`.
-   * @param {string} negativeAction - Action mapped to `-1`.
-   * @returns {number}              - Input value in range [-1, 1].
-   * @private
-   */
-  #getActionValue(positiveAction, negativeAction) {
-    const positive = this.#actionStates.get(positiveAction) ? INPUT_FORWARD : INPUT_NONE;
-    const negative = this.#actionStates.get(negativeAction) ? INPUT_BACKWARD : INPUT_NONE;
-    return positive + negative;
-  }
-  /**
-   * @param {PointerEvent} event - Pointer event.
-   * @private
-   */
-  #handlePointerDown(event) {
-    if (event === null || typeof event !== "object") {
-      throw new TypeError(`\`${this.#controlsName}.#handlePointerDown\` expects \`event\` as an object.`);
-    }
-    if (event.button !== ROTATE_POINTER_BUTTON) {
-      return;
-    }
-    if (this.#capturedPointerId !== POINTER_ID_RESET_VALUE2) {
-      return;
-    }
-    this.#capturedPointerId = event.pointerId;
-    this.#previousPointerX = event.clientX;
-    this.#previousPointerY = event.clientY;
-    this.#element.setPointerCapture(event.pointerId);
-    event.preventDefault();
-  }
-  /**
-   * @param {PointerEvent} event - Pointer event.
-   * @private
-   */
-  #handlePointerMove(event) {
-    if (event === null || typeof event !== "object") {
-      throw new TypeError(`\`${this.#controlsName}.#handlePointerMove\` expects \`event\` as an object.`);
-    }
-    if (event.pointerId !== this.#capturedPointerId) {
-      return;
-    }
-    const deltaX = event.clientX - this.#previousPointerX;
-    const deltaY = event.clientY - this.#previousPointerY;
-    this.#previousPointerX = event.clientX;
-    this.#previousPointerY = event.clientY;
-    const rotationStep = ROTATION_RADIANS_PER_PIXEL2 * this.#rotationSpeed;
-    this.#azimuthRadians -= deltaX * rotationStep;
-    this.#polarRadians -= deltaY * rotationStep;
-    this.#polarRadians = _KeyboardControls.#clamp(
-      this.#polarRadians,
-      this.#minPolarRadians,
-      this.#maxPolarRadians
+  #buildAxis(webglContext, axis, color, dir, headOrtho) {
+    const material = new SolidColorMaterial(webglContext, { color });
+    this.#axisMaterials.set(axis, material);
+    const start = new Vector3(ZERO_VALUE6, ZERO_VALUE6, ZERO_VALUE6);
+    const end = new Vector3(
+      dir[0] * AXIS_LENGTH,
+      dir[1] * AXIS_LENGTH,
+      dir[2] * AXIS_LENGTH
     );
-    event.preventDefault();
+    this.add(this.#createLine(webglContext, material, [start, end]));
+    const headBaseLength = AXIS_LENGTH - AXIS_HEAD_LENGTH;
+    const headBase = new Vector3(
+      dir[0] * headBaseLength,
+      dir[1] * headBaseLength,
+      dir[2] * headBaseLength
+    );
+    const headTip = new Vector3(
+      dir[0] * AXIS_LENGTH,
+      dir[1] * AXIS_LENGTH,
+      dir[2] * AXIS_LENGTH
+    );
+    const headLeft = new Vector3(
+      headBase.x + headOrtho[0] * -AXIS_HEAD_HALF_WIDTH,
+      headBase.y + headOrtho[1] * -AXIS_HEAD_HALF_WIDTH,
+      headBase.z + headOrtho[2] * -AXIS_HEAD_HALF_WIDTH
+    );
+    const headRight = new Vector3(
+      headBase.x + headOrtho[0] * AXIS_HEAD_HALF_WIDTH,
+      headBase.y + headOrtho[1] * AXIS_HEAD_HALF_WIDTH,
+      headBase.z + headOrtho[2] * AXIS_HEAD_HALF_WIDTH
+    );
+    this.add(this.#createLine(webglContext, material, [headLeft, headTip, headRight]));
+    this.#addPickMesh(webglContext, axis);
+  }
+  #buildAxisX(webglContext) {
+    this.#buildAxis(webglContext, AXIS_X, AXIS_X_COLOR, AXIS_DIR_X, AXIS_HEAD_ORTHO_X);
+  }
+  #buildAxisY(webglContext) {
+    this.#buildAxis(webglContext, AXIS_Y, AXIS_Y_COLOR, AXIS_DIR_Y, AXIS_HEAD_ORTHO_Y);
+  }
+  #buildAxisZ(webglContext) {
+    this.#buildAxis(webglContext, AXIS_Z, AXIS_Z_COLOR, AXIS_DIR_Z, AXIS_HEAD_ORTHO_Z);
   }
   /**
-   * @param {PointerEvent} event - Pointer event.
-   * @private
-   */
-  #handlePointerUp(event) {
-    if (event === null || typeof event !== "object") {
-      throw new TypeError(`\`${this.#controlsName}.#handlePointerUp\` expects \`event\` as an object.`);
-    }
-    if (event.pointerId !== this.#capturedPointerId) {
-      return;
-    }
-    this.#capturedPointerId = POINTER_ID_RESET_VALUE2;
-    event.preventDefault();
-  }
-  /**
-   * @param {KeyboardEvent} event - Keyboard event.
-   * @private
-   */
-  #handleKeyDown(event) {
-    if (event === null || typeof event !== "object") {
-      throw new TypeError(`\`${this.#controlsName}.#handleKeyDown\` expects \`event\` as an object.`);
-    }
-    const action = _KeyboardControls.#mapEventToAction(event);
-    if (!action) {
-      return;
-    }
-    this.#actionStates.set(action, true);
-    event.preventDefault();
-  }
-  /**
-   * @param {KeyboardEvent} event - Keyboard event.
-   * @private
-   */
-  #handleKeyUp(event) {
-    if (event === null || typeof event !== "object") {
-      throw new TypeError(`\`${this.#controlsName}.#handleKeyUp\` expects \`event\` as an object.`);
-    }
-    const action = _KeyboardControls.#mapEventToAction(event);
-    if (!action) {
-      return;
-    }
-    this.#actionStates.set(action, false);
-    event.preventDefault();
-  }
-  /**
-   * Maps keyboard events to action constants.
+   * Adds a pick mesh for the given axis.
    *
-   * @param {KeyboardEvent} event - Keyboard event.
-   * @returns {string | null}     - Action id or null if not mapped.
+   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
+   * @param {string} axis                         - Axis identifier.
+   * @returns {void}
    * @private
    */
-  static #mapEventToAction(event) {
-    if (event === null || typeof event !== "object") {
-      throw new TypeError("`KeyboardControls.#mapEventToAction` expects `event` as an object.");
-    }
-    if (typeof event.code === "string" && event.code.length > EMPTY_STRING_LENGTH) {
-      return _KeyboardControls.#mapCodeToAction(event.code);
-    }
-    if (typeof event.key === "string" && event.key.length > EMPTY_STRING_LENGTH) {
-      return _KeyboardControls.#mapKeyToAction(event.key);
-    }
-    return null;
-  }
-  /**
-   * Maps `KeyboardEvent.key` values to actions.
-   *
-   * @param {string} key      - `KeyboardEvent.key` value.
-   * @returns {string | null} - Action id or null, if not mapped.
-   * @private
-   */
-  static #mapKeyToAction(key) {
-    if (typeof key !== "string") {
-      throw new TypeError("`KeyboardControls.#mapKeyToAction` expects `key` as a string.");
-    }
-    switch (key.toLowerCase()) {
-      case KEY_VALUES.FORWARD:
-        return ACTIONS.FORWARD;
-      case KEY_VALUES.BACKWARD:
-        return ACTIONS.BACKWARD;
-      case KEY_VALUES.LEFT:
-        return ACTIONS.LEFT;
-      case KEY_VALUES.RIGHT:
-        return ACTIONS.RIGHT;
-      case KEY_VALUES.RUN:
-        return ACTIONS.RUN;
-      case KEY_VALUES.JUMP:
-      case KEY_VALUES.SPACEBAR:
-        return ACTIONS.JUMP;
+  #addPickMesh(webglContext, axis) {
+    const geometry = new BoxGeometry(webglContext, {
+      width: axis === AXIS_X ? AXIS_PICK_LENGTH : AXIS_PICK_THICKNESS,
+      height: axis === AXIS_Y ? AXIS_PICK_LENGTH : AXIS_PICK_THICKNESS,
+      depth: axis === AXIS_Z ? AXIS_PICK_LENGTH : AXIS_PICK_THICKNESS
+    });
+    const mesh = new Mesh(geometry, this.#pickMaterial, { ownsMaterial: false });
+    switch (axis) {
+      case AXIS_X:
+        mesh.position.x = AXIS_PICK_LENGTH / AXIS_PICK_CENTER_DIVISOR;
+        break;
+      case AXIS_Y:
+        mesh.position.y = AXIS_PICK_LENGTH / AXIS_PICK_CENTER_DIVISOR;
+        break;
+      case AXIS_Z:
+        mesh.position.z = AXIS_PICK_LENGTH / AXIS_PICK_CENTER_DIVISOR;
+        break;
       default:
-        return null;
+        throw new Error(`Unknown axis: ${axis}`);
     }
+    this.add(mesh);
+    this.#pickMeshAxisMap.set(mesh, axis);
   }
   /**
-   * Maps `KeyboardEvent.code` values to actions.
+   * Creates a line mesh from positions.
    *
-   * @param {string} code - KeyboardEvent.code value.
-   * @returns {string | null}
+   * @param {WebGL2RenderingContext} webglContext - WebGL2 rendering context.
+   * @param {SolidColorMaterial} material         - Material to use.
+   * @param {Vector3[]} positions                 - Line positions.
+   * @returns {Mesh}                              - A new line object, built from the provided positions and material.
    * @private
    */
-  static #mapCodeToAction(code) {
-    if (typeof code !== "string") {
-      throw new TypeError("`KeyboardControls.#mapCodeToAction` expects `code` as a string.");
-    }
-    switch (code) {
-      case KEY_CODES.FORWARD:
-        return ACTIONS.FORWARD;
-      case KEY_CODES.BACKWARD:
-        return ACTIONS.BACKWARD;
-      case KEY_CODES.LEFT:
-        return ACTIONS.LEFT;
-      case KEY_CODES.RIGHT:
-        return ACTIONS.RIGHT;
-      case KEY_CODES.RUN:
-        return ACTIONS.RUN;
-      case KEY_CODES.JUMP:
-        return ACTIONS.JUMP;
-      default:
-        return null;
-    }
+  #createLine(webglContext, material, positions) {
+    const geometry = new PolylineGeometry(webglContext, { positions });
+    return new Mesh(geometry, material);
   }
   /**
-   * @param {number} value - Value to clamp.
-   * @param {number} min   - Inclusive lower bound.
-   * @param {number} max   - Inclusive upper bound.
-   * @returns {number}     - Clamped value.
-   * @private
-   */
-  static #clamp(value, min, max) {
-    return Math.min(Math.max(value, min), max);
-  }
-  /**
-   * @param {unknown} movement - Candidate movement data.
-   * @param {string} context   - Error message context.
-   * @returns {void}
-   * @throws {TypeError} When `movement` does not match {@link MovementData}.
-   */
-  static assertMovementData(movement, context) {
-    if (movement === null || typeof movement !== "object" || Array.isArray(movement)) {
-      throw new TypeError(`\`${context}\` expects \`movement\` as an object.`);
-    }
-    if (typeof movement.moveX !== "number" || typeof movement.moveZ !== "number") {
-      throw new TypeError(`\`${context}\` expects \`movement.moveX\` and \`movement.moveZ\` as numbers.`);
-    }
-    if (typeof movement.isMoving !== "boolean") {
-      throw new TypeError(`\`${context}\` expects \`movement.isMoving\` as a boolean.`);
-    }
-    if (typeof movement.speed !== "number") {
-      throw new TypeError(`\`${context}\` expects \`movement.speed\` as a number.`);
-    }
-  }
-  /**
-   * @param {unknown} cameraState - Candidate camera state.
-   * @param {string} context      - Error message context.
-   * @returns {void}
-   * @throws {TypeError} When `cameraState` does not match {@link CameraState}.
-   */
-  static assertCameraState(cameraState, context) {
-    if (cameraState === null || typeof cameraState !== "object" || Array.isArray(cameraState)) {
-      throw new TypeError(`\`${context}\` expects \`cameraState\` as an object.`);
-    }
-    if (typeof cameraState.azimuthRadians !== "number" || typeof cameraState.polarRadians !== "number") {
-      throw new TypeError(`\`${context}\` expects \`cameraState.azimuthRadians\` and \`cameraState.polarRadians\` as numbers.`);
-    }
-    if (typeof cameraState.bobbingOffset !== "number" || typeof cameraState.bobbingPitch !== "number") {
-      throw new TypeError(`\`${context}\` expects \`cameraState.bobbingOffset\` and \`cameraState.bobbingPitch\` as numbers.`);
-    }
-  }
-};
-
-// core/controls/first-person-controls.js
-var DEFAULT_EYE_HEIGHT = 1.6;
-var DEFAULT_FIRST_PERSON_POLAR_RADIANS = 0;
-var DEFAULT_FIRST_PERSON_MIN_POLAR_RADIANS = -1.35;
-var DEFAULT_FIRST_PERSON_MAX_POLAR_RADIANS = 1.35;
-var DEFAULT_CAMERA_ROLL_RADIANS2 = 0;
-var DEFAULT_CONTROLS_NAME = "FirstPersonControls";
-var FirstPersonControls = class extends KeyboardControls {
-  /**
-   * Eye height above the target.
+   * Updates the axis materials based on current hover/active state.
    *
-   * @type {number}
-   * @private
-   */
-  #eyeHeight;
-  /**
-   * @param {FirstPersonCamera} camera                                       - Controlled first-person camera.
-   * @param {Object3D} target                                                - Target object, that the camera follows.
-   * @param {HTMLElement} element                                            - DOM element, that receives pointer input.
-   * @param {(KeyboardControlsOptions|FirstPersonControlsOptions)} [options] - Optional controls configuration.
-   */
-  constructor(camera, target, element, options = {}) {
-    if (options === null || typeof options !== "object" || Array.isArray(options)) {
-      throw new TypeError("`FirstPersonControls` expects `options` as a plain object.");
-    }
-    if (!(camera instanceof FirstPersonCamera)) {
-      throw new TypeError("`FirstPersonControls` expects `camera` as a `FirstPersonCamera` instance.");
-    }
-    if (!(target instanceof Object3D)) {
-      throw new TypeError("`FirstPersonControls` expects `target` as an `Object3D` instance.");
-    }
-    if (!(element instanceof HTMLElement)) {
-      throw new TypeError("`FirstPersonControls` expects `element` as an `HTMLElement`.");
-    }
-    const {
-      eyeHeight = DEFAULT_EYE_HEIGHT,
-      polarRadians = DEFAULT_FIRST_PERSON_POLAR_RADIANS,
-      minPolarRadians = DEFAULT_FIRST_PERSON_MIN_POLAR_RADIANS,
-      maxPolarRadians = DEFAULT_FIRST_PERSON_MAX_POLAR_RADIANS
-    } = options;
-    if (typeof eyeHeight !== "number" || eyeHeight <= 0) {
-      throw new RangeError("`FirstPersonControls` expects `eyeHeight` as a positive number.");
-    }
-    if (typeof polarRadians !== "number") {
-      throw new TypeError("`FirstPersonControls` expects `polarRadians` as a number.");
-    }
-    if (typeof minPolarRadians !== "number" || typeof maxPolarRadians !== "number") {
-      throw new TypeError("`FirstPersonControls` expects `minPolarRadians` and `maxPolarRadians` as numbers.");
-    }
-    if (minPolarRadians > maxPolarRadians) {
-      throw new RangeError("`FirstPersonControls` expects `minPolarRadians` to be <= `maxPolarRadians`.");
-    }
-    super(camera, target, element, {
-      ...options,
-      polarRadians,
-      minPolarRadians,
-      maxPolarRadians
-    }, {
-      cameraConstructor: FirstPersonCamera,
-      controlsName: DEFAULT_CONTROLS_NAME,
-      bobbingMode: FirstPersonCamera.Modes.BOBBING
-    });
-    this.#eyeHeight = eyeHeight;
-  }
-  /**
-   * @override
-   * @param {Object3D} target       - Controlled target.
-   * @param {MovementData} movement - Movement data.
-   * @param {number} azimuthRadians - Current yaw angle in radians.
-   */
-  updateTargetRotation(target, movement, azimuthRadians) {
-    if (!(target instanceof Object3D)) {
-      throw new TypeError("`FirstPersonControls.updateTargetRotation` expects `target` as an `Object3D` instance.");
-    }
-    KeyboardControls.assertMovementData(movement);
-    if (typeof azimuthRadians !== "number") {
-      throw new TypeError("`FirstPersonControls.updateTargetRotation` expects `azimuthRadians` as a number.");
-    }
-    target.rotation.y = azimuthRadians;
-  }
-  /**
-   * @override
-   * @param {MovementData} movement    - Movement data.
-   * @param {CameraState} cameraState  - Derived camera state.
-   * @param {FirstPersonCamera} camera - Controlled camera.
-   * @param {Object3D} target          - Controlled target.
-   */
-  applyCameraTransform(movement, cameraState, camera, target) {
-    KeyboardControls.assertMovementData(movement);
-    KeyboardControls.assertCameraState(cameraState);
-    if (!(camera instanceof FirstPersonCamera)) {
-      throw new TypeError("`FirstPersonControls.applyCameraTransform` expects `camera` as a `FirstPersonCamera` instance.");
-    }
-    if (!(target instanceof Object3D)) {
-      throw new TypeError("`FirstPersonControls.applyCameraTransform` expects `target` as an `Object3D` instance.");
-    }
-    const targetPosition = target.position;
-    camera.position.set(
-      targetPosition.x,
-      targetPosition.y + this.#eyeHeight + cameraState.bobbingOffset,
-      targetPosition.z
-    );
-    camera.rotation.set(
-      cameraState.polarRadians + cameraState.bobbingPitch,
-      cameraState.azimuthRadians,
-      DEFAULT_CAMERA_ROLL_RADIANS2
-    );
-  }
-};
-
-// core/controls/third-person-controls.js
-var DEFAULT_DISTANCE2 = 6;
-var DEFAULT_TARGET_HEIGHT = 1.4;
-var DEFAULT_CAMERA_ROLL_RADIANS3 = 0;
-var MINIMUM_POSITIVE_VALUE2 = 0;
-var DEFAULT_CONTROLS_NAME2 = "ThirdPersonControls";
-var ThirdPersonControls = class extends KeyboardControls {
-  /**
-   * Camera follow distance.
-   *
-   * @type {number}
-   * @private
-   */
-  #distance;
-  /**
-   * Look-at height offset from the target.
-   *
-   * @type {number}
-   * @private
-   */
-  #targetHeight;
-  /**
-   * @param {ThirdPersonCamera} camera                                       - Controlled third-person camera.
-   * @param {Object3D} target                                                - Target object, that the camera follows.
-   * @param {HTMLElement} element                                            - DOM element, that receives pointer input.
-   * @param {(KeyboardControlsOptions|ThirdPersonControlsOptions)} [options] - Optional controls configuration.
-   */
-  constructor(camera, target, element, options = {}) {
-    if (options === null || typeof options !== "object" || Array.isArray(options)) {
-      throw new TypeError("`ThirdPersonControls` expects `options` as a plain object.");
-    }
-    if (!(camera instanceof ThirdPersonCamera)) {
-      throw new TypeError("`ThirdPersonControls` expects `camera` as a `ThirdPersonCamera` instance.");
-    }
-    if (!(target instanceof Object3D)) {
-      throw new TypeError("`ThirdPersonControls` expects `target` as an `Object3D` instance.");
-    }
-    if (!(element instanceof HTMLElement)) {
-      throw new TypeError("`ThirdPersonControls` expects `element` as an `HTMLElement`.");
-    }
-    const {
-      distance = DEFAULT_DISTANCE2,
-      targetHeight = DEFAULT_TARGET_HEIGHT
-    } = options;
-    if (typeof distance !== "number" || distance <= MINIMUM_POSITIVE_VALUE2) {
-      throw new RangeError("`ThirdPersonControls` expects `distance` as a positive number.");
-    }
-    if (typeof targetHeight !== "number") {
-      throw new TypeError("`ThirdPersonControls` expects `targetHeight` as a number.");
-    }
-    super(camera, target, element, options, {
-      cameraConstructor: ThirdPersonCamera,
-      controlsName: DEFAULT_CONTROLS_NAME2,
-      bobbingMode: ThirdPersonCamera.Modes.BOBBING
-    });
-    this.#distance = distance;
-    this.#targetHeight = targetHeight;
-  }
-  /**
-   * @override
-   * @param {Object3D} target       - Controlled target.
-   * @param {MovementData} movement - Movement data.
-   * @param {number} azimuthRadians - Current yaw angle in radians.
-   */
-  updateTargetRotation(target, movement, azimuthRadians) {
-    if (!(target instanceof Object3D)) {
-      throw new TypeError("`ThirdPersonControls.updateTargetRotation` expects `target` as an `Object3D` instance.");
-    }
-    KeyboardControls.assertMovementData(movement);
-    if (typeof azimuthRadians !== "number") {
-      throw new TypeError("`ThirdPersonControls.updateTargetRotation` expects `azimuthRadians` as a number.");
-    }
-    if (!movement.isMoving) {
-      return;
-    }
-    const rotationY = Math.atan2(movement.moveX, movement.moveZ);
-    target.rotation.y = rotationY;
-  }
-  /**
-   * @override
-   * @param {MovementData} movement    - Movement data.
-   * @param {CameraState} cameraState  - Derived camera state.
-   * @param {ThirdPersonCamera} camera - Controlled camera.
-   * @param {Object3D} target          - Controlled target.
-   */
-  applyCameraTransform(movement, cameraState, camera, target) {
-    KeyboardControls.assertMovementData(movement);
-    KeyboardControls.assertCameraState(cameraState);
-    if (!(camera instanceof ThirdPersonCamera)) {
-      throw new TypeError("`ThirdPersonControls.applyCameraTransform` expects `camera` as a `ThirdPersonCamera` instance.");
-    }
-    if (!(target instanceof Object3D)) {
-      throw new TypeError("`ThirdPersonControls.applyCameraTransform` expects `target` as an `Object3D` instance.");
-    }
-    const targetPosition = target.position;
-    const targetX = targetPosition.x;
-    const targetY = targetPosition.y + this.#targetHeight;
-    const targetZ = targetPosition.z;
-    const cosPolar = Math.cos(cameraState.polarRadians);
-    const sinPolar = Math.sin(cameraState.polarRadians);
-    const sinAzimuth = Math.sin(cameraState.azimuthRadians);
-    const cosAzimuth = Math.cos(cameraState.azimuthRadians);
-    const cameraX = targetX + sinAzimuth * cosPolar * this.#distance;
-    const cameraY = targetY - sinPolar * this.#distance + cameraState.bobbingOffset;
-    const cameraZ = targetZ + cosAzimuth * cosPolar * this.#distance;
-    camera.position.set(cameraX, cameraY, cameraZ);
-    camera.rotation.set(
-      cameraState.polarRadians + cameraState.bobbingPitch,
-      cameraState.azimuthRadians,
-      DEFAULT_CAMERA_ROLL_RADIANS3
-    );
-  }
-};
-
-// core/constants/raycaster.js
-var RAYCASTER_DEFAULTS = Object.freeze({
-  RECURSIVE: true,
-  FILTER: null,
-  SORT: true
-});
-var RAYCASTER_OPTION_KEYS = Object.freeze({
-  RECURSIVE: "recursive",
-  FILTER: "filter",
-  SORT: "sort"
-});
-var RAYCASTER_NDC = Object.freeze({
-  NEAR: -1,
-  FAR: MATH_COMMON_VALUES.UNIT,
-  W: MATH_COMMON_VALUES.UNIT
-});
-var RAYCASTER_RAY = Object.freeze({
-  MIN_PARAMETER: MATH_COMMON_VALUES.ZERO,
-  MAX_PARAMETER: Number.POSITIVE_INFINITY,
-  DIRECTION_EPSILON: 1e-8,
-  INVERSE_NUMERATOR: MATH_COMMON_VALUES.UNIT
-});
-var RAYCASTER_AXES = Object.freeze([
-  Object.freeze({ name: "x", index: MATH_VECTOR3_INDEXES.X }),
-  Object.freeze({ name: "y", index: MATH_VECTOR3_INDEXES.Y }),
-  Object.freeze({ name: "z", index: MATH_VECTOR3_INDEXES.Z })
-]);
-var RAYCASTER_MATRIX_INDEXES = Object.freeze({
-  XX: MATH_VECTOR3_INDEXES.X,
-  XY: MATH_LAYOUT.MATRIX_STRIDE + MATH_VECTOR3_INDEXES.X,
-  XZ: MATH_LAYOUT.MATRIX_STRIDE * MATH_VECTOR3_INDEXES.Z + MATH_VECTOR3_INDEXES.X,
-  XW: MATH_LAYOUT.MATRIX_STRIDE * MATH_LAYOUT.VECTOR3_ELEMENT_COUNT + MATH_VECTOR3_INDEXES.X,
-  YX: MATH_VECTOR3_INDEXES.Y,
-  YY: MATH_LAYOUT.MATRIX_STRIDE + MATH_VECTOR3_INDEXES.Y,
-  YZ: MATH_LAYOUT.MATRIX_STRIDE * MATH_VECTOR3_INDEXES.Z + MATH_VECTOR3_INDEXES.Y,
-  YW: MATH_LAYOUT.MATRIX_STRIDE * MATH_LAYOUT.VECTOR3_ELEMENT_COUNT + MATH_VECTOR3_INDEXES.Y,
-  ZX: MATH_VECTOR3_INDEXES.Z,
-  ZY: MATH_LAYOUT.MATRIX_STRIDE + MATH_VECTOR3_INDEXES.Z,
-  ZZ: MATH_LAYOUT.MATRIX_STRIDE * MATH_VECTOR3_INDEXES.Z + MATH_VECTOR3_INDEXES.Z,
-  ZW: MATH_LAYOUT.MATRIX_STRIDE * MATH_LAYOUT.VECTOR3_ELEMENT_COUNT + MATH_VECTOR3_INDEXES.Z,
-  WX: MATH_LAYOUT.MATRIX_ROW_COUNT - MATH_COMMON_VALUES.UNIT,
-  WY: MATH_LAYOUT.MATRIX_STRIDE + MATH_LAYOUT.MATRIX_ROW_COUNT - MATH_COMMON_VALUES.UNIT,
-  WZ: MATH_LAYOUT.MATRIX_STRIDE * MATH_VECTOR3_INDEXES.Z + MATH_LAYOUT.MATRIX_ROW_COUNT - MATH_COMMON_VALUES.UNIT,
-  WW: MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT - MATH_COMMON_VALUES.UNIT
-});
-var RAYCASTER_ERRORS = Object.freeze({
-  SCENE_TYPE: "`Raycaster.raycast` expects scene as a `Scene` instance.",
-  CAMERA_TYPE: "`Raycaster.raycast` expects camera as a `Camera` instance.",
-  MOUSE_NDC_TYPE: "`Raycaster.raycast` expects `mouseNdc` as an object with numeric x/y.",
-  OPTIONS_TYPE: "`Raycaster.raycast` expects options as a plain object.",
-  RECURSIVE_TYPE: "`Raycaster.raycast` option recursive must be a boolean.",
-  FILTER_TYPE: "`Raycaster.raycast` option filter must be a function or null.",
-  SORT_TYPE: "`Raycaster.raycast` option sort must be a boolean.",
-  UNPROJECT_W_ZERO: "`Raycaster.raycast` failed to unproject, `W component` is zero."
-});
-
-// core/interaction/raycaster.js
-var Raycaster = class _Raycaster {
-  /**
-   * Casts a ray through a point in normalized device coordinates.
-   *
-   * @param {Scene} scene                     - Scene to query.
-   * @param {Camera} camera                   - Camera defining the ray.
-   * @param {{x: number, y: number}} mouseNdc - Normalized device coordinates.
-   * @param {RaycastOptions} [options]        - Raycast options.
-   * @returns {Intersection[]}                - Bounding-box intersections.
-   */
-  raycast(scene, camera, mouseNdc, options = {}) {
-    const { recursive, filter, sort } = _Raycaster.#validateArguments(scene, camera, mouseNdc, options);
-    if (!Number.isFinite(mouseNdc.x) || !Number.isFinite(mouseNdc.y)) {
-      return [];
-    }
-    scene.updateWorldMatrix({ parentWorldMatrix: null });
-    const viewProjectionMatrix = Matrix4.multiply(camera.getProjectionMatrix(), camera.getViewMatrix());
-    const inverseMatrix = Matrix4.invert(viewProjectionMatrix);
-    const ray = _Raycaster.#createRay(inverseMatrix, mouseNdc.x, mouseNdc.y);
-    const intersections = [];
-    if (ray.direction.x === MATH_COMMON_VALUES.ZERO && ray.direction.y === MATH_COMMON_VALUES.ZERO && ray.direction.z === MATH_COMMON_VALUES.ZERO) {
-      return [];
-    }
-    if (recursive) {
-      scene.traverse((object) => _Raycaster.#collectIntersection(object, ray, filter, intersections));
-    } else {
-      for (const object of scene.children) {
-        _Raycaster.#collectIntersection(object, ray, filter, intersections);
-      }
-    }
-    if (sort) {
-      intersections.sort((left, right) => left.distance - right.distance);
-    }
-    return intersections;
-  }
-  /**
-   * Validates raycast input and resolves its default options.
-   *
-   * @param {Scene} scene            - Scene argument.
-   * @param {Camera} camera          - Camera argument.
-   * @param {Object} mouseNdc        - Mouse coordinates.
-   * @param {RaycastOptions} options - Raycast options.
-   * @returns {RaycastOptions}       - Validated option values.
-   * @private
-   */
-  static #validateArguments(scene, camera, mouseNdc, options) {
-    const errors = RAYCASTER_ERRORS;
-    const types = ECMASCRIPT_TYPEOF_RESULTS;
-    if (!(scene instanceof Scene)) {
-      throw new TypeError(errors.SCENE_TYPE);
-    }
-    if (!(camera instanceof Camera)) {
-      throw new TypeError(errors.CAMERA_TYPE);
-    }
-    if (mouseNdc === null || typeof mouseNdc !== types.OBJECT || Array.isArray(mouseNdc) || typeof mouseNdc.x !== types.NUMBER || typeof mouseNdc.y !== types.NUMBER) {
-      throw new TypeError(errors.MOUSE_NDC_TYPE);
-    }
-    if (options === null || typeof options !== types.OBJECT || Array.isArray(options)) {
-      throw new TypeError(errors.OPTIONS_TYPE);
-    }
-    const optionsPrototype = Object.getPrototypeOf(options);
-    if (optionsPrototype !== Object.prototype && optionsPrototype !== null) {
-      throw new TypeError(errors.OPTIONS_TYPE);
-    }
-    const defaults = RAYCASTER_DEFAULTS;
-    const optionKeys = RAYCASTER_OPTION_KEYS;
-    const recursive = optionKeys.RECURSIVE in options ? options[optionKeys.RECURSIVE] : defaults.RECURSIVE;
-    const filter = optionKeys.FILTER in options ? options[optionKeys.FILTER] : defaults.FILTER;
-    const sort = optionKeys.SORT in options ? options[optionKeys.SORT] : defaults.SORT;
-    if (typeof recursive !== types.BOOLEAN) {
-      throw new TypeError(errors.RECURSIVE_TYPE);
-    }
-    if (filter !== null && typeof filter !== types.FUNCTION) {
-      throw new TypeError(errors.FILTER_TYPE);
-    }
-    if (typeof sort !== types.BOOLEAN) {
-      throw new TypeError(errors.SORT_TYPE);
-    }
-    return { recursive, filter, sort };
-  }
-  /**
-   * Collects an intersection if the object is an eligible mesh and its bounds are hit.
-   *
-   * @param {Object} object          - Scene graph node.
-   * @param {Ray} ray                - Ray in world space.
-   * @param {Function | null} filter - Optional mesh filter.
-   * @param {Intersection[]} output  - Intersection results.
    * @returns {void}
    * @private
    */
-  static #collectIntersection(object, ray, filter, output) {
-    if (!(object instanceof Mesh) || object.isDisposed || filter && filter(object) === false) {
-      return;
-    }
-    const geometry = object.geometry;
-    const boundingBoxMin = geometry.getBoundingBoxMin();
-    const boundingBoxMax = geometry.getBoundingBoxMax();
-    const inverseWorldMatrix = Matrix4.invert(object.worldMatrix);
-    const localOrigin = _Raycaster.#transformPoint(inverseWorldMatrix, ray.origin, RAYCASTER_NDC.W);
-    const localDirection = _Raycaster.#transformPoint(inverseWorldMatrix, ray.direction, MATH_COMMON_VALUES.ZERO);
-    const parameter = _Raycaster.#intersectRayAabb(
-      localOrigin,
-      localDirection,
-      boundingBoxMin,
-      boundingBoxMax
-    );
-    if (parameter === null) {
-      return;
-    }
-    const localPoint = {
-      x: localOrigin.x + localDirection.x * parameter,
-      y: localOrigin.y + localDirection.y * parameter,
-      z: localOrigin.z + localDirection.z * parameter
-    };
-    const worldPoint = _Raycaster.#transformPoint(object.worldMatrix, localPoint, RAYCASTER_NDC.W);
-    output.push({
-      object,
-      distance: _Raycaster.#distanceBetween(ray.origin, worldPoint),
-      point: worldPoint
-    });
-  }
-  /**
-   * Creates a world-space ray from the near and far clip planes.
-   *
-   * @param {Float32Array} inverseMatrix - Inverse view-projection matrix.
-   * @param {number} ndcX                - Horizontal NDC coordinate.
-   * @param {number} ndcY                - Vertical NDC coordinate.
-   * @returns {Ray}                      - Ray with normalized direction.
-   * @private
-   */
-  static #createRay(inverseMatrix, ndcX, ndcY) {
-    const ndc = RAYCASTER_NDC;
-    const nearPoint = _Raycaster.#unproject(inverseMatrix, ndcX, ndcY, ndc.NEAR);
-    const farPoint = _Raycaster.#unproject(inverseMatrix, ndcX, ndcY, ndc.FAR);
-    const direction = _Raycaster.#normalizeVector({
-      x: farPoint.x - nearPoint.x,
-      y: farPoint.y - nearPoint.y,
-      z: farPoint.z - nearPoint.z
-    });
-    return { origin: nearPoint, direction };
-  }
-  /**
-   * Converts clip-space coordinates into a world-space point.
-   *
-   * @param {Float32Array} matrix - Inverse view-projection matrix.
-   * @param {number} ndcX         - Horizontal NDC coordinate.
-   * @param {number} ndcY         - Vertical NDC coordinate.
-   * @param {number} ndcZ         - Depth NDC coordinate.
-   * @returns {RaycastPoint}      - Unprojected point.
-   * @private
-   */
-  static #unproject(matrix, ndcX, ndcY, ndcZ) {
-    const indexes = RAYCASTER_MATRIX_INDEXES;
-    const clipW = RAYCASTER_NDC.W;
-    const point = { x: ndcX, y: ndcY, z: ndcZ };
-    const world = _Raycaster.#transformPoint(matrix, point, clipW);
-    const worldW = matrix[indexes.WX] * ndcX + matrix[indexes.WY] * ndcY + matrix[indexes.WZ] * ndcZ + matrix[indexes.WW] * clipW;
-    if (worldW === MATH_COMMON_VALUES.ZERO) {
-      throw new Error(RAYCASTER_ERRORS.UNPROJECT_W_ZERO);
-    }
-    const inverseW = RAYCASTER_RAY.INVERSE_NUMERATOR / worldW;
-    return {
-      x: world.x * inverseW,
-      y: world.y * inverseW,
-      z: world.z * inverseW
-    };
-  }
-  /**
-   * Multiplies a point or direction by a column-major transformation matrix.
-   *
-   * @param {Float32Array} matrix - Transformation matrix.
-   * @param {RaycastPoint} point  - Source point.
-   * @param {number} w            - Homogeneous component.
-   * @returns {RaycastPoint}      - Transformed point.
-   * @private
-   */
-  static #transformPoint(matrix, point, w) {
-    const indexes = RAYCASTER_MATRIX_INDEXES;
-    return {
-      x: matrix[indexes.XX] * point.x + matrix[indexes.XY] * point.y + matrix[indexes.XZ] * point.z + matrix[indexes.XW] * w,
-      y: matrix[indexes.YX] * point.x + matrix[indexes.YY] * point.y + matrix[indexes.YZ] * point.z + matrix[indexes.YW] * w,
-      z: matrix[indexes.ZX] * point.x + matrix[indexes.ZY] * point.y + matrix[indexes.ZZ] * point.z + matrix[indexes.ZW] * w
-    };
-  }
-  /**
-   * Returns a normalized direction, or zero for a degenerate ray.
-   *
-   * @param {RaycastPoint} vector - Direction vector.
-   * @returns {RaycastPoint}      - Normalized vector.
-   * @private
-   */
-  static #normalizeVector(vector) {
-    const length = Math.sqrt(vector.x * vector.x + vector.y * vector.y + vector.z * vector.z);
-    if (length === MATH_COMMON_VALUES.ZERO) {
-      return {
-        x: MATH_COMMON_VALUES.ZERO,
-        y: MATH_COMMON_VALUES.ZERO,
-        z: MATH_COMMON_VALUES.ZERO
-      };
-    }
-    const inverseLength = RAYCASTER_RAY.INVERSE_NUMERATOR / length;
-    return {
-      x: vector.x * inverseLength,
-      y: vector.y * inverseLength,
-      z: vector.z * inverseLength
-    };
-  }
-  /**
-   * Intersects a local-space ray with a local axis-aligned bounding box.
-   *
-   * @param {RaycastPoint} origin    - Local ray origin.
-   * @param {RaycastPoint} direction - Local ray direction.
-   * @param {Float32Array} min       - Minimum bounds.
-   * @param {Float32Array} max       - Maximum bounds.
-   * @returns {number | null}        - Ray parameter or null when the bounds are missed.
-   * @private
-   */
-  static #intersectRayAabb(origin, direction, min, max) {
-    const ray = RAYCASTER_RAY;
-    let entry = ray.MIN_PARAMETER;
-    let exit = ray.MAX_PARAMETER;
-    for (const axis of RAYCASTER_AXES) {
-      const range = _Raycaster.#getAxisRange(
-        origin[axis.name],
-        direction[axis.name],
-        min[axis.index],
-        max[axis.index]
-      );
-      if (range === null) {
-        return null;
+  #applyAxisVisuals() {
+    const isVisible = this.#visible;
+    const activeAxis = this.#activeAxis;
+    const hoveredAxis = this.#hoveredAxis;
+    for (const [axis, material] of this.#axisMaterials.entries()) {
+      let opacity = HIDDEN_OPACITY2;
+      if (isVisible) {
+        if (activeAxis) {
+          opacity = axis === activeAxis ? AXIS_ACTIVE_OPACITY : AXIS_HIDDEN_OPACITY_WHEN_ACTIVE;
+        } else if (hoveredAxis) {
+          opacity = axis === hoveredAxis ? AXIS_HOVER_OPACITY : AXIS_INACTIVE_OPACITY;
+        } else {
+          opacity = AXIS_IDLE_OPACITY;
+        }
       }
-      entry = Math.max(entry, range.entry);
-      exit = Math.min(exit, range.exit);
-      if (entry > exit) {
-        return null;
-      }
+      material.setOpacity(opacity);
     }
-    return entry;
-  }
-  /**
-   * Returns the entry and exit parameters for a single AABB slab.
-   *
-   * @param {number} origin                          - Ray origin on one axis.
-   * @param {number} direction                       - Ray direction on that axis.
-   * @param {number} min                             - Minimum bound.
-   * @param {number} max                             - Maximum bound.
-   * @returns {{entry: number, exit: number} | null} - Slab interval or null.
-   * @private
-   */
-  static #getAxisRange(origin, direction, min, max) {
-    const ray = RAYCASTER_RAY;
-    if (Math.abs(direction) < ray.DIRECTION_EPSILON) {
-      return origin < min || origin > max ? null : { entry: ray.MIN_PARAMETER, exit: ray.MAX_PARAMETER };
+    if (this.#centerMesh && this.#centerMaterial) {
+      this.#centerMaterial.setOpacity(isVisible ? CENTER_SPHERE_OPACITY : HIDDEN_OPACITY2);
     }
-    const inverseDirection = ray.INVERSE_NUMERATOR / direction;
-    const first = (min - origin) * inverseDirection;
-    const second = (max - origin) * inverseDirection;
-    return first > second ? { entry: second, exit: first } : { entry: first, exit: second };
-  }
-  /**
-   * Returns the world-space distance from the ray origin to the intersection.
-   *
-   * @param {RaycastPoint} from - Ray origin.
-   * @param {RaycastPoint} to   - Intersection point.
-   * @returns {number}          - Euclidean distance.
-   * @private
-   */
-  static #distanceBetween(from, to) {
-    const deltaX = to.x - from.x;
-    const deltaY = to.y - from.y;
-    const deltaZ = to.z - from.z;
-    return Math.sqrt(deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ);
   }
 };
 
 // core/library.js
 var GeraWebGL = Object.freeze({
+  // Engine
   Engine,
-  createEngine,
-  // High-level building blocks:
+  createEngine: Engine.create,
+  // Rendering and scene
   WebGLContext,
   Renderer,
   Scene,
+  // Cameras
   Camera,
   PerspectiveCamera,
   OrthographicCamera,
   FirstPersonCamera,
   ThirdPersonCamera,
+  // Scene objects and interaction
   Object3D,
   Mesh,
   Raycaster,
+  // Lights
   Light,
   DirectionalLight,
   AmbientLight,
-  // Grouped namespaces:
+  // Grouped namespaces
   Math: Object.freeze({
     Matrix4,
     Vector3,
@@ -16343,9 +17021,7 @@ var GeraWebGL = Object.freeze({
     PolylineGeometry,
     TubeLineGeometry
   }),
-  Textures: Object.freeze({
-    Texture2D
-  }),
+  Textures: Object.freeze({ Texture2D }),
   Materials: Object.freeze({
     Material,
     VertexColorMaterial,
@@ -16364,18 +17040,14 @@ var GeraWebGL = Object.freeze({
     ThirdPersonControls,
     FirstPersonControls
   }),
-  Loaders: Object.freeze({
-    ObjMtlLoader
-  }),
+  Loaders: Object.freeze({ ObjMtlLoader }),
   Debug: Object.freeze({
     FpsCounter,
     LightGizmo,
     TransformGizmo
   }),
-  // Low-level access (shaders, manual uniforms/attributes):
-  LowLevel: Object.freeze({
-    ShaderProgram
-  })
+  // Low-level access (shaders, manual uniforms/attributes)
+  LowLevel: Object.freeze({ ShaderProgram })
 });
 var library_default = GeraWebGL;
 export {

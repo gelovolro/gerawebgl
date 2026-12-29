@@ -91,16 +91,16 @@ export class MtlTextureCache {
     }
 
     /**
-     * Returns cached or newly loaded texture.
+     * Reuses a live texture or loads a replacement for a disposed entry.
      *
      * @param {string} url                      - Texture URL.
-     * @param {Texture2D[]} output              - Output list of created textures.
+     * @param {Texture2D[]} output              - Receives only newly loaded textures.
      * @param {Object} [options]                - Texture options.
      * @param {boolean} [options.clamp = false] - When true, uses `clamp-to-edge` on both S and T-axes.
      * @param {number} [options.wrapS]          - Optional wrap mode for S-axis.
      * @param {number} [options.wrapT]          - Optional wrap mode for T-axis.
      * @returns {Promise<Texture2D>}            - Promise, that resolves with the cached or newly created `Texture2D` instance for the given URL.
-     * @throws {TypeError} When url or output are invalid.
+     * @throws {TypeError}                        When url or output are invalid.
      */
     async getTexture(url, output, options = {}) {
         if (typeof url !== ECMASCRIPT_TYPEOF_RESULTS.STRING) {
@@ -132,9 +132,14 @@ export class MtlTextureCache {
         const resolvedWrapS = wrapS !== undefined ? wrapS : (clamp ? this.#webglContext.CLAMP_TO_EDGE : this.#webglContext.REPEAT);
         const resolvedWrapT = wrapT !== undefined ? wrapT : (clamp ? this.#webglContext.CLAMP_TO_EDGE : this.#webglContext.REPEAT);
         const cacheKey      = MtlTextureCache.#buildCacheKey(url, resolvedWrapS, resolvedWrapT);
+        const cachedTexture = this.#cache.get(cacheKey);
 
-        if (this.#cache.has(cacheKey)) {
-            return this.#cache.get(cacheKey);
+        if (cachedTexture) {
+            if (!cachedTexture.isDisposed) {
+                return cachedTexture;
+            }
+
+            this.#cache.delete(cacheKey);
         }
 
         const texture = new Texture2D(this.#webglContext, {
@@ -142,7 +147,13 @@ export class MtlTextureCache {
             wrapT : resolvedWrapT
         });
 
-        await texture.loadFromUrl(url);
+        try {
+            await texture.loadFromUrl(url);
+        } catch (error) {
+            texture.dispose();
+            throw error;
+        }
+
         this.#cache.set(cacheKey, texture);
         output.push(texture);
         return texture;

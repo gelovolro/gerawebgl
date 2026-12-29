@@ -1,0 +1,37 @@
+import test                                        from 'node:test';
+import assert                                      from 'node:assert/strict';
+import * as ThirdPersonControlsConstants           from '../../../core/constants/third-person-controls.js';
+import { THIRD_PERSON_CONTROLS_EXPECTED_DEFAULTS } from '../../test-constants/person-controls.js';
+
+class ThirdPersonControlsConstantsTestFixtures {
+    static EXPECTED_NAMES = Object.freeze({
+        CONTROLS      : 'ThirdPersonControls',
+        CAMERA        : 'ThirdPersonCamera',
+        DISTANCE      : 'distance',
+        TARGET_HEIGHT : 'targetHeight'
+    });
+}
+
+test("'ThirdPersonControls' should expose immutable view defaults and diagnostic names", () => {
+    // Arrange
+    const expectedDefaults = THIRD_PERSON_CONTROLS_EXPECTED_DEFAULTS;
+    const expectedNames    = ThirdPersonControlsConstantsTestFixtures.EXPECTED_NAMES;
+    const expectedFrozen   = true;
+
+    // Act
+    const actualDefaults = ThirdPersonControlsConstants.THIRD_PERSON_CONTROLS_DEFAULTS;
+    const actualNames    = ThirdPersonControlsConstants.THIRD_PERSON_CONTROLS_NAMES;
+    const defaultsFrozen = Object.isFrozen(actualDefaults);
+    const namesFrozen    = Object.isFrozen(actualNames);
+    const validation     = ThirdPersonControlsConstants.THIRD_PERSON_CONTROLS_FRAME_VALIDATION;
+    const rulesFrozen    = Object.isFrozen(validation);
+    const cameraName     = validation.cameraName;
+
+    // Assert
+    assert.deepEqual(actualDefaults, expectedDefaults);
+    assert.deepEqual(actualNames, expectedNames);
+    assert.equal(defaultsFrozen, expectedFrozen);
+    assert.equal(namesFrozen, expectedFrozen);
+    assert.equal(rulesFrozen, expectedFrozen);
+    assert.equal(cameraName, expectedNames.CAMERA);
+});

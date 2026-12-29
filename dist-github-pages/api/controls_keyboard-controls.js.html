@@ -26,358 +26,26 @@
     
     <section>
         <article>
-            <pre class="prettyprint source linenums"><code>import { Camera }   from '../scene/camera.js';
-import { Object3D } from '../scene/object3d.js';
-
-/**
- * Default ground Y position for movement and jumping.
- *
- * @type {number}
- */
-const DEFAULT_GROUND_Y = 0.0;
-
-/**
- * Default camera azimuth (yaw) in radians.
- *
- * @type {number}
- */
-const DEFAULT_AZIMUTH_RADIANS = 0.0;
-
-/**
- * Default camera polar (pitch) in radians.
- *
- * @type {number}
- */
-const DEFAULT_POLAR_RADIANS = -0.35;
-
-/**
- * Default minimum pitch angle in radians.
- *
- * @type {number}
- */
-const DEFAULT_MIN_POLAR_RADIANS = -1.25;
-
-/**
- * Default maximum pitch angle in radians.
- *
- * @type {number}
- */
-const DEFAULT_MAX_POLAR_RADIANS = 0.55;
-
-/**
- * Default rotation speed multiplier.
- *
- * @type {number}
- */
-const DEFAULT_ROTATION_SPEED = 1.0;
-
-/**
- * Default walking speed in world units per second.
- *
- * @type {number}
- */
-const DEFAULT_MOVE_SPEED = 3.0;
-
-/**
- * Default running speed multiplier.
- *
- * @type {number}
- */
-const DEFAULT_RUN_SPEED_MULTIPLIER = 1.8;
-
-/**
- * Default jump speed (vertical velocity).
- *
- * @type {number}
- */
-const DEFAULT_JUMP_SPEED = 4.2;
-
-/**
- * Default gravity acceleration magnitude (positive value).
- *
- * @type {number}
- */
-const DEFAULT_GRAVITY_ACCELERATION = 9.8;
-
-/**
- * Rotation change per pixel, in radians.
- *
- * @type {number}
- */
-const ROTATION_RADIANS_PER_PIXEL = 0.005;
-
-/**
- * Default walking bobbing height.
- *
- * @type {number}
- */
-const DEFAULT_BOBBING_AMPLITUDE_WALK = 0.05;
-
-/**
- * Default running bobbing height.
- *
- * @type {number}
- */
-const DEFAULT_BOBBING_AMPLITUDE_RUN = 0.09;
-
-/**
- * Default walking bobbing speed (radians per second).
- *
- * @type {number}
- */
-const DEFAULT_BOBBING_FREQUENCY_WALK = 9.0;
-
-/**
- * Default running bobbing speed (radians per second).
- *
- * @type {number}
- */
-const DEFAULT_BOBBING_FREQUENCY_RUN = 13.0;
-
-/**
- * Default bobbing pitch amplitude in radians.
- *
- * @type {number}
- */
-const DEFAULT_BOBBING_PITCH_AMPLITUDE_RADIANS = 0.02;
-
-/**
- * Primary pointer button id used for rotating the camera.
- *
- * @type {number}
- */
-const ROTATE_POINTER_BUTTON = 0;
-
-/**
- * Pointer capture reset value.
- *
- * @type {number}
- */
-const POINTER_ID_RESET_VALUE = -1;
-
-/**
- * Key action: move forward.
- *
- * @type {string}
- */
-const ACTION_FORWARD = 'forward';
-
-/**
- * Key action: move backward.
- *
- * @type {string}
- */
-const ACTION_BACKWARD = 'backward';
-
-/**
- * Key action: move left.
- *
- * @type {string}
- */
-const ACTION_LEFT = 'left';
-
-/**
- * Key action: move right.
- *
- * @type {string}
- */
-const ACTION_RIGHT = 'right';
-
-/**
- * Key action: run (left shift).
- *
- * @type {string}
- */
-const ACTION_RUN = 'run';
-
-/**
- * Key action: jump (space).
- *
- * @type {string}
- */
-const ACTION_JUMP = 'jump';
-
-/**
- * Key action registry.
- *
- * @type {{ FORWARD: string, BACKWARD: string, LEFT: string, RIGHT: string, RUN: string, JUMP: string }}
- */
-const ACTIONS = Object.freeze({
-    FORWARD  : ACTION_FORWARD,
-    BACKWARD : ACTION_BACKWARD,
-    LEFT     : ACTION_LEFT,
-    RIGHT    : ACTION_RIGHT,
-    RUN      : ACTION_RUN,
-    JUMP     : ACTION_JUMP
-});
-
-/**
- * `KeyboardEvent.code` values used by the controls.
- *
- * @type {{ FORWARD: string, BACKWARD: string, LEFT: string, RIGHT: string, RUN: string, JUMP: string }}
- */
-const KEY_CODES = Object.freeze({
-    FORWARD  : 'KeyW',
-    BACKWARD : 'KeyS',
-    LEFT     : 'KeyA',
-    RIGHT    : 'KeyD',
-    RUN      : 'ShiftLeft',
-    JUMP     : 'Space'
-});
-
-/**
- * Keyboard event type: `keydown`.
- *
- * @type {string}
- */
-const EVENT_KEYDOWN = 'keydown';
-
-/**
- * Keyboard event type: `keyup`.
- *
- * @type {string}
- */
-const EVENT_KEYUP = 'keyup';
-
-/**
- * Pointer event type: `pointerdown`.
- *
- * @type {string}
- */
-const EVENT_POINTERDOWN = 'pointerdown';
-
-/**
- * Pointer event type: `pointermove`.
- *
- * @type {string}
- */
-const EVENT_POINTERMOVE = 'pointermove';
-
-/**
- * Pointer event type: `pointerup`.
- *
- * @type {string}
- */
-const EVENT_POINTERUP = 'pointerup';
-
-/**
- * Context menu event type.
- *
- * @type {string}
- */
-const EVENT_CONTEXT_MENU = 'contextmenu';
-
-/**
- * Window blur event type.
- *
- * @type {string}
- */
-const EVENT_WINDOW_BLUR = 'blur';
-
-/**
- * Touch action CSS value used to disable browser gestures.
- *
- * @type {string}
- */
-const TOUCH_ACTION_NONE = 'none';
-
-/**
- * Input vector component for forward motion.
- *
- * @type {number}
- */
-const INPUT_FORWARD = 1;
-
-/**
- * Input vector component for backward motion.
- *
- * @type {number}
- */
-const INPUT_BACKWARD = -1;
-
-/**
- * No movement input value.
- *
- * @type {number}
- */
-const INPUT_NONE = 0;
-
-/**
- * Default movement speed scale (no sprint).
- *
- * @type {number}
- */
-const SPEED_SCALE_DEFAULT = 1;
-
-/**
- * Non-zero epsilon used for normalization checks.
- *
- * @type {number}
- */
-const INPUT_EPSILON = 0.0001;
-
-/**
- * Start index for loops.
- *
- * @type {number}
- */
-const LOOP_START_INDEX = 0;
-
-/**
- * Index increment value for loops.
- *
- * @type {number}
- */
-const LOOP_INDEX_INCREMENT = 1;
-
-/**
- * Inclusive lower bound for non-negative values.
- *
- * @type {number}
- */
-const MINIMUM_NON_NEGATIVE_VALUE = 0;
-
-/**
- * Lower bound for positive-only checks (must be `> 0`).
- *
- * @type {number}
- */
-const MINIMUM_POSITIVE_VALUE = 0;
-
-/**
- * Empty string length used for non-empty checks.
- *
- * @type {number}
- */
-const EMPTY_STRING_LENGTH = 0;
-
-/**
- * `KeyboardEvent.key` fallback values used by the controls.
- *
- * @type {KeyValues}
- */
-const KEY_VALUES = Object.freeze({
-    FORWARD  : 'w',
-    BACKWARD : 's',
-    LEFT     : 'a',
-    RIGHT    : 'd',
-    RUN      : 'shift',
-    JUMP     : ' ',
-    SPACEBAR : 'spacebar'
-});
+            <pre class="prettyprint source linenums"><code>import * as KeyboardControlsConstants from '../constants/keyboard-controls.js';
+import { KEYBOARD_CONTROLS_SYMBOLS }  from '../constants/keyboard-controls-symbols.js';
+import { ECMASCRIPT_TYPEOF_RESULTS }  from '../constants/ecmascript-types.js';
+import { MATH_COMMON_VALUES }         from '../constants/math.js';
+import { Camera }                     from '../scene/camera.js';
+import { Object3D }                   from '../scene/object3d.js';
+import { TouchActionClaims }          from './touch-action-claims.js';
 
 /**
  * Options used by {@link KeyboardControls}.
  *
  * @typedef {Object} KeyboardControlsOptions
- * @property {number} [groundY = 0.0]                       - Ground height for jumping and landing.
+ * @property {number} [groundY = 0.0]                       - Minimum target height applied during update before jumping.
  * @property {number} [azimuthRadians = 0]                  - Initial yaw angle in radians.
  * @property {number} [polarRadians = -0.35]                - Initial pitch angle in radians.
  * @property {number} [minPolarRadians = -1.25]             - Minimum pitch angle in radians.
  * @property {number} [maxPolarRadians = 0.55]              - Maximum pitch angle in radians.
  * @property {number} [rotationSpeed = 1.0]                 - Mouse rotation speed multiplier.
  * @property {number} [moveSpeed = 3.0]                     - Walking speed in world units per second.
- * @property {number} [runSpeedMultiplier = 1.8]            - Speed multiplier when running (Shift).
+ * @property {number} [runSpeedMultiplier = 1.8]            - Speed multiplier when running (shift).
  * @property {number} [jumpSpeed = 4.2]                     - Jump velocity.
  * @property {number} [gravity = 9.8]                       - Gravity acceleration magnitude.
  * @property {number} [bobbingAmplitudeWalk = 0.05]         - Camera bobbing height while walking.
@@ -391,39 +59,106 @@ const KEY_VALUES = Object.freeze({
  * Per-frame movement intent derived from input.
  *
  * @typedef {Object} MovementData
- * @property {number} moveX
- * @property {number} moveZ
- * @property {boolean} isMoving
- * @property {number} speed
+ * @property {number} moveX     - Movement offset along the world X axis.
+ * @property {number} moveZ     - Movement offset along the world Z axis.
+ * @property {boolean} isMoving - Whether any directional movement is active.
+ * @property {number} speed     - Movement distance available for the current frame.
  */
 
 /**
  * Derived camera state computed for the current frame.
  *
  * @typedef {Object} CameraState
- * @property {number} azimuthRadians
- * @property {number} polarRadians
- * @property {number} bobbingOffset
- * @property {number} bobbingPitch
+ * @property {number} azimuthRadians - Horizontal camera angle in radians.
+ * @property {number} polarRadians   - Vertical camera angle in radians.
+ * @property {number} bobbingOffset  - Camera height adjustment.
+ * @property {number} bobbingPitch   - Camera pitch adjustment in radians.
  */
 
 /**
- * `KeyboardEvent.key` fallback values used by the controls.
+ * Options used internally, when constructing controls for a concrete camera type.
  *
- * @typedef {Object} KeyValues
- * @property {string} FORWARD  - Forward key value.
- * @property {string} BACKWARD - Backward key value.
- * @property {string} LEFT     - Left key value.
- * @property {string} RIGHT    - Right key value.
- * @property {string} RUN      - Run key value.
- * @property {string} JUMP     - Jump key value (space).
- * @property {string} SPACEBAR - Deprecated legacy key value for space.
+ * @typedef {Object} KeyboardControlsConstructorConfig
+ * @property {Function} [cameraConstructor] - Expected camera constructor (defaults to Camera).
+ * @property {string} [controlsName]        - Class name used in validation errors.
+ * @property {number | null} [bobbingMode]  - Camera mode that enables bobbing, or null.
+ */
+
+/**
+ * Validation rules for direct rotation and camera transform calls.
+ * An omitted context preserves the default name of the corresponding static assertion.
+ *
+ * @typedef {Object} KeyboardControlsFrameValidation
+ * @property {string} [rotationContext]       - Error context for movement during rotation.
+ * @property {string} [transformContext]      - Error context for movement and camera state during positioning.
+ * @property {string} [cameraName]            - Stable camera name for person controls diagnostics.
+ * @property {function(*): boolean} isAzimuth - Test for the accepted yaw values.
+ */
+
+/**
+ * Validated configuration resolved from constructor arguments.
+ *
+ * @typedef {Object} KeyboardControlsResolvedConfig
+ * @property {Function} cameraConstructor - Camera constructor used for validation.
+ * @property {string} controlsName        - Class name used in validation errors.
+ * @property {number | null} bobbingMode  - Camera mode that enables bobbing, or null.
+ */
+
+/**
+ * Jump and gravity state shared between controllers of the same target.
+ *
+ * @typedef {Object} KeyboardControlsMovementState
+ * @property {number} verticalVelocity - Current vertical velocity of the target.
+ * @property {boolean} isGrounded      - Whether the target is resting on the ground.
+ * @property {number} references       - Number of controllers using this state.
+ */
+
+/**
+ * Cached event callbacks used for symmetric listener registration and removal.
+ *
+ * @typedef {Object} KeyboardControlsEventHandlers
+ * @property {function(PointerEvent): void} pointerDown        - Begins camera rotation.
+ * @property {function(PointerEvent): void} pointerMove        - Updates camera rotation.
+ * @property {function(PointerEvent): void} pointerEnd         - Ends or cancels a pointer drag.
+ * @property {function(PointerEvent): void} lostPointerCapture - Clears invalid pointer ownership.
+ * @property {function(KeyboardEvent): void} keyDown           - Activates a keyboard action.
+ * @property {function(KeyboardEvent): void} keyUp             - Deactivates a keyboard action.
+ * @property {function(Event): void} contextMenu               - Suppresses the canvas context menu.
+ * @property {function(): void} blur                           - Clears state after loss of focus.
+ */
+
+/**
+ * World-space movement offsets calculated for the current frame.
+ *
+ * @typedef {Object} KeyboardControlsWorldMovement
+ * @property {number} moveX - Horizontal offset along the world X axis.
+ * @property {number} moveZ - Horizontal offset along the world Z axis.
+ */
+
+/**
+ * Position and pitch offsets applied to camera bobbing.
+ *
+ * @typedef {Object} KeyboardControlsBobbingData
+ * @property {number} bobbingOffset - Camera vertical offset.
+ * @property {number} bobbingPitch  - Camera pitch offset in radians.
  */
 
 /**
  * Shared `keyboard + pointer` controls for character cameras.
+ *
+ * Controllers attached to the same target share jump and gravity state.
+ * Call `update` only on the active controller and configure the same `groundY`
+ * for all controllers controlling that target.
  */
 export class KeyboardControls {
+
+    /**
+     * Jump and gravity state shared by controllers of one target.
+     *
+     * @type {WeakMap&lt;Object3D, KeyboardControlsMovementState>}
+     * @private
+     */
+    static #sharedMovementStates = new WeakMap();
 
     /**
      * Controlled camera instance.
@@ -434,7 +169,7 @@ export class KeyboardControls {
     #camera;
 
     /**
-     * Controlled target object (player).
+     * Scene target moved by keyboard input.
      *
      * @type {Object3D}
      * @private
@@ -442,7 +177,7 @@ export class KeyboardControls {
     #target;
 
     /**
-     * DOM element, that receives pointer input (usually the canvas).
+     * DOM element that receives pointer input.
      *
      * @type {HTMLElement}
      * @private
@@ -450,7 +185,7 @@ export class KeyboardControls {
     #element;
 
     /**
-     * Controls class name for error messages.
+     * Controls class name used in error messages.
      *
      * @type {string}
      * @private
@@ -458,7 +193,7 @@ export class KeyboardControls {
     #controlsName;
 
     /**
-     * Required camera constructor for validation.
+     * Expected camera constructor for instance validation.
      *
      * @type {Function}
      * @private
@@ -466,7 +201,7 @@ export class KeyboardControls {
     #cameraConstructor;
 
     /**
-     * Camera mode value, that enables bobbing.
+     * Camera mode that enables bobbing, or null when bobbing is unavailable.
      *
      * @type {number | null}
      * @private
@@ -474,15 +209,23 @@ export class KeyboardControls {
     #bobbingMode;
 
     /**
-     * Ground Y coordinate for landing.
+     * Error contexts and yaw validation shared by direct calls and frame updates.
      *
-     * @type {number}
+     * @type {KeyboardControlsFrameValidation}
      * @private
      */
-    #groundY;
+    #frameValidation;
 
     /**
-     * Azimuth angle (yaw) in radians.
+     * Immutable, validated movement and camera configuration.
+     *
+     * @type {KeyboardControlsOptions}
+     * @private
+     */
+    #settings;
+
+    /**
+     * Current horizontal camera angle in radians.
      *
      * @type {number}
      * @private
@@ -490,7 +233,7 @@ export class KeyboardControls {
     #azimuthRadians;
 
     /**
-     * Polar angle (pitch) in radians.
+     * Current vertical camera angle in radians.
      *
      * @type {number}
      * @private
@@ -498,135 +241,23 @@ export class KeyboardControls {
     #polarRadians;
 
     /**
-     * Minimum allowed polar angle in radians.
+     * Shared jump and gravity state for the controlled target.
+     *
+     * @type {KeyboardControlsMovementState}
+     * @private
+     */
+    #movementState;
+
+    /**
+     * Current camera bobbing phase in radians.
      *
      * @type {number}
      * @private
      */
-    #minPolarRadians;
+    #bobbingPhase = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE;
 
     /**
-     * Maximum allowed polar angle in radians.
-     *
-     * @type {number}
-     * @private
-     */
-    #maxPolarRadians;
-
-    /**
-     * Rotation speed multiplier.
-     *
-     * @type {number}
-     * @private
-     */
-    #rotationSpeed;
-
-    /**
-     * Base movement speed (walking).
-     *
-     * @type {number}
-     * @private
-     */
-    #moveSpeed;
-
-    /**
-     * Running speed multiplier.
-     *
-     * @type {number}
-     * @private
-     */
-    #runSpeedMultiplier;
-
-    /**
-     * Jump velocity.
-     *
-     * @type {number}
-     * @private
-     */
-    #jumpSpeed;
-
-    /**
-     * Gravity acceleration magnitude.
-     *
-     * @type {number}
-     * @private
-     */
-    #gravity;
-
-    /**
-     * Current vertical velocity.
-     *
-     * @type {number}
-     * @private
-     */
-    #verticalVelocity = INPUT_NONE;
-
-    /**
-     * True when the target is grounded.
-     *
-     * @type {boolean}
-     * @private
-     */
-    #isGrounded = true;
-
-    /**
-     * Camera bobbing height while walking.
-     *
-     * @type {number}
-     * @private
-     */
-    #bobbingAmplitudeWalk;
-
-    /**
-     * Camera bobbing height while running.
-     *
-     * @type {number}
-     * @private
-     */
-    #bobbingAmplitudeRun;
-
-    /**
-     * Camera bobbing angular speed while walking.
-     *
-     * @type {number}
-     * @private
-     */
-    #bobbingFrequencyWalk;
-
-    /**
-     * Camera bobbing angular speed while running.
-     *
-     * @type {number}
-     * @private
-     */
-    #bobbingFrequencyRun;
-
-    /**
-     * Camera pitch bobbing amplitude in radians.
-     *
-     * @type {number}
-     * @private
-     */
-    #bobbingPitchAmplitude;
-
-    /**
-     * Current bobbing phase in radians.
-     *
-     * @type {number}
-     * @private
-     */
-    #bobbingPhase = INPUT_NONE;
-
-    /**
-     * Current camera bobbing offset.
-     *
-     * @type {number}
-     * @private
-     */
-    #bobbingOffset = INPUT_NONE;
-
-    /**
-     * Action states map.
+     * Whether each directional or jump action is pressed.
      *
      * @type {Map&lt;string, boolean>}
      * @private
@@ -634,31 +265,39 @@ export class KeyboardControls {
     #actionStates = new Map();
 
     /**
-     * Captured pointer id used during dragging.
+     * Physical 'Shift' keys held for running, with a single fallback for key-only events.
+     *
+     * @type {Set&lt;string>}
+     * @private
+     */
+    #pressedRunKeys = new Set();
+
+    /**
+     * Identifier of the currently captured pointer, or the reset value.
      *
      * @type {number}
      * @private
      */
-    #capturedPointerId = POINTER_ID_RESET_VALUE;
+    #capturedPointerId = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.POINTER_ID_RESET;
 
     /**
-     * Previous pointer X position in client pixels.
+     * Previous horizontal pointer position in client pixels.
      *
      * @type {number}
      * @private
      */
-    #previousPointerX = INPUT_NONE;
+    #previousPointerX = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE;
 
     /**
-     * Previous pointer Y position in client pixels.
+     * Previous vertical pointer position in client pixels.
      *
      * @type {number}
      * @private
      */
-    #previousPointerY = INPUT_NONE;
+    #previousPointerY = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE;
 
     /**
-     * True when input listeners are enabled.
+     * Whether the controller currently accepts input events.
      *
      * @type {boolean}
      * @private
@@ -666,212 +305,65 @@ export class KeyboardControls {
     #isEnabled = true;
 
     /**
-     * Cached pointerdown handler reference used for `removeEventListener`.
+     * Event callbacks retained so they can be removed using the same references.
      *
-     * @type {function(PointerEvent): void}
+     * @type {KeyboardControlsEventHandlers}
      * @private
      */
-    #onPointerDown;
+    #eventHandlers;
 
     /**
-     * Cached pointermove handler reference used for `removeEventListener`.
+     * True after the controller is permanently disposed.
      *
-     * @type {function(PointerEvent): void}
+     * @type {boolean}
      * @private
      */
-    #onPointerMove;
+    #isDisposed = false;
 
     /**
-     * Cached pointerup handler reference used for `removeEventListener`.
+     * Creates shared controls with keyboard, pointer and movement state handling.
      *
-     * @type {function(PointerEvent): void}
-     * @private
-     */
-    #onPointerUp;
-
-    /**
-     * Cached keydown handler reference used for `removeEventListener`.
-     *
-     * @type {function(KeyboardEvent): void}
-     * @private
-     */
-    #onKeyDown;
-
-    /**
-     * Cached keyup handler reference used for `removeEventListener`.
-     *
-     * @type {function(KeyboardEvent): void}
-     * @private
-     */
-    #onKeyUp;
-
-    /**
-     * Cached contextmenu handler reference used for `removeEventListener`.
-     *
-     * @type {function(MouseEvent): void}
-     * @private
-     */
-    #onContextMenu;
-
-    /**
-     * Cached blur handler reference used for `removeEventListener`.
-     *
-     * @type {function(): void}
-     * @private
-     */
-    #onBlur;
-
-    /**
-     * @param {Camera} camera                                     - Controlled camera.
-     * @param {Object3D} target                                   - Target object, that the camera follows.
-     * @param {HTMLElement} element                               - DOM element, that receives pointer input.
-     * @param {KeyboardControlsOptions} [options]                 - Optional controls configuration.
-     * @param {Object} [config]                                   - Internal configuration for derived controls.
-     * @param {Function} [config.cameraConstructor = Camera]      - Expected camera constructor for validation.
-     * @param {string} [config.controlsName = 'KeyboardControls'] - Controls class name for error messages.
-     * @param {(number|null)} [config.bobbingMode = null]         - Camera mode, that enables bobbing (or null to disable).
+     * @param {Camera} camera                              - Controlled camera.
+     * @param {Object3D} target                            - Target object, that the camera follows.
+     * @param {HTMLElement} element                        - DOM element, that receives pointer input.
+     * @param {KeyboardControlsOptions} [options]          - Optional controls configuration.
+     * @param {KeyboardControlsConstructorConfig} [config] - Configuration for derived controls.
      */
     constructor(camera, target, element, options = {}, config = {}) {
-        if (options === null || typeof options !== 'object' || Array.isArray(options)) {
-            throw new TypeError('`KeyboardControls` expects `options` as a plain object.');
+        const { cameraConstructor, controlsName, bobbingMode } = KeyboardControls.#validateConstructorArguments(
+            camera,
+            target,
+            element,
+            options,
+            config
+        );
+
+        this.#camera            = camera;
+        this.#target            = target;
+        this.#element           = element;
+        this.#controlsName      = controlsName;
+        this.#cameraConstructor = cameraConstructor;
+        this.#bobbingMode       = bobbingMode;
+
+        this.#frameValidation = new.target[KEYBOARD_CONTROLS_SYMBOLS.FRAME_VALIDATION] ?? Object.freeze({
+            rotationContext  : `${controlsName}.updateTargetRotation`,
+            transformContext : `${controlsName}.applyCameraTransform`,
+            isAzimuth        : Number.isFinite
+        });
+
+        this.#configureOptions(options);
+        this.#movementState = KeyboardControls.#acquireMovementState(target, this.#settings.groundY);
+
+        TouchActionClaims.acquire(element);
+        this.#resetInputStates();
+        this.#initializeEventHandlers();
+
+        try {
+            this.#addEventListeners();
+        } catch (error) {
+            this.#releaseSharedResources();
+            throw error;
         }
-
-        const {
-            cameraConstructor = Camera,
-            controlsName      = 'KeyboardControls',
-            bobbingMode       = null
-        } = config;
-
-        if (typeof cameraConstructor !== 'function') {
-            throw new TypeError('`KeyboardControls` expects `cameraConstructor` as a function.');
-        }
-
-        if (typeof controlsName !== 'string' || controlsName.length === 0) {
-            throw new TypeError('`KeyboardControls` expects `controlsName` as a non-empty string.');
-        }
-
-        if (!(camera instanceof cameraConstructor)) {
-            throw new TypeError(`\`${controlsName}\` expects \`camera\` as a \`${cameraConstructor.name}\` instance.`);
-        }
-
-        if (!(target instanceof Object3D)) {
-            throw new TypeError(`\`${controlsName}\` expects \`target\` as an \`Object3D\` instance.`);
-        }
-
-        if (!(element instanceof HTMLElement)) {
-            throw new TypeError(`\`${controlsName}\` expects \`element\` as an \`HTMLElement\`.`);
-        }
-
-        if (bobbingMode !== null &amp;&amp; !Number.isInteger(bobbingMode)) {
-            throw new TypeError('`KeyboardControls` expects `bobbingMode` as an integer or null.');
-        }
-
-        const {
-            groundY                      = DEFAULT_GROUND_Y,
-            azimuthRadians               = DEFAULT_AZIMUTH_RADIANS,
-            polarRadians                 = DEFAULT_POLAR_RADIANS,
-            minPolarRadians              = DEFAULT_MIN_POLAR_RADIANS,
-            maxPolarRadians              = DEFAULT_MAX_POLAR_RADIANS,
-            rotationSpeed                = DEFAULT_ROTATION_SPEED,
-            moveSpeed                    = DEFAULT_MOVE_SPEED,
-            runSpeedMultiplier           = DEFAULT_RUN_SPEED_MULTIPLIER,
-            jumpSpeed                    = DEFAULT_JUMP_SPEED,
-            gravity                      = DEFAULT_GRAVITY_ACCELERATION,
-            bobbingAmplitudeWalk         = DEFAULT_BOBBING_AMPLITUDE_WALK,
-            bobbingAmplitudeRun          = DEFAULT_BOBBING_AMPLITUDE_RUN,
-            bobbingFrequencyWalk         = DEFAULT_BOBBING_FREQUENCY_WALK,
-            bobbingFrequencyRun          = DEFAULT_BOBBING_FREQUENCY_RUN,
-            bobbingPitchAmplitudeRadians = DEFAULT_BOBBING_PITCH_AMPLITUDE_RADIANS
-        } = options;
-
-        if (typeof groundY !== 'number') {
-            throw new TypeError(`\`${controlsName}\` expects \`groundY\` as a number.`);
-        }
-
-        if (typeof azimuthRadians !== 'number' || typeof polarRadians !== 'number') {
-            throw new TypeError(`\`${controlsName}\` expects \`azimuthRadians\` and \`polarRadians\` as numbers.`);
-        }
-
-        if (typeof minPolarRadians !== 'number' || typeof maxPolarRadians !== 'number') {
-            throw new TypeError(`\`${controlsName}\` expects \`minPolarRadians\` and \`maxPolarRadians\` as numbers.`);
-        }
-
-        if (minPolarRadians > maxPolarRadians) {
-            throw new RangeError(`\`${controlsName}\` expects \`minPolarRadians\` to be &lt;= \`maxPolarRadians\`.`);
-        }
-
-        if (typeof rotationSpeed !== 'number' || rotationSpeed &lt;= MINIMUM_POSITIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`rotationSpeed\` as a positive number.`);
-        }
-
-        if (typeof moveSpeed !== 'number' || moveSpeed &lt;= MINIMUM_POSITIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`moveSpeed\` as a positive number.`);
-        }
-
-        if (typeof runSpeedMultiplier !== 'number' || runSpeedMultiplier &lt;= MINIMUM_POSITIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`runSpeedMultiplier\` as a positive number.`);
-        }
-
-        if (typeof jumpSpeed !== 'number' || jumpSpeed &lt;= MINIMUM_POSITIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`jumpSpeed\` as a positive number.`);
-        }
-
-        if (typeof gravity !== 'number' || gravity &lt;= MINIMUM_POSITIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`gravity\` as a positive number.`);
-        }
-
-        if (typeof bobbingAmplitudeWalk !== 'number' || bobbingAmplitudeWalk &lt; MINIMUM_NON_NEGATIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`bobbingAmplitudeWalk\` as a non-negative number.`);
-        }
-
-        if (typeof bobbingAmplitudeRun !== 'number' || bobbingAmplitudeRun &lt; MINIMUM_NON_NEGATIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`bobbingAmplitudeRun\` as a non-negative number.`);
-        }
-
-        if (typeof bobbingFrequencyWalk !== 'number' || bobbingFrequencyWalk &lt;= MINIMUM_POSITIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`bobbingFrequencyWalk\` as a positive number.`);
-        }
-
-        if (typeof bobbingFrequencyRun !== 'number' || bobbingFrequencyRun &lt;= MINIMUM_POSITIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`bobbingFrequencyRun\` as a positive number.`);
-        }
-
-        if (typeof bobbingPitchAmplitudeRadians !== 'number' || bobbingPitchAmplitudeRadians &lt; MINIMUM_NON_NEGATIVE_VALUE) {
-            throw new RangeError(`\`${controlsName}\` expects \`bobbingPitchAmplitudeRadians\` as a non-negative number.`);
-        }
-
-        this.#camera                 = camera;
-        this.#target                 = target;
-        this.#element                = element;
-        this.#controlsName           = controlsName;
-        this.#cameraConstructor      = cameraConstructor;
-        this.#bobbingMode            = bobbingMode;
-        this.#groundY                = groundY;
-        this.#azimuthRadians         = azimuthRadians;
-        this.#polarRadians           = KeyboardControls.#clamp(polarRadians, minPolarRadians, maxPolarRadians);
-        this.#minPolarRadians        = minPolarRadians;
-        this.#maxPolarRadians        = maxPolarRadians;
-        this.#rotationSpeed          = rotationSpeed;
-        this.#moveSpeed              = moveSpeed;
-        this.#runSpeedMultiplier     = runSpeedMultiplier;
-        this.#jumpSpeed              = jumpSpeed;
-        this.#gravity                = gravity;
-        this.#bobbingAmplitudeWalk   = bobbingAmplitudeWalk;
-        this.#bobbingAmplitudeRun    = bobbingAmplitudeRun;
-        this.#bobbingFrequencyWalk   = bobbingFrequencyWalk;
-        this.#bobbingFrequencyRun    = bobbingFrequencyRun;
-        this.#bobbingPitchAmplitude  = bobbingPitchAmplitudeRadians;
-
-        this.#element.style.touchAction = TOUCH_ACTION_NONE;
-        this.#initActionStates();
-        this.#onPointerDown = (event) => this.#handlePointerDown(event);
-        this.#onPointerMove = (event) => this.#handlePointerMove(event);
-        this.#onPointerUp   = (event) => this.#handlePointerUp(event);
-        this.#onKeyDown     = (event) => this.#handleKeyDown(event);
-        this.#onKeyUp       = (event) => this.#handleKeyUp(event);
-        this.#onContextMenu = (event) => event.preventDefault();
-        this.#onBlur        = ()      => this.#resetInputStates();
-        this.#addEventListeners();
     }
 
     /**
@@ -880,8 +372,15 @@ export class KeyboardControls {
      * @param {number} deltaSeconds - Time delta in seconds.
      */
     update(deltaSeconds) {
-        if (typeof deltaSeconds !== 'number' || Number.isFinite(deltaSeconds) !== true) {
-            throw new TypeError(`\`${this.#controlsName}.update\` expects \`deltaSeconds\` as a finite number.`);
+        this.#assertNotDisposed();
+
+        if (!Number.isFinite(deltaSeconds)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.FINITE_DELTA(this.#controlsName));
+        }
+
+        if (deltaSeconds &lt; KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE) {
+            const message = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.NON_NEGATIVE_DELTA(this.#controlsName);
+            throw new RangeError(message);
         }
 
         const movement = this.#computeMovement(deltaSeconds);
@@ -897,23 +396,25 @@ export class KeyboardControls {
      * @param {boolean} enabled - True to enable input, false to disable.
      */
     setEnabled(enabled) {
-        if (typeof enabled !== 'boolean') {
-            throw new TypeError(`\`${this.#controlsName}.setEnabled\` expects \`enabled\` as a boolean.`);
+        this.#assertNotDisposed();
+
+        if (typeof enabled !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.ENABLED_TYPE(this.#controlsName));
         }
 
         if (this.#isEnabled === enabled) {
             return;
         }
 
-        this.#isEnabled = enabled;
-
         if (enabled) {
             this.#addEventListeners();
+            this.#isEnabled = true;
             return;
         }
 
+        this.#isEnabled = false;
+        this.#releasePointerCapture();
         this.#removeEventListeners();
-        this.#capturedPointerId = POINTER_ID_RESET_VALUE;
         this.#resetInputStates();
     }
 
@@ -923,8 +424,15 @@ export class KeyboardControls {
      * @param {Camera} camera - New controlled camera instance.
      */
     setCamera(camera) {
+        this.#assertNotDisposed();
+
         if (!(camera instanceof this.#cameraConstructor)) {
-            throw new TypeError(`\`${this.#controlsName}.setCamera\` expects a \`${this.#cameraConstructor.name}\` instance.`);
+            const message = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.SET_CAMERA_TYPE(
+                this.#controlsName,
+                this.#cameraConstructor.name
+            );
+
+            throw new TypeError(message);
         }
 
         this.#camera = camera;
@@ -936,21 +444,35 @@ export class KeyboardControls {
      * @param {Object3D} target - New target object.
      */
     setTarget(target) {
+        this.#assertNotDisposed();
+
         if (!(target instanceof Object3D)) {
-            throw new TypeError(`\`${this.#controlsName}.setTarget\` expects an \`Object3D\` instance.`);
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.SET_TARGET_TYPE(this.#controlsName));
         }
 
-        this.#target = target;
+        if (this.#target === target) {
+            return;
+        }
+
+        KeyboardControls.#releaseMovementState(this.#target);
+        this.#movementState = KeyboardControls.#acquireMovementState(target, this.#settings.groundY);
+        this.#target        = target;
     }
 
     /**
      * Disposes the controller by removing all event listeners.
      */
     dispose() {
+        if (this.#isDisposed) {
+            return;
+        }
+
+        this.#releasePointerCapture();
         this.#removeEventListeners();
-        this.#capturedPointerId = POINTER_ID_RESET_VALUE;
         this.#resetInputStates();
-        this.#isEnabled = false;
+        this.#releaseSharedResources();
+        this.#isEnabled  = false;
+        this.#isDisposed = true;
     }
 
     /**
@@ -961,16 +483,30 @@ export class KeyboardControls {
      * @param {number} azimuthRadians - Current yaw angle in radians.
      */
     updateTargetRotation(target, movement, azimuthRadians) {
+        const errors = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS;
+
         if (!(target instanceof Object3D)) {
-            throw new TypeError(`\`${this.#controlsName}.updateTargetRotation\` expects \`target\` as an \`Object3D\` instance.`);
+            throw new TypeError(errors.TARGET_ROTATION_TYPE(this.#controlsName));
         }
 
-        KeyboardControls.assertMovementData(movement, `${this.#controlsName}.updateTargetRotation`);
+        KeyboardControls.assertMovementData(movement, this.#frameValidation.rotationContext);
 
-        if (typeof azimuthRadians !== 'number') {
-            throw new TypeError(`\`${this.#controlsName}.updateTargetRotation\` expects \`azimuthRadians\` as a number.`);
+        if (!this.#frameValidation.isAzimuth(azimuthRadians)) {
+            throw new TypeError(errors.TARGET_ROTATION_ANGLE(this.#controlsName));
         }
+
+        this[KEYBOARD_CONTROLS_SYMBOLS.APPLY_TARGET_ROTATION](target, movement, azimuthRadians);
     }
+
+    /**
+     * Leaves the target facing its current direction unless the view supplies a rotation (hook method pattern).
+     *
+     * @param {Object3D} target       - Controlled target.
+     * @param {MovementData} movement - Validated movement data.
+     * @param {number} azimuthRadians - Current yaw angle in radians.
+     * @protected
+     */
+    [KEYBOARD_CONTROLS_SYMBOLS.APPLY_TARGET_ROTATION]() { }
 
     /**
      * Applies camera transforms for the active camera type.
@@ -981,60 +517,375 @@ export class KeyboardControls {
      * @param {Object3D} target         - Controlled target.
      */
     applyCameraTransform(movement, cameraState, camera, target) {
-        KeyboardControls.assertMovementData(movement   , `${this.#controlsName}.applyCameraTransform`);
-        KeyboardControls.assertCameraState(cameraState , `${this.#controlsName}.applyCameraTransform`);
+        const errors  = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS;
+        const context = this.#frameValidation.transformContext;
+        KeyboardControls.assertMovementData(movement, context);
+        KeyboardControls.assertCameraState(cameraState, context);
 
         if (!(camera instanceof this.#cameraConstructor)) {
-            throw new TypeError(`\`${this.#controlsName}.applyCameraTransform\` expects \`camera\` as a \`${this.#cameraConstructor.name}\` instance.`);
+            const cameraName = this.#frameValidation.cameraName ?? this.#cameraConstructor.name;
+            const message    = errors.TRANSFORM_CAMERA_TYPE(this.#controlsName, cameraName);
+            throw new TypeError(message);
         }
 
         if (!(target instanceof Object3D)) {
-            throw new TypeError(`\`${this.#controlsName}.applyCameraTransform\` expects \`target\` as an \`Object3D\` instance.`);
+            throw new TypeError(errors.TRANSFORM_TARGET_TYPE(this.#controlsName));
         }
 
-        throw new Error('`KeyboardControls.applyCameraTransform` must be implemented in a derived class.');
+        this[KEYBOARD_CONTROLS_SYMBOLS.APPLY_CAMERA_POSITION](cameraState, camera, target);
+
+        camera.rotation.set(
+            cameraState.polarRadians + cameraState.bobbingPitch,
+            cameraState.azimuthRadians,
+            MATH_COMMON_VALUES.ZERO
+        );
     }
 
     /**
-     * Initializes action state registry.
+     * Positions the camera before its rotation is applied.
+     *
+     * @param {CameraState} cameraState - Validated angles and bobbing offsets.
+     * @param {Camera} camera           - Controlled camera.
+     * @param {Object3D} target         - Controlled target.
+     * @throws {Error}                  - When the view does not implement camera positioning.
+     * @abstract
+     * @protected
+     */
+    [KEYBOARD_CONTROLS_SYMBOLS.APPLY_CAMERA_POSITION]() {
+        throw new Error(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.ABSTRACT_TRANSFORM);
+    }
+
+    /**
+     * Checks scene arguments before reading view-specific options.
+     * The base constructor rechecks the supplied objects after any user-defined option getters have run.
+     *
+     * @param {Camera} camera                            - Controlled camera.
+     * @param {Object3D} target                          - Controlled target.
+     * @param {HTMLElement} element                      - Input element.
+     * @param {KeyboardControlsOptions} options          - User configuration.
+     * @param {KeyboardControlsConstructorConfig} config - Camera and controls settings.
+     * @param {string} cameraName                        - Camera type used in view-specific diagnostics.
+     * @throws {TypeError}                               - For invalid controller arguments.
+     * @protected
+     */
+    static assertPersonArguments(camera, target, element, options, config, cameraName) {
+        const { cameraConstructor, controlsName } = config;
+        KeyboardControls.#assertOptions(options, controlsName);
+        KeyboardControls.#assertSceneArguments(camera, target, element, cameraConstructor, controlsName, cameraName);
+    }
+
+    /**
+     * Checks the options container before reading the configuration or any numeric fields.
+     *
+     * @param {KeyboardControlsOptions} options - User configuration.
+     * @param {string} [controlsName]           - Person controller name for view-specific diagnostics.
+     * @private
+     */
+    static #assertOptions(options, controlsName) {
+        if (options === null || typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(options)) {
+            const errors  = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS;
+            const message = controlsName === undefined ? errors.OPTIONS_TYPE : errors.PERSON_OPTIONS_TYPE(controlsName);
+            throw new TypeError(message);
+        }
+    }
+
+    /**
+     * Validates the controlled objects in the order used by all keyboard controllers.
+     *
+     * @param {Camera} camera              - Controlled camera.
+     * @param {Object3D} target            - Controlled target.
+     * @param {HTMLElement} element        - Input element.
+     * @param {Function} cameraConstructor - Expected camera constructor.
+     * @param {string} controlsName        - Error context.
+     * @param {string} [cameraName]        - Camera name for the initial person controls check.
+     * @private
+     */
+    static #assertSceneArguments(camera, target, element, cameraConstructor, controlsName, cameraName) {
+        if (!(camera instanceof cameraConstructor)) {
+            const message = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.CAMERA_TYPE(
+                controlsName,
+                cameraName ?? cameraConstructor.name
+            );
+
+            throw new TypeError(message);
+        }
+
+        if (!(target instanceof Object3D)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.TARGET_TYPE(controlsName));
+        }
+
+        if (!(element instanceof HTMLElement)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.ELEMENT_TYPE(controlsName));
+        }
+    }
+
+    /**
+     * Validates constructor arguments before registering global event handlers.
+     *
+     * @param {Camera} camera                            - Controlled camera.
+     * @param {Object3D} target                          - Target object.
+     * @param {HTMLElement} element                      - Input element.
+     * @param {KeyboardControlsOptions} options          - User configuration.
+     * @param {KeyboardControlsConstructorConfig} config - Configuration for derived controls.
+     * @returns {KeyboardControlsResolvedConfig}         - Validated camera and controls configuration.
+     * @private
+     */
+    static #validateConstructorArguments(camera, target, element, options, config) {
+        KeyboardControls.#assertOptions(options);
+
+        const {
+            cameraConstructor = Camera,
+            controlsName      = KeyboardControlsConstants.KEYBOARD_CONTROLS_CONFIG.DEFAULT_NAME,
+            bobbingMode       = null
+        } = config;
+
+        if (typeof cameraConstructor !== ECMASCRIPT_TYPEOF_RESULTS.FUNCTION) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.CAMERA_CONSTRUCTOR_TYPE);
+        }
+
+        if (typeof controlsName !== ECMASCRIPT_TYPEOF_RESULTS.STRING || controlsName.length === MATH_COMMON_VALUES.ZERO) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.CONTROLS_NAME_TYPE);
+        }
+
+        KeyboardControls.#assertSceneArguments(camera, target, element, cameraConstructor, controlsName);
+
+        if (bobbingMode !== null &amp;&amp; !Number.isInteger(bobbingMode)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.BOBBING_MODE_TYPE);
+        }
+
+        return {
+            cameraConstructor,
+            controlsName,
+            bobbingMode
+        };
+    }
+
+    /**
+     * Applies defaults and validates the camera and movement configuration.
+     *
+     * @param {KeyboardControlsOptions} options - User configuration.
+     * @private
+     */
+    #configureOptions(options) {
+        const defaults = KeyboardControlsConstants.KEYBOARD_CONTROLS_OPTION_DEFAULTS;
+        const resolved = {};
+
+        for (const [optionName, defaultValue] of Object.entries(defaults)) {
+            const optionValue = options[optionName];
+            resolved[optionName] = optionValue === undefined ? defaultValue : optionValue;
+        }
+
+        KeyboardControls.#validateResolvedOptions(resolved, this.#controlsName);
+
+        this.#settings       = Object.freeze(resolved);
+        this.#azimuthRadians = resolved.azimuthRadians;
+        this.#polarRadians   = KeyboardControls.#clamp(
+            resolved.polarRadians,
+            resolved.minPolarRadians,
+            resolved.maxPolarRadians
+        );
+    }
+
+    /**
+     * Keeps validation in one place while preserving the public error contract.
+     *
+     * @param {KeyboardControlsOptions} options - Options with defaults applied.
+     * @param {string} controlsName             - Error context.
+     * @private
+     */
+    static #validateResolvedOptions(options, controlsName) {
+        const errors = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS;
+
+        if (!Number.isFinite(options.groundY)) {
+            throw new TypeError(errors.NUMBER(controlsName, 'groundY'));
+        }
+
+        if (!Number.isFinite(options.azimuthRadians) || !Number.isFinite(options.polarRadians)) {
+            throw new TypeError(errors.NUMBER_PAIR(controlsName, 'azimuthRadians', 'polarRadians'));
+        }
+
+        if (!Number.isFinite(options.minPolarRadians) || !Number.isFinite(options.maxPolarRadians)) {
+            throw new TypeError(errors.NUMBER_PAIR(controlsName, 'minPolarRadians', 'maxPolarRadians'));
+        }
+
+        if (options.minPolarRadians > options.maxPolarRadians) {
+            throw new RangeError(errors.POLAR_RANGE(controlsName));
+        }
+
+        const rules = KeyboardControlsConstants.KEYBOARD_CONTROLS_OPTION_BOUND_RULES;
+
+        for (const { fields, allowZero } of rules) {
+            KeyboardControls.#validateBoundedOptions(options, fields, controlsName, allowZero);
+        }
+    }
+
+    /**
+     * Validates numeric option groups with a shared lower-bound rule.
+     *
+     * @param {KeyboardControlsOptions} options - Resolved options.
+     * @param {string[]} fields                 - Names of numeric options.
+     * @param {string} controlsName             - Error context.
+     * @param {boolean} allowZero               - Whether zero is permitted.
+     * @private
+     */
+    static #validateBoundedOptions(options, fields, controlsName, allowZero) {
+        const errors = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS;
+
+        for (const field of fields) {
+            const value        = options[field];
+            const isOutOfRange = allowZero
+                ? value &lt; MATH_COMMON_VALUES.ZERO
+                : value &lt;= MATH_COMMON_VALUES.ZERO;
+
+            if (!Number.isFinite(value) || isOutOfRange) {
+                const message = allowZero
+                    ? errors.NON_NEGATIVE(controlsName, field)
+                    : errors.POSITIVE(controlsName, field);
+
+                throw new RangeError(message);
+            }
+        }
+    }
+
+    /**
+     * Reuses the same callback references for both event registration and removal.
      *
      * @private
      */
-    #initActionStates() {
-        const actionValues = Object.values(ACTIONS);
+    #initializeEventHandlers() {
+        this.#eventHandlers = Object.freeze({
+            pointerDown        : (event) => this.#handlePointerDown(event),
+            pointerMove        : (event) => this.#handlePointerMove(event),
+            pointerEnd         : (event) => this.#handlePointerEnd(event),
+            lostPointerCapture : (event) => this.#handleLostPointerCapture(event),
+            keyDown            : (event) => this.#handleKeyDown(event),
+            keyUp              : (event) => this.#handleKeyUp(event),
+            contextMenu        : (event) => event.preventDefault(),
+            blur               : () => this.#handleBlur()
+        });
+    }
 
-        for (let index = LOOP_START_INDEX; index &lt; actionValues.length; index += LOOP_INDEX_INCREMENT) {
-            this.#actionStates.set(actionValues[index], false);
+    /**
+     * Releases pointer capture and clears held keys when the window loses focus.
+     *
+     * @private
+     */
+    #handleBlur() {
+        this.#releasePointerCapture();
+        this.#resetInputStates();
+    }
+
+    /**
+     * Ensures a disposed controller cannot be reactivated.
+     *
+     * @private
+     */
+    #assertNotDisposed() {
+        if (this.#isDisposed) {
+            throw new Error(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.DISPOSED(this.#controlsName));
         }
     }
 
     /**
-     * Clears all action states.
+     * Shares physics between controllers attached to the same target.
+     *
+     * @param {Object3D} target                 - Controlled target.
+     * @param {number} groundY                  - Ground height.
+     * @returns {KeyboardControlsMovementState} - Shared state.
+     * @private
+     */
+    static #acquireMovementState(target, groundY) {
+        let state = KeyboardControls.#sharedMovementStates.get(target);
+
+        if (!state) {
+            state = {
+                verticalVelocity : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE,
+                isGrounded       : target.position.y &lt;= groundY,
+                references       : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE
+            };
+
+            KeyboardControls.#sharedMovementStates.set(target, state);
+        }
+
+        state.references += MATH_COMMON_VALUES.UNIT;
+        return state;
+    }
+
+    /**
+     * Releases a shared movement state when a controller stops using its target.
+     *
+     * @param {Object3D} target - Target that is no longer controlled.
+     * @private
+     */
+    static #releaseMovementState(target) {
+        const state = KeyboardControls.#sharedMovementStates.get(target);
+        state.references -= MATH_COMMON_VALUES.UNIT;
+
+        if (state.references === KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE) {
+            KeyboardControls.#sharedMovementStates.delete(target);
+        }
+    }
+
+    /**
+     * Ignores movement shortcuts while the user is editing text.
+     *
+     * @param {EventTarget | null} target - Keyboard event target.
+     * @returns {boolean}                 - Whether the target accepts text input.
+     * @private
+     */
+    static #isEditableTarget(target) {
+        if (!target || typeof target !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT) {
+            return false;
+        }
+
+        return target.isContentEditable === true
+            || target.tagName === KeyboardControlsConstants.KEYBOARD_CONTROLS_DOM.INPUT
+            || target.tagName === KeyboardControlsConstants.KEYBOARD_CONTROLS_DOM.TEXTAREA
+            || target.tagName === KeyboardControlsConstants.KEYBOARD_CONTROLS_DOM.SELECT;
+    }
+
+    /**
+     * True when the run action is currently held.
+     *
+     * @returns {boolean}
+     * @private
+     */
+    get #isRunning() {
+        return this.#pressedRunKeys.size > MATH_COMMON_VALUES.ZERO;
+    }
+
+    /**
+     * Initializes or clears the state of every supported input action.
      *
      * @private
      */
     #resetInputStates() {
-        const entries = this.#actionStates.entries();
-
-        for (const [action] of entries) {
-            this.#actionStates.set(action, false);
-        }
+        this.#actionStates.clear();
+        this.#pressedRunKeys.clear();
     }
 
     /**
-     * Adds input event listeners.
+     * Releases this controller's claims on the target and the input element.
+     *
+     * @private
+     */
+    #releaseSharedResources() {
+        KeyboardControls.#releaseMovementState(this.#target);
+        TouchActionClaims.release(this.#element);
+    }
+
+    /**
+     * Removes partially registered handlers if input registration fails.
      *
      * @private
      */
     #addEventListeners() {
-        this.#element.addEventListener(EVENT_POINTERDOWN, this.#onPointerDown);
-        window.addEventListener(EVENT_POINTERMOVE, this.#onPointerMove);
-        window.addEventListener(EVENT_POINTERUP, this.#onPointerUp);
-        window.addEventListener(EVENT_KEYDOWN, this.#onKeyDown);
-        window.addEventListener(EVENT_KEYUP, this.#onKeyUp);
-
-        this.#element.addEventListener(EVENT_CONTEXT_MENU, this.#onContextMenu);
-        window.addEventListener(EVENT_WINDOW_BLUR, this.#onBlur);
+        try {
+            this.#updateEventListeners(KeyboardControlsConstants.KEYBOARD_CONTROLS_LISTENER_METHODS.ADD);
+        } catch (error) {
+            this.#removeEventListeners();
+            throw error;
+        }
     }
 
     /**
@@ -1043,40 +894,97 @@ export class KeyboardControls {
      * @private
      */
     #removeEventListeners() {
-        this.#element.removeEventListener(EVENT_POINTERDOWN, this.#onPointerDown);
-        window.removeEventListener(EVENT_POINTERMOVE, this.#onPointerMove);
-        window.removeEventListener(EVENT_POINTERUP, this.#onPointerUp);
-        window.removeEventListener(EVENT_KEYDOWN, this.#onKeyDown);
-        window.removeEventListener(EVENT_KEYUP, this.#onKeyUp);
+        this.#updateEventListeners(KeyboardControlsConstants.KEYBOARD_CONTROLS_LISTENER_METHODS.REMOVE);
+    }
 
-        this.#element.removeEventListener(EVENT_CONTEXT_MENU, this.#onContextMenu);
-        window.removeEventListener(EVENT_WINDOW_BLUR, this.#onBlur);
+    /**
+     * Registers or removes exactly the same set of handlers.
+     *
+     * @param {string} method - `EventTarget` listener method.
+     * @private
+     */
+    #updateEventListeners(method) {
+        const events  = KeyboardControlsConstants.KEYBOARD_CONTROLS_EVENTS;
+        const element = this.#element;
+
+        element[method](events.POINTER_DOWN         , this.#eventHandlers.pointerDown);
+        window[method](events.POINTER_MOVE          , this.#eventHandlers.pointerMove);
+        window[method](events.POINTER_UP            , this.#eventHandlers.pointerEnd);
+        window[method](events.POINTER_CANCEL        , this.#eventHandlers.pointerEnd);
+        element[method](events.LOST_POINTER_CAPTURE , this.#eventHandlers.lostPointerCapture);
+        window[method](events.KEY_DOWN              , this.#eventHandlers.keyDown);
+        window[method](events.KEY_UP                , this.#eventHandlers.keyUp);
+        element[method](events.CONTEXT_MENU         , this.#eventHandlers.contextMenu);
+        window[method](events.WINDOW_BLUR           , this.#eventHandlers.blur);
     }
 
     /**
      * Computes movement intent from the current action states.
      *
      * @param {number} deltaSeconds - Time delta in seconds.
-     * @returns {MovementData}
+     * @returns {MovementData}      - Movement offsets, activity and frame speed.
      * @private
      */
     #computeMovement(deltaSeconds) {
-        const forwardInput = this.#getActionValue(ACTIONS.FORWARD, ACTIONS.BACKWARD);
-        const rightInput   = this.#getActionValue(ACTIONS.RIGHT, ACTIONS.LEFT);
+        const actions      = KeyboardControlsConstants.KEYBOARD_CONTROLS_ACTIONS;
+        const forwardInput = this.#getActionValue(actions.FORWARD, actions.BACKWARD);
+        const rightInput   = this.#getActionValue(actions.RIGHT, actions.LEFT);
         const inputLength  = Math.hypot(forwardInput, rightInput);
-        const isMoving     = inputLength > INPUT_EPSILON;
-        const speedScale   = this.#actionStates.get(ACTIONS.RUN) ? this.#runSpeedMultiplier : SPEED_SCALE_DEFAULT;
-        const speed        = this.#moveSpeed * speedScale * deltaSeconds;
+        const isMoving     = inputLength > KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.INPUT_EPSILON;
+        const speed        = this.#getFrameMovementSpeed(deltaSeconds);
 
         if (!isMoving) {
             return {
-                moveX    : INPUT_NONE,
-                moveZ    : INPUT_NONE,
-                isMoving : false,
-                speed    : speed
+                moveX : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE,
+                moveZ : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE,
+                isMoving,
+                speed
             };
         }
 
+        const { moveX, moveZ } = this.#computeWorldMovement(forwardInput, rightInput, inputLength, speed);
+
+        return {
+            moveX,
+            moveZ,
+            isMoving,
+            speed
+        };
+    }
+
+    /**
+     * Returns frame distance, including the running multiplier when active.
+     *
+     * @param {number} deltaSeconds - Frame duration.
+     * @returns {number}            - Frame movement distance.
+     * @private
+     */
+    #getFrameMovementSpeed(deltaSeconds) {
+        const speedScale = this.#isRunning
+            ? this.#settings.runSpeedMultiplier
+            : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.DEFAULT_SPEED_SCALE;
+
+        const speed = this.#settings.moveSpeed * speedScale * deltaSeconds;
+
+        if (!Number.isFinite(speed)) {
+            const message = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.FINITE_MOVEMENT(this.#controlsName);
+            throw new RangeError(message);
+        }
+
+        return speed;
+    }
+
+    /**
+     * Rotates normalized input from camera-local into world space.
+     *
+     * @param {number} forwardInput             - Forward movement intent.
+     * @param {number} rightInput               - Lateral movement intent.
+     * @param {number} inputLength              - Combined input length.
+     * @param {number} speed                    - Distance to move this frame.
+     * @returns {KeyboardControlsWorldMovement} - World movement offsets.
+     * @private
+     */
+    #computeWorldMovement(forwardInput, rightInput, inputLength, speed) {
         const normalizedForward = forwardInput / inputLength;
         const normalizedRight   = rightInput / inputLength;
         const yawSin            = Math.sin(this.#azimuthRadians);
@@ -1085,14 +993,10 @@ export class KeyboardControls {
         const forwardZ          = -yawCos;
         const rightX            = yawCos;
         const rightZ            = -yawSin;
-        const moveX             = (forwardX * normalizedForward + rightX * normalizedRight) * speed;
-        const moveZ             = (forwardZ * normalizedForward + rightZ * normalizedRight) * speed;
 
         return {
-            moveX,
-            moveZ,
-            isMoving : true,
-            speed    : speed
+            moveX : (forwardX * normalizedForward + rightX * normalizedRight) * speed,
+            moveZ : (forwardZ * normalizedForward + rightZ * normalizedRight) * speed
         };
     }
 
@@ -1105,72 +1009,127 @@ export class KeyboardControls {
      */
     #applyMovement(movement, deltaSeconds) {
         KeyboardControls.assertMovementData(movement, `${this.#controlsName}.#applyMovement`);
+        this.#applyHorizontalMovement(movement);
+        this.#applyVerticalMovement(deltaSeconds);
+    }
 
-        if (typeof deltaSeconds !== 'number' || Number.isFinite(deltaSeconds) !== true) {
-            throw new TypeError(`\`${this.#controlsName}.#applyMovement\` expects \`deltaSeconds\` as a finite number.`);
-        }
+    /**
+     * Updates the target position and facing direction on the ground plane.
+     *
+     * @param {MovementData} movement - Movement data.
+     * @private
+     */
+    #applyHorizontalMovement(movement) {
+        const position = this.#target.position;
+        position.x += movement.moveX;
+        position.z += movement.moveZ;
 
-        const targetPosition = this.#target.position;
-        targetPosition.x += movement.moveX;
-        targetPosition.z += movement.moveZ;
         this.updateTargetRotation(this.#target, movement, this.#azimuthRadians);
+    }
 
-        if (this.#actionStates.get(ACTIONS.JUMP) &amp;&amp; this.#isGrounded) {
-            this.#verticalVelocity = this.#jumpSpeed;
-            this.#isGrounded = false;
+    /**
+     * Aligns a grounded target with the floor before jumping or applying gravity.
+     *
+     * @param {number} deltaSeconds - Frame duration.
+     * @private
+     */
+    #applyVerticalMovement(deltaSeconds) {
+        const movementState = this.#movementState;
+        const position      = this.#target.position;
+        const groundY       = this.#settings.groundY;
+
+        if (movementState.isGrounded) {
+            if (position.y &lt; groundY) {
+                position.y = groundY;
+            } else if (position.y > groundY) {
+                movementState.isGrounded = false;
+            }
         }
 
-        if (!this.#isGrounded) {
-            this.#verticalVelocity -= this.#gravity * deltaSeconds;
-            targetPosition.y += this.#verticalVelocity * deltaSeconds;
+        const isJumpPressed = this.#actionStates.get(KeyboardControlsConstants.KEYBOARD_CONTROLS_ACTIONS.JUMP);
 
-            if (targetPosition.y &lt;= this.#groundY) {
-                targetPosition.y       = this.#groundY;
-                this.#verticalVelocity = INPUT_NONE;
-                this.#isGrounded       = true;
-            }
+        if (isJumpPressed &amp;&amp; movementState.isGrounded) {
+            movementState.verticalVelocity = this.#settings.jumpSpeed;
+            movementState.isGrounded       = false;
+        }
+
+        if (!movementState.isGrounded) {
+            this.#advanceVerticalMovement(deltaSeconds);
         }
     }
 
     /**
-     * Computes bobbing offsets and pitch for the current frame.
+     * Integrates gravity and lands the shared target when it reaches the ground.
      *
-     * @param {number} deltaSeconds - Time delta in seconds.
-     * @param {boolean} isMoving    - True when target is moving.
-     * @returns {CameraState}
+     * @param {number} deltaSeconds - Frame duration.
+     * @private
+     */
+    #advanceVerticalMovement(deltaSeconds) {
+        const movementState = this.#movementState;
+        const position      = this.#target.position;
+
+        movementState.verticalVelocity -= this.#settings.gravity * deltaSeconds;
+        position.y += movementState.verticalVelocity * deltaSeconds;
+
+        if (position.y &lt;= this.#settings.groundY) {
+            position.y                     = this.#settings.groundY;
+            movementState.verticalVelocity = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE;
+            movementState.isGrounded       = true;
+        }
+    }
+
+    /**
+     * Computes camera bobbing for the current frame.
+     *
+     * @param {number} deltaSeconds - Frame duration.
+     * @param {boolean} isMoving    - True when the character moves.
+     * @returns {CameraState}       - Current camera angles and bobbing offsets.
      * @private
      */
     #computeCameraState(deltaSeconds, isMoving) {
-        if (typeof deltaSeconds !== 'number' || Number.isFinite(deltaSeconds) !== true) {
-            throw new TypeError(`\`${this.#controlsName}.#computeCameraState\` expects \`deltaSeconds\` as a finite number.`);
-        }
-
-        if (typeof isMoving !== 'boolean') {
-            throw new TypeError(`\`${this.#controlsName}.#computeCameraState\` expects \`isMoving\` as a boolean.`);
-        }
-
-        let bobbingOffset = INPUT_NONE;
-        let bobbingPitch  = INPUT_NONE;
-
-        if (this.#bobbingMode !== null &amp;&amp; this.#camera.mode === this.#bobbingMode &amp;&amp; isMoving) {
-            const isRunning = this.#actionStates.get(ACTIONS.RUN);
-            const frequency = isRunning ? this.#bobbingFrequencyRun : this.#bobbingFrequencyWalk;
-            const amplitude = isRunning ? this.#bobbingAmplitudeRun : this.#bobbingAmplitudeWalk;
-
-            this.#bobbingPhase  += frequency * deltaSeconds;
-            this.#bobbingOffset  = Math.sin(this.#bobbingPhase) * amplitude;
-            bobbingOffset        = this.#bobbingOffset;
-            bobbingPitch         = Math.sin(this.#bobbingPhase) * this.#bobbingPitchAmplitude;
-        } else {
-            this.#bobbingPhase  = INPUT_NONE;
-            this.#bobbingOffset = INPUT_NONE;
-        }
+        const { bobbingOffset, bobbingPitch } = this.#computeBobbing(deltaSeconds, isMoving);
 
         return {
             azimuthRadians : this.#azimuthRadians,
             polarRadians   : this.#polarRadians,
             bobbingOffset,
             bobbingPitch
+        };
+    }
+
+    /**
+     * Advances the bobbing phase only when the camera requests it.
+     *
+     * @param {number} deltaSeconds           - Frame duration.
+     * @param {boolean} isMoving              - Whether any movement is active.
+     * @returns {KeyboardControlsBobbingData} - Camera bobbing offsets.
+     * @private
+     */
+    #computeBobbing(deltaSeconds, isMoving) {
+        if (this.#bobbingMode === null || this.#camera.mode !== this.#bobbingMode || !isMoving) {
+            this.#bobbingPhase = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE;
+
+            return {
+                bobbingOffset : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE,
+                bobbingPitch  : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE
+            };
+        }
+
+        const isRunning = this.#isRunning;
+        const frequency = isRunning
+            ? this.#settings.bobbingFrequencyRun
+            : this.#settings.bobbingFrequencyWalk;
+
+        const amplitude = isRunning
+            ? this.#settings.bobbingAmplitudeRun
+            : this.#settings.bobbingAmplitudeWalk;
+
+        this.#bobbingPhase += frequency * deltaSeconds;
+        const bobbingSin = Math.sin(this.#bobbingPhase);
+
+        return {
+            bobbingOffset : bobbingSin * amplitude,
+            bobbingPitch  : bobbingSin * this.#settings.bobbingPitchAmplitudeRadians
         };
     }
 
@@ -1183,119 +1142,273 @@ export class KeyboardControls {
      * @private
      */
     #getActionValue(positiveAction, negativeAction) {
-        const positive = this.#actionStates.get(positiveAction) ? INPUT_FORWARD  : INPUT_NONE;
-        const negative = this.#actionStates.get(negativeAction) ? INPUT_BACKWARD : INPUT_NONE;
+        const positive = this.#actionStates.get(positiveAction)
+            ? KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.FORWARD_INPUT
+            : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE;
+
+        const negative = this.#actionStates.get(negativeAction)
+            ? KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.BACKWARD_INPUT
+            : KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.NONE;
+
         return positive + negative;
     }
 
     /**
+     * Begins a primary-button pointer drag.
+     *
      * @param {PointerEvent} event - Pointer event.
      * @private
      */
     #handlePointerDown(event) {
-        if (event === null || typeof event !== 'object') {
-            throw new TypeError(`\`${this.#controlsName}.#handlePointerDown\` expects \`event\` as an object.`);
-        }
+        this.#assertPointerEvent(event, KeyboardControlsConstants.KEYBOARD_CONTROLS_HANDLER_NAMES.POINTER_DOWN);
 
-        if (event.button !== ROTATE_POINTER_BUTTON) {
+        const primaryButton   = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.ROTATE_POINTER_BUTTON;
+        const isPrimaryButton = event.button === primaryButton;
+
+        if (!isPrimaryButton || this.#hasActivePointer()) {
             return;
         }
 
-        if (this.#capturedPointerId !== POINTER_ID_RESET_VALUE) {
+        if (!KeyboardControls.#hasValidPointerCoordinates(event)) {
             return;
         }
-
-        this.#capturedPointerId = event.pointerId;
-        this.#previousPointerX  = event.clientX;
-        this.#previousPointerY  = event.clientY;
 
         this.#element.setPointerCapture(event.pointerId);
+        this.#capturedPointerId = event.pointerId;
+        this.#rememberPointerPosition(event);
         event.preventDefault();
     }
 
     /**
+     * Applies pointer movement to yaw and pitch.
+     *
      * @param {PointerEvent} event - Pointer event.
      * @private
      */
     #handlePointerMove(event) {
-        if (event === null || typeof event !== 'object') {
-            throw new TypeError(`\`${this.#controlsName}.#handlePointerMove\` expects \`event\` as an object.`);
-        }
+        this.#assertPointerEvent(event, KeyboardControlsConstants.KEYBOARD_CONTROLS_HANDLER_NAMES.POINTER_MOVE);
 
-        if (event.pointerId !== this.#capturedPointerId) {
+        if (!this.#isCapturedPointer(event.pointerId)
+            || !KeyboardControls.#hasValidPointerCoordinates(event)) {
             return;
         }
 
         const deltaX = event.clientX - this.#previousPointerX;
         const deltaY = event.clientY - this.#previousPointerY;
-        this.#previousPointerX = event.clientX;
-        this.#previousPointerY = event.clientY;
-
-        const rotationStep    = ROTATION_RADIANS_PER_PIXEL * this.#rotationSpeed;
-        this.#azimuthRadians -= deltaX * rotationStep;
-        this.#polarRadians   -= deltaY * rotationStep;
-        this.#polarRadians    = KeyboardControls.#clamp(
-            this.#polarRadians,
-            this.#minPolarRadians,
-            this.#maxPolarRadians
-        );
-
+        this.#rememberPointerPosition(event);
+        this.#applyPointerRotation(deltaX, deltaY);
         event.preventDefault();
     }
 
     /**
+     * Ends a pointer drag for pointerup or pointercancel.
+     *
      * @param {PointerEvent} event - Pointer event.
      * @private
      */
-    #handlePointerUp(event) {
-        if (event === null || typeof event !== 'object') {
-            throw new TypeError(`\`${this.#controlsName}.#handlePointerUp\` expects \`event\` as an object.`);
-        }
+    #handlePointerEnd(event) {
+        this.#assertPointerEvent(event, KeyboardControlsConstants.KEYBOARD_CONTROLS_HANDLER_NAMES.POINTER_END);
 
-        if (event.pointerId !== this.#capturedPointerId) {
+        if (!this.#isCapturedPointer(event.pointerId)) {
             return;
         }
 
-        this.#capturedPointerId = POINTER_ID_RESET_VALUE;
+        this.#releasePointerCapture();
         event.preventDefault();
     }
 
     /**
+     * Validates the shape expected from the DOM event handler.
+     *
+     * @param {PointerEvent} event - Pointer event.
+     * @param {string} method      - Method name used in errors.
+     * @private
+     */
+    #assertPointerEvent(event, method) {
+        if (event === null || typeof event !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT) {
+            const message = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.POINTER_EVENT(
+                this.#controlsName,
+                method
+            );
+
+            throw new TypeError(message);
+        }
+    }
+
+    /**
+     * Checks that both pointer coordinates can be used for camera rotation.
+     *
+     * @param {PointerEvent} event - Pointer event.
+     * @returns {boolean}          - Whether both client coordinates are finite.
+     * @private
+     */
+    static #hasValidPointerCoordinates(event) {
+        return Number.isFinite(event.clientX) &amp;&amp; Number.isFinite(event.clientY);
+    }
+
+    /**
+     * Stores pointer coordinates for calculating the next drag delta.
+     *
+     * @param {PointerEvent} event - Pointer event.
+     * @private
+     */
+    #rememberPointerPosition(event) {
+        this.#previousPointerX = event.clientX;
+        this.#previousPointerY = event.clientY;
+    }
+
+    /**
+     * Rotates the camera with the current pointer delta.
+     *
+     * @param {number} deltaX - Pointer movement along X.
+     * @param {number} deltaY - Pointer movement along Y.
+     * @private
+     */
+    #applyPointerRotation(deltaX, deltaY) {
+        const rotationStep     = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.ROTATION_RADIANS_PER_PIXEL * this.#settings.rotationSpeed;
+        const nextPolarRadians = this.#polarRadians - deltaY * rotationStep;
+
+        this.#azimuthRadians -= deltaX * rotationStep;
+        this.#polarRadians    = KeyboardControls.#clamp(
+            nextPolarRadians,
+            this.#settings.minPolarRadians,
+            this.#settings.maxPolarRadians
+        );
+    }
+
+    /**
+     * Checks whether the controls currently own a pointer drag.
+     *
+     * @returns {boolean} - True if any pointer drag is active.
+     * @private
+     */
+    #hasActivePointer() {
+        return this.#capturedPointerId !== KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.POINTER_ID_RESET;
+    }
+
+    /**
+     * Checks whether a pointer event belongs to the current drag.
+     *
+     * @param {number} pointerId - Candidate pointer identifier.
+     * @returns {boolean}        - True if the id matches the active pointer.
+     * @private
+     */
+    #isCapturedPointer(pointerId) {
+        return this.#hasActivePointer() &amp;&amp; pointerId === this.#capturedPointerId;
+    }
+
+    /**
+     * Discards a pointer drag after the browser revokes pointer capture.
+     *
+     * @param {PointerEvent} event - Lost pointer capture event.
+     * @private
+     */
+    #handleLostPointerCapture(event) {
+        if (event.pointerId === this.#capturedPointerId) {
+            this.#capturedPointerId = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.POINTER_ID_RESET;
+        }
+    }
+
+    /**
+     * Releases pointer capture if the pointer is still owned by this element.
+     *
+     * @private
+     */
+    #releasePointerCapture() {
+        const pointerId         = this.#capturedPointerId;
+        this.#capturedPointerId = KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.POINTER_ID_RESET;
+
+        if (pointerId === KeyboardControlsConstants.KEYBOARD_CONTROLS_VALUES.POINTER_ID_RESET) {
+            return;
+        }
+
+        if (this.#element.hasPointerCapture(pointerId)) {
+            this.#element.releasePointerCapture(pointerId);
+        }
+    }
+
+    /**
+     * Processes a keyboard keydown event.
+     *
      * @param {KeyboardEvent} event - Keyboard event.
      * @private
      */
     #handleKeyDown(event) {
-        if (event === null || typeof event !== 'object') {
-            throw new TypeError(`\`${this.#controlsName}.#handleKeyDown\` expects \`event\` as an object.`);
-        }
-
-        const action = KeyboardControls.#mapEventToAction(event);
-
-        if (!action) {
-            return;
-        }
-
-        this.#actionStates.set(action, true);
-        event.preventDefault();
+        this.#handleKeyboardEvent(event, true, KeyboardControlsConstants.KEYBOARD_CONTROLS_HANDLER_NAMES.KEY_DOWN);
     }
 
     /**
+     * Processes a keyboard keyup event.
+     *
      * @param {KeyboardEvent} event - Keyboard event.
      * @private
      */
     #handleKeyUp(event) {
-        if (event === null || typeof event !== 'object') {
-            throw new TypeError(`\`${this.#controlsName}.#handleKeyUp\` expects \`event\` as an object.`);
+        this.#handleKeyboardEvent(event, false, KeyboardControlsConstants.KEYBOARD_CONTROLS_HANDLER_NAMES.KEY_UP);
+    }
+
+    /**
+     * Updates the action map while letting text editors and browser shortcuts work.
+     *
+     * @param {KeyboardEvent} event - Keyboard event.
+     * @param {boolean} isPressed   - Keydown if true, keyup otherwise.
+     * @param {string} handlerName  - Error context.
+     * @private
+     */
+    #handleKeyboardEvent(event, isPressed, handlerName) {
+        if (event === null || typeof event !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT) {
+            const message = KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.KEY_EVENT(
+                this.#controlsName,
+                handlerName
+            );
+
+            throw new TypeError(message);
+        }
+
+        const isReservedInput = KeyboardControls.#isEditableTarget(event.target)
+            || event.ctrlKey
+            || event.metaKey
+            || event.altKey;
+
+        if (isPressed &amp;&amp; isReservedInput) {
+            return;
         }
 
         const action = KeyboardControls.#mapEventToAction(event);
 
-        if (!action) {
+        if (action === null) {
             return;
         }
 
-        this.#actionStates.set(action, false);
-        event.preventDefault();
+        action === KeyboardControlsConstants.KEYBOARD_CONTROLS_ACTIONS.RUN
+            ? this.#updateRunKeys(event.code, isPressed)
+            : this.#actionStates.set(action, isPressed);
+
+        if (!isReservedInput) {
+            event.preventDefault();
+        }
+    }
+
+    /**
+     * Tracks each Shift key once. An unidentified release clears the run state.
+     *
+     * @param {string | undefined} code - Physical key code when available.
+     * @param {boolean} isPressed       - 'true' for keydown, 'false' for keyup.
+     * @private
+     */
+    #updateRunKeys(code, isPressed) {
+        const codes      = KeyboardControlsConstants.KEYBOARD_CONTROLS_KEY_CODES;
+        const fallback   = KeyboardControlsConstants.KEYBOARD_CONTROLS_KEY_VALUES.RUN;
+        const isPhysical = code === codes.RUN || code === codes.RUN_RIGHT;
+
+        if (isPressed) {
+            this.#pressedRunKeys.add(isPhysical ? code : fallback);
+        } else if (isPhysical) {
+            this.#pressedRunKeys.delete(code);
+            this.#pressedRunKeys.delete(fallback);
+        } else {
+            this.#pressedRunKeys.clear();
+        }
     }
 
     /**
@@ -1306,15 +1419,15 @@ export class KeyboardControls {
      * @private
      */
     static #mapEventToAction(event) {
-        if (event === null || typeof event !== 'object') {
-            throw new TypeError('`KeyboardControls.#mapEventToAction` expects `event` as an object.');
+        if (typeof event.code === ECMASCRIPT_TYPEOF_RESULTS.STRING &amp;&amp; event.code.length > MATH_COMMON_VALUES.ZERO) {
+            const mappedCode = KeyboardControls.#mapCodeToAction(event.code);
+
+            if (mappedCode !== null) {
+                return mappedCode;
+            }
         }
 
-        if (typeof event.code === 'string' &amp;&amp; event.code.length > EMPTY_STRING_LENGTH) {
-            return KeyboardControls.#mapCodeToAction(event.code);
-        }
-
-        if (typeof event.key === 'string' &amp;&amp; event.key.length > EMPTY_STRING_LENGTH) {
+        if (typeof event.key === ECMASCRIPT_TYPEOF_RESULTS.STRING &amp;&amp; event.key.length > MATH_COMMON_VALUES.ZERO) {
             return KeyboardControls.#mapKeyToAction(event.key);
         }
 
@@ -1324,77 +1437,31 @@ export class KeyboardControls {
     /**
      * Maps `KeyboardEvent.key` values to actions.
      *
-     * @param {string} key      - `KeyboardEvent.key` value.
-     * @returns {string | null} - Action id or null, if not mapped.
+     * @param {string} key      - Keyboard event key.
+     * @returns {string | null} - Action or null for an unknown key.
      * @private
      */
     static #mapKeyToAction(key) {
-        if (typeof key !== 'string') {
-            throw new TypeError('`KeyboardControls.#mapKeyToAction` expects `key` as a string.');
-        }
-
-        switch (key.toLowerCase()) {
-            case KEY_VALUES.FORWARD:
-                return ACTIONS.FORWARD;
-
-            case KEY_VALUES.BACKWARD:
-                return ACTIONS.BACKWARD;
-
-            case KEY_VALUES.LEFT:
-                return ACTIONS.LEFT;
-
-            case KEY_VALUES.RIGHT:
-                return ACTIONS.RIGHT;
-
-            case KEY_VALUES.RUN:
-                return ACTIONS.RUN;
-
-            case KEY_VALUES.JUMP:
-            case KEY_VALUES.SPACEBAR:
-                return ACTIONS.JUMP;
-
-            default:
-                return null;
-        }
+        const actions       = KeyboardControlsConstants.KEYBOARD_CONTROLS_KEY_TO_ACTION;
+        const normalizedKey = key.toLowerCase();
+        return Object.hasOwn(actions, normalizedKey) ? actions[normalizedKey] : null;
     }
 
     /**
      * Maps `KeyboardEvent.code` values to actions.
      *
-     * @param {string} code - KeyboardEvent.code value.
-     * @returns {string | null}
+     * @param {string} code     - Physical key identifier.
+     * @returns {string | null} - Action or null for an unknown code.
      * @private
      */
     static #mapCodeToAction(code) {
-        if (typeof code !== 'string') {
-            throw new TypeError('`KeyboardControls.#mapCodeToAction` expects `code` as a string.');
-        }
-
-        switch (code) {
-            case KEY_CODES.FORWARD:
-                return ACTIONS.FORWARD;
-
-            case KEY_CODES.BACKWARD:
-                return ACTIONS.BACKWARD;
-
-            case KEY_CODES.LEFT:
-                return ACTIONS.LEFT;
-
-            case KEY_CODES.RIGHT:
-                return ACTIONS.RIGHT;
-
-            case KEY_CODES.RUN:
-                return ACTIONS.RUN;
-
-            case KEY_CODES.JUMP:
-                return ACTIONS.JUMP;
-
-            default:
-                return null;
-        }
+        const actions = KeyboardControlsConstants.KEYBOARD_CONTROLS_CODE_TO_ACTION;
+        return Object.hasOwn(actions, code) ? actions[code] : null;
     }
 
     /**
+     * Clamps a numeric value to an inclusive range.
+     *
      * @param {number} value - Value to clamp.
      * @param {number} min   - Inclusive lower bound.
      * @param {number} max   - Inclusive upper bound.
@@ -1406,46 +1473,52 @@ export class KeyboardControls {
     }
 
     /**
+     * Validates the movement shape received by a concrete controls class.
+     *
      * @param {unknown} movement - Candidate movement data.
-     * @param {string} context   - Error message context.
+     * @param {string} [context] - Error message context.
      * @returns {void}
-     * @throws {TypeError} When `movement` does not match {@link MovementData}.
+     * @throws {TypeError}       - When `movement` does not match {@link MovementData}.
      */
-    static assertMovementData(movement, context) {
-        if (movement === null || typeof movement !== 'object' || Array.isArray(movement)) {
-            throw new TypeError(`\`${context}\` expects \`movement\` as an object.`);
+    static assertMovementData(movement, context = 'KeyboardControls.assertMovementData') {
+        if (movement === null
+            || typeof movement !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT
+            || Array.isArray(movement)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.MOVEMENT_TYPE(context));
         }
 
-        if (typeof movement.moveX !== 'number' || typeof movement.moveZ !== 'number') {
-            throw new TypeError(`\`${context}\` expects \`movement.moveX\` and \`movement.moveZ\` as numbers.`);
+        if (!Number.isFinite(movement.moveX) || !Number.isFinite(movement.moveZ)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.MOVEMENT_COMPONENTS(context));
         }
 
-        if (typeof movement.isMoving !== 'boolean') {
-            throw new TypeError(`\`${context}\` expects \`movement.isMoving\` as a boolean.`);
+        if (typeof movement.isMoving !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.MOVEMENT_FLAG(context));
         }
 
-        if (typeof movement.speed !== 'number') {
-            throw new TypeError(`\`${context}\` expects \`movement.speed\` as a number.`);
+        if (!Number.isFinite(movement.speed)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.MOVEMENT_SPEED(context));
         }
     }
 
     /**
+     * Validates the camera state received by a concrete controls class.
+     *
      * @param {unknown} cameraState - Candidate camera state.
-     * @param {string} context      - Error message context.
+     * @param {string} [context]    - Error message context.
      * @returns {void}
-     * @throws {TypeError} When `cameraState` does not match {@link CameraState}.
+     * @throws {TypeError}          - When `cameraState` does not match {@link CameraState}.
      */
-    static assertCameraState(cameraState, context) {
-        if (cameraState === null || typeof cameraState !== 'object' || Array.isArray(cameraState)) {
-            throw new TypeError(`\`${context}\` expects \`cameraState\` as an object.`);
+    static assertCameraState(cameraState, context = 'KeyboardControls.assertCameraState') {
+        if (cameraState === null || typeof cameraState !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(cameraState)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.CAMERA_STATE_TYPE(context));
         }
 
-        if (typeof cameraState.azimuthRadians !== 'number' || typeof cameraState.polarRadians !== 'number') {
-            throw new TypeError(`\`${context}\` expects \`cameraState.azimuthRadians\` and \`cameraState.polarRadians\` as numbers.`);
+        if (!Number.isFinite(cameraState.azimuthRadians) || !Number.isFinite(cameraState.polarRadians)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.CAMERA_STATE_ANGLES(context));
         }
 
-        if (typeof cameraState.bobbingOffset !== 'number' || typeof cameraState.bobbingPitch !== 'number') {
-            throw new TypeError(`\`${context}\` expects \`cameraState.bobbingOffset\` and \`cameraState.bobbingPitch\` as numbers.`);
+        if (!Number.isFinite(cameraState.bobbingOffset) || !Number.isFinite(cameraState.bobbingPitch)) {
+            throw new TypeError(KeyboardControlsConstants.KEYBOARD_CONTROLS_ERRORS.CAMERA_STATE_BOBBING(context));
         }
     }
 }
@@ -1459,13 +1532,13 @@ export class KeyboardControls {
 </div>
 
 <nav>
-    <h2><a href="index.html">Home</a></h2><h3>Namespaces</h3><ul><li><a href="GeraWebGL.html">GeraWebGL</a></li></ul><h3>Classes</h3><ul><li><a href="AmbientLight.html">AmbientLight</a></li><li><a href="BoxGeometry.html">BoxGeometry</a></li><li><a href="Camera.html">Camera</a></li><li><a href="CatmullRomCurve3.html">CatmullRomCurve3</a></li><li><a href="ConeGeometry.html">ConeGeometry</a></li><li><a href="Curve3.html">Curve3</a></li><li><a href="CustomGeometry.html">CustomGeometry</a></li><li><a href="DirectionalLight.html">DirectionalLight</a></li><li><a href="DirectionalLightMaterial.html">DirectionalLightMaterial</a></li><li><a href="Engine.html">Engine</a></li><li><a href="FirstPersonCamera.html">FirstPersonCamera</a></li><li><a href="FirstPersonControls.html">FirstPersonControls</a></li><li><a href="FpsCounter.html">FpsCounter</a></li><li><a href="GeneratedGeometry.html">GeneratedGeometry</a></li><li><a href="Geometry.html">Geometry</a></li><li><a href="GeometryUtils.html">GeometryUtils</a></li><li><a href="HeightmapGeometry.html">HeightmapGeometry</a></li><li><a href="KeyboardControls.html">KeyboardControls</a></li><li><a href="LambertMaterial.html">LambertMaterial</a></li><li><a href="Light.html">Light</a></li><li><a href="LightGizmo.html">LightGizmo</a></li><li><a href="Material.html">Material</a></li><li><a href="MaterialNameNormalizer.html">MaterialNameNormalizer</a></li><li><a href="Matrix4.html">Matrix4</a></li><li><a href="Mesh.html">Mesh</a></li><li><a href="MtlParser.html">MtlParser</a></li><li><a href="MtlStandardMaterial.html">MtlStandardMaterial</a></li><li><a href="MtlTextureCache.html">MtlTextureCache</a></li><li><a href="NormalMaterial.html">NormalMaterial</a></li><li><a href="ObjGeometryBuilder.html">ObjGeometryBuilder</a></li><li><a href="ObjMaterialFactory.html">ObjMaterialFactory</a></li><li><a href="ObjMtlLoader.html">ObjMtlLoader</a></li><li><a href="ObjParser.html">ObjParser</a></li><li><a href="Object3D.html">Object3D</a></li><li><a href="OrbitControls.html">OrbitControls</a></li><li><a href="OrthographicCamera.html">OrthographicCamera</a></li><li><a href="Path3D.html">Path3D</a></li><li><a href="PersonCamera.html">PersonCamera</a></li><li><a href="PerspectiveCamera.html">PerspectiveCamera</a></li><li><a href="PhongMaterial.html">PhongMaterial</a></li><li><a href="PlaneGeometry.html">PlaneGeometry</a></li><li><a href="PointsGeometry.html">PointsGeometry</a></li><li><a href="PointsMaterial.html">PointsMaterial</a></li><li><a href="PolylineGeometry.html">PolylineGeometry</a></li><li><a href="PyramidGeometry.html">PyramidGeometry</a></li><li><a href="Raycaster.html">Raycaster</a></li><li><a href="Renderer.html">Renderer</a></li><li><a href="Scene.html">Scene</a></li><li><a href="ShaderProgram.html">ShaderProgram</a></li><li><a href="SolidColorMaterial.html">SolidColorMaterial</a></li><li><a href="SphereGeometry.html">SphereGeometry</a></li><li><a href="Texture2D.html">Texture2D</a></li><li><a href="TexturedMaterial.html">TexturedMaterial</a></li><li><a href="ThirdPersonCamera.html">ThirdPersonCamera</a></li><li><a href="ThirdPersonControls.html">ThirdPersonControls</a></li><li><a href="TorusGeometry.html">TorusGeometry</a></li><li><a href="TransformGizmo.html">TransformGizmo</a></li><li><a href="TubeLineGeometry.html">TubeLineGeometry</a></li><li><a href="Vector3.html">Vector3</a></li><li><a href="Vector3Math.html">Vector3Math</a></li><li><a href="VertexColorMaterial.html">VertexColorMaterial</a></li><li><a href="WebGLContext.html">WebGLContext</a></li></ul><h3>Global</h3><ul><li><a href="global.html#ABSOLUTE_URL_REGEX">ABSOLUTE_URL_REGEX</a></li><li><a href="global.html#ACTIONS">ACTIONS</a></li><li><a href="global.html#ACTION_BACKWARD">ACTION_BACKWARD</a></li><li><a href="global.html#ACTION_FORWARD">ACTION_FORWARD</a></li><li><a href="global.html#ACTION_JUMP">ACTION_JUMP</a></li><li><a href="global.html#ACTION_LEFT">ACTION_LEFT</a></li><li><a href="global.html#ACTION_RIGHT">ACTION_RIGHT</a></li><li><a href="global.html#ACTION_RUN">ACTION_RUN</a></li><li><a href="global.html#AMBIENT_COLOR_EPSILON">AMBIENT_COLOR_EPSILON</a></li><li><a href="global.html#ARIA_LIVE_POLITE">ARIA_LIVE_POLITE</a></li><li><a href="global.html#ARIA_ROLE_STATUS">ARIA_ROLE_STATUS</a></li><li><a href="global.html#ARROW_COLOR">ARROW_COLOR</a></li><li><a href="global.html#ARROW_HEAD_HALF_WIDTH">ARROW_HEAD_HALF_WIDTH</a></li><li><a href="global.html#ARROW_HEAD_LENGTH">ARROW_HEAD_LENGTH</a></li><li><a href="global.html#ARROW_LENGTH">ARROW_LENGTH</a></li><li><a href="global.html#AXIS_ACTIVE_OPACITY">AXIS_ACTIVE_OPACITY</a></li><li><a href="global.html#AXIS_DIR_X">AXIS_DIR_X</a></li><li><a href="global.html#AXIS_DIR_Y">AXIS_DIR_Y</a></li><li><a href="global.html#AXIS_DIR_Z">AXIS_DIR_Z</a></li><li><a href="global.html#AXIS_HEAD_HALF_WIDTH">AXIS_HEAD_HALF_WIDTH</a></li><li><a href="global.html#AXIS_HEAD_LENGTH">AXIS_HEAD_LENGTH</a></li><li><a href="global.html#AXIS_HEAD_ORTHO_X">AXIS_HEAD_ORTHO_X</a></li><li><a href="global.html#AXIS_HEAD_ORTHO_Y">AXIS_HEAD_ORTHO_Y</a></li><li><a href="global.html#AXIS_HEAD_ORTHO_Z">AXIS_HEAD_ORTHO_Z</a></li><li><a href="global.html#AXIS_HIDDEN_OPACITY_WHEN_ACTIVE">AXIS_HIDDEN_OPACITY_WHEN_ACTIVE</a></li><li><a href="global.html#AXIS_HOVER_OPACITY">AXIS_HOVER_OPACITY</a></li><li><a href="global.html#AXIS_IDLE_OPACITY">AXIS_IDLE_OPACITY</a></li><li><a href="global.html#AXIS_INACTIVE_OPACITY">AXIS_INACTIVE_OPACITY</a></li><li><a href="global.html#AXIS_LENGTH">AXIS_LENGTH</a></li><li><a href="global.html#AXIS_PICK_CENTER_DIVISOR">AXIS_PICK_CENTER_DIVISOR</a></li><li><a href="global.html#AXIS_PICK_LENGTH">AXIS_PICK_LENGTH</a></li><li><a href="global.html#AXIS_PICK_THICKNESS">AXIS_PICK_THICKNESS</a></li><li><a href="global.html#AXIS_X">AXIS_X</a></li><li><a href="global.html#AXIS_X_COLOR">AXIS_X_COLOR</a></li><li><a href="global.html#AXIS_Y">AXIS_Y</a></li><li><a href="global.html#AXIS_Y_COLOR">AXIS_Y_COLOR</a></li><li><a href="global.html#AXIS_Z">AXIS_Z</a></li><li><a href="global.html#AXIS_Z_COLOR">AXIS_Z_COLOR</a></li><li><a href="global.html#BACKSLASH_REGEX">BACKSLASH_REGEX</a></li><li><a href="global.html#BACKSLASH_SEPARATOR">BACKSLASH_SEPARATOR</a></li><li><a href="global.html#BASE_PATH_SLICE_OFFSET">BASE_PATH_SLICE_OFFSET</a></li><li><a href="global.html#CACHE_KEY_SEPARATOR">CACHE_KEY_SEPARATOR</a></li><li><a href="global.html#CARRIAGE_RETURN_REGEX">CARRIAGE_RETURN_REGEX</a></li><li><a href="global.html#CENTER_SPHERE_COLOR">CENTER_SPHERE_COLOR</a></li><li><a href="global.html#CENTER_SPHERE_DIAMETER">CENTER_SPHERE_DIAMETER</a></li><li><a href="global.html#CENTER_SPHERE_DIAMETER_MULTIPLIER">CENTER_SPHERE_DIAMETER_MULTIPLIER</a></li><li><a href="global.html#CENTER_SPHERE_HEIGHT_SEGMENTS">CENTER_SPHERE_HEIGHT_SEGMENTS</a></li><li><a href="global.html#CENTER_SPHERE_OPACITY">CENTER_SPHERE_OPACITY</a></li><li><a href="global.html#CENTER_SPHERE_RADIUS">CENTER_SPHERE_RADIUS</a></li><li><a href="global.html#CENTER_SPHERE_WIDTH_SEGMENTS">CENTER_SPHERE_WIDTH_SEGMENTS</a></li><li><a href="global.html#CHUNK_KEY_SEPARATOR">CHUNK_KEY_SEPARATOR</a></li><li><a href="global.html#CLAMP_OFF_NUMERIC_TOKEN">CLAMP_OFF_NUMERIC_TOKEN</a></li><li><a href="global.html#CLAMP_OFF_TOKEN">CLAMP_OFF_TOKEN</a></li><li><a href="global.html#CLAMP_ON_NUMERIC_TOKEN">CLAMP_ON_NUMERIC_TOKEN</a></li><li><a href="global.html#CLAMP_ON_TOKEN">CLAMP_ON_TOKEN</a></li><li><a href="global.html#COLOR_COMPONENT_COUNT">COLOR_COMPONENT_COUNT</a></li><li><a href="global.html#COLOR_START_INDEX">COLOR_START_INDEX</a></li><li><a href="global.html#COMMENT_TOKEN">COMMENT_TOKEN</a></li><li><a href="global.html#COMPONENT_INDEX_X">COMPONENT_INDEX_X</a></li><li><a href="global.html#COMPONENT_INDEX_Y">COMPONENT_INDEX_Y</a></li><li><a href="global.html#COMPONENT_INDEX_Z">COMPONENT_INDEX_Z</a></li><li><a href="global.html#DECIMAL_RADIX">DECIMAL_RADIX</a></li><li><a href="global.html#DEFAULT_AMBIENT_COLOR">DEFAULT_AMBIENT_COLOR</a></li><li><a href="global.html#DEFAULT_AMBIENT_STRENGTH">DEFAULT_AMBIENT_STRENGTH</a></li><li><a href="global.html#DEFAULT_AZIMUTH_RADIANS">DEFAULT_AZIMUTH_RADIANS</a></li><li><a href="global.html#DEFAULT_BASE_URL">DEFAULT_BASE_URL</a></li><li><a href="global.html#DEFAULT_BOBBING_AMPLITUDE_RUN">DEFAULT_BOBBING_AMPLITUDE_RUN</a></li><li><a href="global.html#DEFAULT_BOBBING_AMPLITUDE_WALK">DEFAULT_BOBBING_AMPLITUDE_WALK</a></li><li><a href="global.html#DEFAULT_BOBBING_FREQUENCY_RUN">DEFAULT_BOBBING_FREQUENCY_RUN</a></li><li><a href="global.html#DEFAULT_BOBBING_FREQUENCY_WALK">DEFAULT_BOBBING_FREQUENCY_WALK</a></li><li><a href="global.html#DEFAULT_BOBBING_PITCH_AMPLITUDE_RADIANS">DEFAULT_BOBBING_PITCH_AMPLITUDE_RADIANS</a></li><li><a href="global.html#DEFAULT_BUMP_MULTIPLIER">DEFAULT_BUMP_MULTIPLIER</a></li><li><a href="global.html#DEFAULT_CAMERA_ROLL_RADIANS">DEFAULT_CAMERA_ROLL_RADIANS</a></li><li><a href="global.html#DEFAULT_CONTROLS_NAME">DEFAULT_CONTROLS_NAME</a></li><li><a href="global.html#DEFAULT_DIFFUSE_COLOR">DEFAULT_DIFFUSE_COLOR</a></li><li><a href="global.html#DEFAULT_DISTANCE">DEFAULT_DISTANCE</a></li><li><a href="global.html#DEFAULT_EMISSIVE_COLOR">DEFAULT_EMISSIVE_COLOR</a></li><li><a href="global.html#DEFAULT_EYE_HEIGHT">DEFAULT_EYE_HEIGHT</a></li><li><a href="global.html#DEFAULT_FIRST_PERSON_MAX_POLAR_RADIANS">DEFAULT_FIRST_PERSON_MAX_POLAR_RADIANS</a></li><li><a href="global.html#DEFAULT_FIRST_PERSON_MIN_POLAR_RADIANS">DEFAULT_FIRST_PERSON_MIN_POLAR_RADIANS</a></li><li><a href="global.html#DEFAULT_FIRST_PERSON_POLAR_RADIANS">DEFAULT_FIRST_PERSON_POLAR_RADIANS</a></li><li><a href="global.html#DEFAULT_GOOD_FPS_THRESHOLD">DEFAULT_GOOD_FPS_THRESHOLD</a></li><li><a href="global.html#DEFAULT_GRAVITY_ACCELERATION">DEFAULT_GRAVITY_ACCELERATION</a></li><li><a href="global.html#DEFAULT_GROUND_Y">DEFAULT_GROUND_Y</a></li><li><a href="global.html#DEFAULT_GROUP_NAME">DEFAULT_GROUP_NAME</a></li><li><a href="global.html#DEFAULT_JUMP_SPEED">DEFAULT_JUMP_SPEED</a></li><li><a href="global.html#DEFAULT_LABEL">DEFAULT_LABEL</a></li><li><a href="global.html#DEFAULT_MAP_CLAMP">DEFAULT_MAP_CLAMP</a></li><li><a href="global.html#DEFAULT_MAP_OFFSET">DEFAULT_MAP_OFFSET</a></li><li><a href="global.html#DEFAULT_MAP_SCALE">DEFAULT_MAP_SCALE</a></li><li><a href="global.html#DEFAULT_MATERIAL_NAME">DEFAULT_MATERIAL_NAME</a></li><li><a href="global.html#DEFAULT_MAX_DISTANCE">DEFAULT_MAX_DISTANCE</a></li><li><a href="global.html#DEFAULT_MAX_POLAR_RADIANS">DEFAULT_MAX_POLAR_RADIANS</a></li><li><a href="global.html#DEFAULT_MIN_DISTANCE">DEFAULT_MIN_DISTANCE</a></li><li><a href="global.html#DEFAULT_MIN_POLAR_RADIANS">DEFAULT_MIN_POLAR_RADIANS</a></li><li><a href="global.html#DEFAULT_MOVE_SPEED">DEFAULT_MOVE_SPEED</a></li><li><a href="global.html#DEFAULT_NORMAL">DEFAULT_NORMAL</a></li><li><a href="global.html#DEFAULT_OBJECT_NAME">DEFAULT_OBJECT_NAME</a></li><li><a href="global.html#DEFAULT_OK_FPS_THRESHOLD">DEFAULT_OK_FPS_THRESHOLD</a></li><li><a href="global.html#DEFAULT_OPACITY">DEFAULT_OPACITY</a></li><li><a href="global.html#DEFAULT_OPTICAL_DENSITY">DEFAULT_OPTICAL_DENSITY</a></li><li><a href="global.html#DEFAULT_POLAR_RADIANS">DEFAULT_POLAR_RADIANS</a></li><li><a href="global.html#DEFAULT_ROTATION_ENABLED">DEFAULT_ROTATION_ENABLED</a></li><li><a href="global.html#DEFAULT_ROTATION_SPEED">DEFAULT_ROTATION_SPEED</a></li><li><a href="global.html#DEFAULT_RUN_SPEED_MULTIPLIER">DEFAULT_RUN_SPEED_MULTIPLIER</a></li><li><a href="global.html#DEFAULT_SHININESS">DEFAULT_SHININESS</a></li><li><a href="global.html#DEFAULT_SHOW_FRAME_TIME">DEFAULT_SHOW_FRAME_TIME</a></li><li><a href="global.html#DEFAULT_SMOOTHING_FACTOR">DEFAULT_SMOOTHING_FACTOR</a></li><li><a href="global.html#DEFAULT_SMOOTHING_GROUP">DEFAULT_SMOOTHING_GROUP</a></li><li><a href="global.html#DEFAULT_SPECULAR_COLOR">DEFAULT_SPECULAR_COLOR</a></li><li><a href="global.html#DEFAULT_SPECULAR_STRENGTH">DEFAULT_SPECULAR_STRENGTH</a></li><li><a href="global.html#DEFAULT_TARGET_HEIGHT">DEFAULT_TARGET_HEIGHT</a></li><li><a href="global.html#DEFAULT_TARGET_X">DEFAULT_TARGET_X</a></li><li><a href="global.html#DEFAULT_TARGET_Y">DEFAULT_TARGET_Y</a></li><li><a href="global.html#DEFAULT_TARGET_Z">DEFAULT_TARGET_Z</a></li><li><a href="global.html#DEFAULT_TEXTURE_UNIT_INDEX">DEFAULT_TEXTURE_UNIT_INDEX</a></li><li><a href="global.html#DEFAULT_UPDATE_INTERVAL_MS">DEFAULT_UPDATE_INTERVAL_MS</a></li><li><a href="global.html#DEFAULT_UV">DEFAULT_UV</a></li><li><a href="global.html#DEFAULT_VERTEX_COLOR">DEFAULT_VERTEX_COLOR</a></li><li><a href="global.html#DEFAULT_VISIBLE">DEFAULT_VISIBLE</a></li><li><a href="global.html#DEFAULT_ZOOM_SPEED">DEFAULT_ZOOM_SPEED</a></li><li><a href="global.html#DIV_TAG_NAME">DIV_TAG_NAME</a></li><li><a href="global.html#DOT_SLASH_PREFIX">DOT_SLASH_PREFIX</a></li><li><a href="global.html#EMPTY_STRING">EMPTY_STRING</a></li><li><a href="global.html#EMPTY_STRING_LENGTH">EMPTY_STRING_LENGTH</a></li><li><a href="global.html#ENTRY_TYPE_LINE">ENTRY_TYPE_LINE</a></li><li><a href="global.html#ENTRY_TYPE_MESH">ENTRY_TYPE_MESH</a></li><li><a href="global.html#ENTRY_TYPE_POINTS">ENTRY_TYPE_POINTS</a></li><li><a href="global.html#ERROR_ASSET_URL_MAP_TYPE">ERROR_ASSET_URL_MAP_TYPE</a></li><li><a href="global.html#ERROR_AXIS_MESH_TYPE">ERROR_AXIS_MESH_TYPE</a></li><li><a href="global.html#ERROR_AXIS_TYPE">ERROR_AXIS_TYPE</a></li><li><a href="global.html#ERROR_BASE_URL_TYPE">ERROR_BASE_URL_TYPE</a></li><li><a href="global.html#ERROR_CLAMP_OPTION_TYPE">ERROR_CLAMP_OPTION_TYPE</a></li><li><a href="global.html#ERROR_DEFAULT_COLOR_LENGTH">ERROR_DEFAULT_COLOR_LENGTH</a></li><li><a href="global.html#ERROR_DEFAULT_COLOR_TYPE">ERROR_DEFAULT_COLOR_TYPE</a></li><li><a href="global.html#ERROR_FETCH_FAILED_PREFIX">ERROR_FETCH_FAILED_PREFIX</a></li><li><a href="global.html#ERROR_FILES_BASE_URL_TYPE">ERROR_FILES_BASE_URL_TYPE</a></li><li><a href="global.html#ERROR_FILES_TEXTURE_BASE_URL_TYPE">ERROR_FILES_TEXTURE_BASE_URL_TYPE</a></li><li><a href="global.html#ERROR_HOVER_AXIS_TYPE">ERROR_HOVER_AXIS_TYPE</a></li><li><a href="global.html#ERROR_LIGHT_TYPE">ERROR_LIGHT_TYPE</a></li><li><a href="global.html#ERROR_LOAD_OPTIONS_TYPE">ERROR_LOAD_OPTIONS_TYPE</a></li><li><a href="global.html#ERROR_MATERIAL_NAME_TYPE">ERROR_MATERIAL_NAME_TYPE</a></li><li><a href="global.html#ERROR_MISSING_POSITION_INDEX">ERROR_MISSING_POSITION_INDEX</a></li><li><a href="global.html#ERROR_MTL_FILES_TYPE">ERROR_MTL_FILES_TYPE</a></li><li><a href="global.html#ERROR_MTL_TEXT_TYPE">ERROR_MTL_TEXT_TYPE</a></li><li><a href="global.html#ERROR_MTL_URL_TYPE">ERROR_MTL_URL_TYPE</a></li><li><a href="global.html#ERROR_OBJ_FILE_TYPE">ERROR_OBJ_FILE_TYPE</a></li><li><a href="global.html#ERROR_OBJ_TEXT_TYPE">ERROR_OBJ_TEXT_TYPE</a></li><li><a href="global.html#ERROR_OBJ_URL_TYPE">ERROR_OBJ_URL_TYPE</a></li><li><a href="global.html#ERROR_OPTIONS_TYPE">ERROR_OPTIONS_TYPE</a></li><li><a href="global.html#ERROR_OUTPUT_LIST_TYPE">ERROR_OUTPUT_LIST_TYPE</a></li><li><a href="global.html#ERROR_PARSED_DATA_TYPE">ERROR_PARSED_DATA_TYPE</a></li><li><a href="global.html#ERROR_ROTATION_ENABLED_TYPE">ERROR_ROTATION_ENABLED_TYPE</a></li><li><a href="global.html#ERROR_TARGET_TYPE">ERROR_TARGET_TYPE</a></li><li><a href="global.html#ERROR_TEXTURES_OUTPUT_TYPE">ERROR_TEXTURES_OUTPUT_TYPE</a></li><li><a href="global.html#ERROR_TEXTURE_BASE_URL_TYPE">ERROR_TEXTURE_BASE_URL_TYPE</a></li><li><a href="global.html#ERROR_TEXTURE_CACHE_TYPE">ERROR_TEXTURE_CACHE_TYPE</a></li><li><a href="global.html#ERROR_TEXTURE_UNITS_LIMIT">ERROR_TEXTURE_UNITS_LIMIT</a></li><li><a href="global.html#ERROR_TEXTURE_UNIT_INDEX_TYPE">ERROR_TEXTURE_UNIT_INDEX_TYPE</a></li><li><a href="global.html#ERROR_TEXTURE_URL_TYPE">ERROR_TEXTURE_URL_TYPE</a></li><li><a href="global.html#ERROR_VISIBLE_TYPE">ERROR_VISIBLE_TYPE</a></li><li><a href="global.html#ERROR_WEBGL_CONTEXT_TYPE">ERROR_WEBGL_CONTEXT_TYPE</a></li><li><a href="global.html#ERROR_WRAP_S_OPTION_TYPE">ERROR_WRAP_S_OPTION_TYPE</a></li><li><a href="global.html#ERROR_WRAP_T_OPTION_TYPE">ERROR_WRAP_T_OPTION_TYPE</a></li><li><a href="global.html#EVENT_CONTEXT_MENU">EVENT_CONTEXT_MENU</a></li><li><a href="global.html#EVENT_KEYDOWN">EVENT_KEYDOWN</a></li><li><a href="global.html#EVENT_KEYUP">EVENT_KEYUP</a></li><li><a href="global.html#EVENT_POINTERDOWN">EVENT_POINTERDOWN</a></li><li><a href="global.html#EVENT_POINTERMOVE">EVENT_POINTERMOVE</a></li><li><a href="global.html#EVENT_POINTERUP">EVENT_POINTERUP</a></li><li><a href="global.html#EVENT_WINDOW_BLUR">EVENT_WINDOW_BLUR</a></li><li><a href="global.html#FACE_MIN_VERTEX_COUNT">FACE_MIN_VERTEX_COUNT</a></li><li><a href="global.html#FAN_FIRST_VERTEX_INDEX">FAN_FIRST_VERTEX_INDEX</a></li><li><a href="global.html#FIRST_INDEX">FIRST_INDEX</a></li><li><a href="global.html#FOURTH_INDEX">FOURTH_INDEX</a></li><li><a href="global.html#FPS_FALLBACK_VALUE">FPS_FALLBACK_VALUE</a></li><li><a href="global.html#FPS_ROW_LABEL">FPS_ROW_LABEL</a></li><li><a href="global.html#FRAMES_INCREMENT">FRAMES_INCREMENT</a></li><li><a href="global.html#FRAME_TIME_DECIMAL_PLACES">FRAME_TIME_DECIMAL_PLACES</a></li><li><a href="global.html#FRAME_TIME_ROW_LABEL">FRAME_TIME_ROW_LABEL</a></li><li><a href="global.html#HEADER_CLASS">HEADER_CLASS</a></li><li><a href="global.html#HIDDEN_OPACITY">HIDDEN_OPACITY</a></li><li><a href="global.html#HYPHEN_SEPARATOR">HYPHEN_SEPARATOR</a></li><li><a href="global.html#INITIAL_ACCUMULATED_FRAME_TIME_MS">INITIAL_ACCUMULATED_FRAME_TIME_MS</a></li><li><a href="global.html#INITIAL_FRAMES_SINCE_LAST_UPDATE">INITIAL_FRAMES_SINCE_LAST_UPDATE</a></li><li><a href="global.html#INPUT_BACKWARD">INPUT_BACKWARD</a></li><li><a href="global.html#INPUT_EPSILON">INPUT_EPSILON</a></li><li><a href="global.html#INPUT_FORWARD">INPUT_FORWARD</a></li><li><a href="global.html#INPUT_NONE">INPUT_NONE</a></li><li><a href="global.html#KEY_CODES">KEY_CODES</a></li><li><a href="global.html#KEY_VALUES">KEY_VALUES</a></li><li><a href="global.html#LINE_BREAK_REGEX">LINE_BREAK_REGEX</a></li><li><a href="global.html#LINE_MIN_VERTEX_COUNT">LINE_MIN_VERTEX_COUNT</a></li><li><a href="global.html#LINE_SPLIT_REGEX">LINE_SPLIT_REGEX</a></li><li><a href="global.html#LOOP_INCREMENT">LOOP_INCREMENT</a></li><li><a href="global.html#LOOP_INDEX_INCREMENT">LOOP_INDEX_INCREMENT</a></li><li><a href="global.html#LOOP_START_INDEX">LOOP_START_INDEX</a></li><li><a href="global.html#MAP_FLOAT_TOKEN_REGEX">MAP_FLOAT_TOKEN_REGEX</a></li><li><a href="global.html#MARKER_COLOR">MARKER_COLOR</a></li><li><a href="global.html#MARKER_HALF_SIZE">MARKER_HALF_SIZE</a></li><li><a href="global.html#MAX_NORMALIZED">MAX_NORMALIZED</a></li><li><a href="global.html#MAX_SHININESS">MAX_SHININESS</a></li><li><a href="global.html#MAX_TEXTURE_UNIT_OFFSET">MAX_TEXTURE_UNIT_OFFSET</a></li><li><a href="global.html#MILLISECONDS_PER_SECOND">MILLISECONDS_PER_SECOND</a></li><li><a href="global.html#MINIMUM_NON_NEGATIVE_VALUE">MINIMUM_NON_NEGATIVE_VALUE</a></li><li><a href="global.html#MINIMUM_POSITIVE_VALUE">MINIMUM_POSITIVE_VALUE</a></li><li><a href="global.html#MIN_DENOMINATOR">MIN_DENOMINATOR</a></li><li><a href="global.html#MIN_NORMALIZED">MIN_NORMALIZED</a></li><li><a href="global.html#MIN_SHININESS">MIN_SHININESS</a></li><li><a href="global.html#MIN_UPDATE_INTERVAL_MS">MIN_UPDATE_INTERVAL_MS</a></li><li><a href="global.html#MTL_ALPHA_MAP_TOKEN">MTL_ALPHA_MAP_TOKEN</a></li><li><a href="global.html#MTL_AMBIENT_COLOR_TOKEN">MTL_AMBIENT_COLOR_TOKEN</a></li><li><a href="global.html#MTL_AMBIENT_MAP_TOKEN">MTL_AMBIENT_MAP_TOKEN</a></li><li><a href="global.html#MTL_BUMP_MAP_ALT_TOKEN">MTL_BUMP_MAP_ALT_TOKEN</a></li><li><a href="global.html#MTL_BUMP_MAP_LOWER_TOKEN">MTL_BUMP_MAP_LOWER_TOKEN</a></li><li><a href="global.html#MTL_BUMP_MAP_TOKEN">MTL_BUMP_MAP_TOKEN</a></li><li><a href="global.html#MTL_DIFFUSE_COLOR_TOKEN">MTL_DIFFUSE_COLOR_TOKEN</a></li><li><a href="global.html#MTL_DIFFUSE_MAP_TOKEN">MTL_DIFFUSE_MAP_TOKEN</a></li><li><a href="global.html#MTL_DISPLACEMENT_MAP_TOKEN">MTL_DISPLACEMENT_MAP_TOKEN</a></li><li><a href="global.html#MTL_EMISSIVE_COLOR_TOKEN">MTL_EMISSIVE_COLOR_TOKEN</a></li><li><a href="global.html#MTL_ILLUMINATION_MODEL_TOKEN">MTL_ILLUMINATION_MODEL_TOKEN</a></li><li><a href="global.html#MTL_MAP_BLEND_COMPONENTS">MTL_MAP_BLEND_COMPONENTS</a></li><li><a href="global.html#MTL_MAP_IMFCHAN_COMPONENTS">MTL_MAP_IMFCHAN_COMPONENTS</a></li><li><a href="global.html#MTL_MAP_MM_COMPONENTS">MTL_MAP_MM_COMPONENTS</a></li><li><a href="global.html#MTL_MAP_OPTIONAL_VECTOR_COMPONENTS">MTL_MAP_OPTIONAL_VECTOR_COMPONENTS</a></li><li><a href="global.html#MTL_MAP_OPTION_BLENDU">MTL_MAP_OPTION_BLENDU</a></li><li><a href="global.html#MTL_MAP_OPTION_BLENDV">MTL_MAP_OPTION_BLENDV</a></li><li><a href="global.html#MTL_MAP_OPTION_BUMP_MULTIPLIER">MTL_MAP_OPTION_BUMP_MULTIPLIER</a></li><li><a href="global.html#MTL_MAP_OPTION_CLAMP">MTL_MAP_OPTION_CLAMP</a></li><li><a href="global.html#MTL_MAP_OPTION_IMFCHAN">MTL_MAP_OPTION_IMFCHAN</a></li><li><a href="global.html#MTL_MAP_OPTION_MM">MTL_MAP_OPTION_MM</a></li><li><a href="global.html#MTL_MAP_OPTION_OFFSET">MTL_MAP_OPTION_OFFSET</a></li><li><a href="global.html#MTL_MAP_OPTION_SCALE">MTL_MAP_OPTION_SCALE</a></li><li><a href="global.html#MTL_MAP_OPTION_TEXRES">MTL_MAP_OPTION_TEXRES</a></li><li><a href="global.html#MTL_MAP_OPTION_TYPE">MTL_MAP_OPTION_TYPE</a></li><li><a href="global.html#MTL_MAP_SCALAR_COMPONENTS">MTL_MAP_SCALAR_COMPONENTS</a></li><li><a href="global.html#MTL_MAP_TEXRES_COMPONENTS">MTL_MAP_TEXRES_COMPONENTS</a></li><li><a href="global.html#MTL_MAP_TYPE_COMPONENTS">MTL_MAP_TYPE_COMPONENTS</a></li><li><a href="global.html#MTL_MAP_UV_COMPONENTS">MTL_MAP_UV_COMPONENTS</a></li><li><a href="global.html#MTL_NEW_MATERIAL_TOKEN">MTL_NEW_MATERIAL_TOKEN</a></li><li><a href="global.html#MTL_OPACITY_TOKEN">MTL_OPACITY_TOKEN</a></li><li><a href="global.html#MTL_OPTICAL_DENSITY_TOKEN">MTL_OPTICAL_DENSITY_TOKEN</a></li><li><a href="global.html#MTL_REFLECTION_MAP_TOKEN">MTL_REFLECTION_MAP_TOKEN</a></li><li><a href="global.html#MTL_SPECULAR_COLOR_TOKEN">MTL_SPECULAR_COLOR_TOKEN</a></li><li><a href="global.html#MTL_SPECULAR_EXPONENT_TOKEN">MTL_SPECULAR_EXPONENT_TOKEN</a></li><li><a href="global.html#MTL_SPECULAR_MAP_TOKEN">MTL_SPECULAR_MAP_TOKEN</a></li><li><a href="global.html#MTL_TRANSPARENCY_TOKEN">MTL_TRANSPARENCY_TOKEN</a></li><li><a href="global.html#MULTIPLE_SLASHES_REGEX">MULTIPLE_SLASHES_REGEX</a></li><li><a href="global.html#NEXT_FACE_VERTEX_OFFSET">NEXT_FACE_VERTEX_OFFSET</a></li><li><a href="global.html#NON_NEGATIVE_MIN">NON_NEGATIVE_MIN</a></li><li><a href="global.html#NORMAL_COMPONENT_COUNT">NORMAL_COMPONENT_COUNT</a></li><li><a href="global.html#NOT_FOUND_INDEX">NOT_FOUND_INDEX</a></li><li><a href="global.html#OBJ_FACE_ATTRIBUTE_SEPARATOR">OBJ_FACE_ATTRIBUTE_SEPARATOR</a></li><li><a href="global.html#OBJ_FACE_TOKEN">OBJ_FACE_TOKEN</a></li><li><a href="global.html#OBJ_GROUP_TOKEN">OBJ_GROUP_TOKEN</a></li><li><a href="global.html#OBJ_INDEX_NOT_PROVIDED">OBJ_INDEX_NOT_PROVIDED</a></li><li><a href="global.html#OBJ_INDEX_OFFSET">OBJ_INDEX_OFFSET</a></li><li><a href="global.html#OBJ_INDEX_ZERO">OBJ_INDEX_ZERO</a></li><li><a href="global.html#OBJ_LINE_TOKEN">OBJ_LINE_TOKEN</a></li><li><a href="global.html#OBJ_MATERIAL_LIB_TOKEN">OBJ_MATERIAL_LIB_TOKEN</a></li><li><a href="global.html#OBJ_NORMAL_TOKEN">OBJ_NORMAL_TOKEN</a></li><li><a href="global.html#OBJ_OBJECT_TOKEN">OBJ_OBJECT_TOKEN</a></li><li><a href="global.html#OBJ_POINT_TOKEN">OBJ_POINT_TOKEN</a></li><li><a href="global.html#OBJ_SMOOTHING_TOKEN">OBJ_SMOOTHING_TOKEN</a></li><li><a href="global.html#OBJ_TEXCOORD_TOKEN">OBJ_TEXCOORD_TOKEN</a></li><li><a href="global.html#OBJ_USE_MATERIAL_TOKEN">OBJ_USE_MATERIAL_TOKEN</a></li><li><a href="global.html#OBJ_VERTEX_TOKEN">OBJ_VERTEX_TOKEN</a></li><li><a href="global.html#PATH_SEPARATOR">PATH_SEPARATOR</a></li><li><a href="global.html#PERSON_CAMERA_ALLOWED_MODES">PERSON_CAMERA_ALLOWED_MODES</a></li><li><a href="global.html#PERSON_CAMERA_MODES">PERSON_CAMERA_MODES</a></li><li><a href="global.html#PICK_OPACITY">PICK_OPACITY</a></li><li><a href="global.html#PLACEHOLDER_TEXT">PLACEHOLDER_TEXT</a></li><li><a href="global.html#POINTER_ID_RESET_VALUE">POINTER_ID_RESET_VALUE</a></li><li><a href="global.html#POSITION_COMPONENT_COUNT">POSITION_COMPONENT_COUNT</a></li><li><a href="global.html#QUOTE_TOKEN">QUOTE_TOKEN</a></li><li><a href="global.html#ROOT_CLASS">ROOT_CLASS</a></li><li><a href="global.html#ROTATE_BUTTON">ROTATE_BUTTON</a></li><li><a href="global.html#ROTATE_POINTER_BUTTON">ROTATE_POINTER_BUTTON</a></li><li><a href="global.html#ROTATION_RADIANS_PER_PIXEL">ROTATION_RADIANS_PER_PIXEL</a></li><li><a href="global.html#ROW_CLASS">ROW_CLASS</a></li><li><a href="global.html#ROW_LABEL_CLASS">ROW_LABEL_CLASS</a></li><li><a href="global.html#ROW_VALUE_CLASS">ROW_VALUE_CLASS</a></li><li><a href="global.html#SECOND_INDEX">SECOND_INDEX</a></li><li><a href="global.html#SMOOTHING_OFF_TOKEN">SMOOTHING_OFF_TOKEN</a></li><li><a href="global.html#SMOOTHING_ON_TOKEN">SMOOTHING_ON_TOKEN</a></li><li><a href="global.html#SPACE_SEPARATOR">SPACE_SEPARATOR</a></li><li><a href="global.html#SPEED_SCALE_DEFAULT">SPEED_SCALE_DEFAULT</a></li><li><a href="global.html#STATE_CLASS_BAD">STATE_CLASS_BAD</a></li><li><a href="global.html#STATE_CLASS_GOOD">STATE_CLASS_GOOD</a></li><li><a href="global.html#STATE_CLASS_OK">STATE_CLASS_OK</a></li><li><a href="global.html#TEXTURE_UNIT_ALPHA">TEXTURE_UNIT_ALPHA</a></li><li><a href="global.html#TEXTURE_UNIT_AMBIENT">TEXTURE_UNIT_AMBIENT</a></li><li><a href="global.html#TEXTURE_UNIT_BUMP">TEXTURE_UNIT_BUMP</a></li><li><a href="global.html#TEXTURE_UNIT_DIFFUSE">TEXTURE_UNIT_DIFFUSE</a></li><li><a href="global.html#TEXTURE_UNIT_DISPLACEMENT">TEXTURE_UNIT_DISPLACEMENT</a></li><li><a href="global.html#TEXTURE_UNIT_REFLECTION">TEXTURE_UNIT_REFLECTION</a></li><li><a href="global.html#TEXTURE_UNIT_SPECULAR">TEXTURE_UNIT_SPECULAR</a></li><li><a href="global.html#THIRD_INDEX">THIRD_INDEX</a></li><li><a href="global.html#TOUCH_ACTION_NONE">TOUCH_ACTION_NONE</a></li><li><a href="global.html#UNINITIALIZED_NUMBER">UNINITIALIZED_NUMBER</a></li><li><a href="global.html#UV_COMPONENT_COUNT">UV_COMPONENT_COUNT</a></li><li><a href="global.html#VERTEX_KEY_SEPARATOR">VERTEX_KEY_SEPARATOR</a></li><li><a href="global.html#VISIBLE_OPACITY">VISIBLE_OPACITY</a></li><li><a href="global.html#WARNING_KEY_SEPARATOR">WARNING_KEY_SEPARATOR</a></li><li><a href="global.html#WARNING_MTL_AVAILABLE_END">WARNING_MTL_AVAILABLE_END</a></li><li><a href="global.html#WARNING_MTL_AVAILABLE_LIMIT">WARNING_MTL_AVAILABLE_LIMIT</a></li><li><a href="global.html#WARNING_MTL_AVAILABLE_PREFIX">WARNING_MTL_AVAILABLE_PREFIX</a></li><li><a href="global.html#WARNING_MTL_AVAILABLE_SEPARATOR">WARNING_MTL_AVAILABLE_SEPARATOR</a></li><li><a href="global.html#WARNING_MTL_AVAILABLE_START">WARNING_MTL_AVAILABLE_START</a></li><li><a href="global.html#WARNING_MTL_LOAD_FAILED_PREFIX">WARNING_MTL_LOAD_FAILED_PREFIX</a></li><li><a href="global.html#WARNING_MTL_LOAD_FAILED_REASON_PREFIX">WARNING_MTL_LOAD_FAILED_REASON_PREFIX</a></li><li><a href="global.html#WARNING_MTL_LOAD_FAILED_UNKNOWN">WARNING_MTL_LOAD_FAILED_UNKNOWN</a></li><li><a href="global.html#WARNING_MTL_MATERIAL_NOT_FOUND_PREFIX">WARNING_MTL_MATERIAL_NOT_FOUND_PREFIX</a></li><li><a href="global.html#WARNING_MTL_MISSING_DIFFUSE_BASE_PREFIX">WARNING_MTL_MISSING_DIFFUSE_BASE_PREFIX</a></li><li><a href="global.html#WARNING_MTL_MISSING_DIFFUSE_PREFIX">WARNING_MTL_MISSING_DIFFUSE_PREFIX</a></li><li><a href="global.html#WHEEL_DISTANCE_MULTIPLIER">WHEEL_DISTANCE_MULTIPLIER</a></li><li><a href="global.html#WHEEL_LISTENER_OPTIONS">WHEEL_LISTENER_OPTIONS</a></li><li><a href="global.html#WHITESPACE_REGEX">WHITESPACE_REGEX</a></li><li><a href="global.html#ZERO_VALUE">ZERO_VALUE</a></li><li><a href="global.html#createEngine">createEngine</a></li><li><a href="global.html#resolvePrimitiveMode">resolvePrimitiveMode</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Namespaces</h3><ul><li><a href="GeraWebGL.html">GeraWebGL</a></li></ul><h3>Classes</h3><ul><li><a href="AmbientLight.html">AmbientLight</a></li><li><a href="BoxGeometry.html">BoxGeometry</a></li><li><a href="Camera.html">Camera</a></li><li><a href="CatmullRomCurve3.html">CatmullRomCurve3</a></li><li><a href="ConeGeometry.html">ConeGeometry</a></li><li><a href="Curve3.html">Curve3</a></li><li><a href="CustomGeometry.html">CustomGeometry</a></li><li><a href="DirectionalLight.html">DirectionalLight</a></li><li><a href="DirectionalLightMaterial.html">DirectionalLightMaterial</a></li><li><a href="Engine.html">Engine</a></li><li><a href="FirstPersonCamera.html">FirstPersonCamera</a></li><li><a href="FirstPersonControls.html">FirstPersonControls</a></li><li><a href="FpsCounter.html">FpsCounter</a></li><li><a href="GeneratedGeometry.html">GeneratedGeometry</a></li><li><a href="Geometry.html">Geometry</a></li><li><a href="GeometryUtils.html">GeometryUtils</a></li><li><a href="HeightmapGeometry.html">HeightmapGeometry</a></li><li><a href="KeyboardControls.html">KeyboardControls</a></li><li><a href="LambertMaterial.html">LambertMaterial</a></li><li><a href="Light.html">Light</a></li><li><a href="LightGizmo.html">LightGizmo</a></li><li><a href="Material.html">Material</a></li><li><a href="MaterialNameNormalizer.html">MaterialNameNormalizer</a></li><li><a href="Matrix4.html">Matrix4</a></li><li><a href="Mesh.html">Mesh</a></li><li><a href="MtlParser.html">MtlParser</a></li><li><a href="MtlStandardMaterial.html">MtlStandardMaterial</a></li><li><a href="MtlTextureCache.html">MtlTextureCache</a></li><li><a href="NormalMaterial.html">NormalMaterial</a></li><li><a href="ObjGeometryBuilder.html">ObjGeometryBuilder</a></li><li><a href="ObjMaterialFactory.html">ObjMaterialFactory</a></li><li><a href="ObjMtlLoader.html">ObjMtlLoader</a></li><li><a href="ObjParser.html">ObjParser</a></li><li><a href="Object3D.html">Object3D</a></li><li><a href="OrbitControls.html">OrbitControls</a></li><li><a href="OrthographicCamera.html">OrthographicCamera</a></li><li><a href="Path3D.html">Path3D</a></li><li><a href="PersonCamera.html">PersonCamera</a></li><li><a href="PerspectiveCamera.html">PerspectiveCamera</a></li><li><a href="PhongMaterial.html">PhongMaterial</a></li><li><a href="PlaneGeometry.html">PlaneGeometry</a></li><li><a href="PointsGeometry.html">PointsGeometry</a></li><li><a href="PointsMaterial.html">PointsMaterial</a></li><li><a href="PolylineGeometry.html">PolylineGeometry</a></li><li><a href="PyramidGeometry.html">PyramidGeometry</a></li><li><a href="Raycaster.html">Raycaster</a></li><li><a href="Renderer.html">Renderer</a></li><li><a href="Scene.html">Scene</a></li><li><a href="ShaderProgram.html">ShaderProgram</a></li><li><a href="SolidColorMaterial.html">SolidColorMaterial</a></li><li><a href="SphereGeometry.html">SphereGeometry</a></li><li><a href="Texture2D.html">Texture2D</a></li><li><a href="TexturedMaterial.html">TexturedMaterial</a></li><li><a href="ThirdPersonCamera.html">ThirdPersonCamera</a></li><li><a href="ThirdPersonControls.html">ThirdPersonControls</a></li><li><a href="TorusGeometry.html">TorusGeometry</a></li><li><a href="TouchActionClaims.html">TouchActionClaims</a></li><li><a href="TransformGizmo.html">TransformGizmo</a></li><li><a href="TubeLineGeometry.html">TubeLineGeometry</a></li><li><a href="Vector3.html">Vector3</a></li><li><a href="Vector3Math.html">Vector3Math</a></li><li><a href="VertexColorMaterial.html">VertexColorMaterial</a></li><li><a href="WebGLContext.html">WebGLContext</a></li></ul><h3>Global</h3><ul><li><a href="global.html#ABSOLUTE_URL_REGEX">ABSOLUTE_URL_REGEX</a></li><li><a href="global.html#AMBIENT_COLOR_EPSILON">AMBIENT_COLOR_EPSILON</a></li><li><a href="global.html#ARIA_LIVE_POLITE">ARIA_LIVE_POLITE</a></li><li><a href="global.html#ARIA_ROLE_STATUS">ARIA_ROLE_STATUS</a></li><li><a href="global.html#ARROW_COLOR">ARROW_COLOR</a></li><li><a href="global.html#ARROW_HEAD_HALF_WIDTH">ARROW_HEAD_HALF_WIDTH</a></li><li><a href="global.html#ARROW_HEAD_LENGTH">ARROW_HEAD_LENGTH</a></li><li><a href="global.html#ARROW_LENGTH">ARROW_LENGTH</a></li><li><a href="global.html#AXIS_ACTIVE_OPACITY">AXIS_ACTIVE_OPACITY</a></li><li><a href="global.html#AXIS_DIR_X">AXIS_DIR_X</a></li><li><a href="global.html#AXIS_DIR_Y">AXIS_DIR_Y</a></li><li><a href="global.html#AXIS_DIR_Z">AXIS_DIR_Z</a></li><li><a href="global.html#AXIS_HEAD_HALF_WIDTH">AXIS_HEAD_HALF_WIDTH</a></li><li><a href="global.html#AXIS_HEAD_LENGTH">AXIS_HEAD_LENGTH</a></li><li><a href="global.html#AXIS_HEAD_ORTHO_X">AXIS_HEAD_ORTHO_X</a></li><li><a href="global.html#AXIS_HEAD_ORTHO_Y">AXIS_HEAD_ORTHO_Y</a></li><li><a href="global.html#AXIS_HEAD_ORTHO_Z">AXIS_HEAD_ORTHO_Z</a></li><li><a href="global.html#AXIS_HIDDEN_OPACITY_WHEN_ACTIVE">AXIS_HIDDEN_OPACITY_WHEN_ACTIVE</a></li><li><a href="global.html#AXIS_HOVER_OPACITY">AXIS_HOVER_OPACITY</a></li><li><a href="global.html#AXIS_IDLE_OPACITY">AXIS_IDLE_OPACITY</a></li><li><a href="global.html#AXIS_INACTIVE_OPACITY">AXIS_INACTIVE_OPACITY</a></li><li><a href="global.html#AXIS_LENGTH">AXIS_LENGTH</a></li><li><a href="global.html#AXIS_PICK_CENTER_DIVISOR">AXIS_PICK_CENTER_DIVISOR</a></li><li><a href="global.html#AXIS_PICK_LENGTH">AXIS_PICK_LENGTH</a></li><li><a href="global.html#AXIS_PICK_THICKNESS">AXIS_PICK_THICKNESS</a></li><li><a href="global.html#AXIS_X">AXIS_X</a></li><li><a href="global.html#AXIS_X_COLOR">AXIS_X_COLOR</a></li><li><a href="global.html#AXIS_Y">AXIS_Y</a></li><li><a href="global.html#AXIS_Y_COLOR">AXIS_Y_COLOR</a></li><li><a href="global.html#AXIS_Z">AXIS_Z</a></li><li><a href="global.html#AXIS_Z_COLOR">AXIS_Z_COLOR</a></li><li><a href="global.html#BACKSLASH_REGEX">BACKSLASH_REGEX</a></li><li><a href="global.html#BACKSLASH_SEPARATOR">BACKSLASH_SEPARATOR</a></li><li><a href="global.html#BASE_PATH_SLICE_OFFSET">BASE_PATH_SLICE_OFFSET</a></li><li><a href="global.html#CACHE_KEY_SEPARATOR">CACHE_KEY_SEPARATOR</a></li><li><a href="global.html#CARRIAGE_RETURN_REGEX">CARRIAGE_RETURN_REGEX</a></li><li><a href="global.html#CENTER_SPHERE_COLOR">CENTER_SPHERE_COLOR</a></li><li><a href="global.html#CENTER_SPHERE_DIAMETER">CENTER_SPHERE_DIAMETER</a></li><li><a href="global.html#CENTER_SPHERE_DIAMETER_MULTIPLIER">CENTER_SPHERE_DIAMETER_MULTIPLIER</a></li><li><a href="global.html#CENTER_SPHERE_HEIGHT_SEGMENTS">CENTER_SPHERE_HEIGHT_SEGMENTS</a></li><li><a href="global.html#CENTER_SPHERE_OPACITY">CENTER_SPHERE_OPACITY</a></li><li><a href="global.html#CENTER_SPHERE_RADIUS">CENTER_SPHERE_RADIUS</a></li><li><a href="global.html#CENTER_SPHERE_WIDTH_SEGMENTS">CENTER_SPHERE_WIDTH_SEGMENTS</a></li><li><a href="global.html#CHUNK_KEY_SEPARATOR">CHUNK_KEY_SEPARATOR</a></li><li><a href="global.html#CLAMP_OFF_NUMERIC_TOKEN">CLAMP_OFF_NUMERIC_TOKEN</a></li><li><a href="global.html#CLAMP_OFF_TOKEN">CLAMP_OFF_TOKEN</a></li><li><a href="global.html#CLAMP_ON_NUMERIC_TOKEN">CLAMP_ON_NUMERIC_TOKEN</a></li><li><a href="global.html#CLAMP_ON_TOKEN">CLAMP_ON_TOKEN</a></li><li><a href="global.html#COLOR_COMPONENT_COUNT">COLOR_COMPONENT_COUNT</a></li><li><a href="global.html#COLOR_START_INDEX">COLOR_START_INDEX</a></li><li><a href="global.html#COMMENT_TOKEN">COMMENT_TOKEN</a></li><li><a href="global.html#COMPONENT_INDEX_X">COMPONENT_INDEX_X</a></li><li><a href="global.html#COMPONENT_INDEX_Y">COMPONENT_INDEX_Y</a></li><li><a href="global.html#COMPONENT_INDEX_Z">COMPONENT_INDEX_Z</a></li><li><a href="global.html#DECIMAL_RADIX">DECIMAL_RADIX</a></li><li><a href="global.html#DEFAULT_AMBIENT_COLOR">DEFAULT_AMBIENT_COLOR</a></li><li><a href="global.html#DEFAULT_AMBIENT_STRENGTH">DEFAULT_AMBIENT_STRENGTH</a></li><li><a href="global.html#DEFAULT_BASE_URL">DEFAULT_BASE_URL</a></li><li><a href="global.html#DEFAULT_BUMP_MULTIPLIER">DEFAULT_BUMP_MULTIPLIER</a></li><li><a href="global.html#DEFAULT_DIFFUSE_COLOR">DEFAULT_DIFFUSE_COLOR</a></li><li><a href="global.html#DEFAULT_EMISSIVE_COLOR">DEFAULT_EMISSIVE_COLOR</a></li><li><a href="global.html#DEFAULT_GOOD_FPS_THRESHOLD">DEFAULT_GOOD_FPS_THRESHOLD</a></li><li><a href="global.html#DEFAULT_GROUP_NAME">DEFAULT_GROUP_NAME</a></li><li><a href="global.html#DEFAULT_LABEL">DEFAULT_LABEL</a></li><li><a href="global.html#DEFAULT_MAP_CLAMP">DEFAULT_MAP_CLAMP</a></li><li><a href="global.html#DEFAULT_MAP_OFFSET">DEFAULT_MAP_OFFSET</a></li><li><a href="global.html#DEFAULT_MAP_SCALE">DEFAULT_MAP_SCALE</a></li><li><a href="global.html#DEFAULT_MATERIAL_NAME">DEFAULT_MATERIAL_NAME</a></li><li><a href="global.html#DEFAULT_NORMAL">DEFAULT_NORMAL</a></li><li><a href="global.html#DEFAULT_OBJECT_NAME">DEFAULT_OBJECT_NAME</a></li><li><a href="global.html#DEFAULT_OK_FPS_THRESHOLD">DEFAULT_OK_FPS_THRESHOLD</a></li><li><a href="global.html#DEFAULT_OPACITY">DEFAULT_OPACITY</a></li><li><a href="global.html#DEFAULT_OPTICAL_DENSITY">DEFAULT_OPTICAL_DENSITY</a></li><li><a href="global.html#DEFAULT_SHININESS">DEFAULT_SHININESS</a></li><li><a href="global.html#DEFAULT_SHOW_FRAME_TIME">DEFAULT_SHOW_FRAME_TIME</a></li><li><a href="global.html#DEFAULT_SMOOTHING_FACTOR">DEFAULT_SMOOTHING_FACTOR</a></li><li><a href="global.html#DEFAULT_SMOOTHING_GROUP">DEFAULT_SMOOTHING_GROUP</a></li><li><a href="global.html#DEFAULT_SPECULAR_COLOR">DEFAULT_SPECULAR_COLOR</a></li><li><a href="global.html#DEFAULT_SPECULAR_STRENGTH">DEFAULT_SPECULAR_STRENGTH</a></li><li><a href="global.html#DEFAULT_TEXTURE_UNIT_INDEX">DEFAULT_TEXTURE_UNIT_INDEX</a></li><li><a href="global.html#DEFAULT_UPDATE_INTERVAL_MS">DEFAULT_UPDATE_INTERVAL_MS</a></li><li><a href="global.html#DEFAULT_UV">DEFAULT_UV</a></li><li><a href="global.html#DEFAULT_VERTEX_COLOR">DEFAULT_VERTEX_COLOR</a></li><li><a href="global.html#DEFAULT_VISIBLE">DEFAULT_VISIBLE</a></li><li><a href="global.html#DIV_TAG_NAME">DIV_TAG_NAME</a></li><li><a href="global.html#DOT_SLASH_PREFIX">DOT_SLASH_PREFIX</a></li><li><a href="global.html#EMPTY_STRING">EMPTY_STRING</a></li><li><a href="global.html#ENTRY_TYPE_LINE">ENTRY_TYPE_LINE</a></li><li><a href="global.html#ENTRY_TYPE_MESH">ENTRY_TYPE_MESH</a></li><li><a href="global.html#ENTRY_TYPE_POINTS">ENTRY_TYPE_POINTS</a></li><li><a href="global.html#ERROR_ASSET_URL_MAP_TYPE">ERROR_ASSET_URL_MAP_TYPE</a></li><li><a href="global.html#ERROR_AXIS_MESH_TYPE">ERROR_AXIS_MESH_TYPE</a></li><li><a href="global.html#ERROR_AXIS_TYPE">ERROR_AXIS_TYPE</a></li><li><a href="global.html#ERROR_BASE_URL_TYPE">ERROR_BASE_URL_TYPE</a></li><li><a href="global.html#ERROR_CLAMP_OPTION_TYPE">ERROR_CLAMP_OPTION_TYPE</a></li><li><a href="global.html#ERROR_DEFAULT_COLOR_LENGTH">ERROR_DEFAULT_COLOR_LENGTH</a></li><li><a href="global.html#ERROR_DEFAULT_COLOR_TYPE">ERROR_DEFAULT_COLOR_TYPE</a></li><li><a href="global.html#ERROR_FETCH_FAILED_PREFIX">ERROR_FETCH_FAILED_PREFIX</a></li><li><a href="global.html#ERROR_FILES_BASE_URL_TYPE">ERROR_FILES_BASE_URL_TYPE</a></li><li><a href="global.html#ERROR_FILES_TEXTURE_BASE_URL_TYPE">ERROR_FILES_TEXTURE_BASE_URL_TYPE</a></li><li><a href="global.html#ERROR_HOVER_AXIS_TYPE">ERROR_HOVER_AXIS_TYPE</a></li><li><a href="global.html#ERROR_LIGHT_TYPE">ERROR_LIGHT_TYPE</a></li><li><a href="global.html#ERROR_LOAD_OPTIONS_TYPE">ERROR_LOAD_OPTIONS_TYPE</a></li><li><a href="global.html#ERROR_MATERIAL_NAME_TYPE">ERROR_MATERIAL_NAME_TYPE</a></li><li><a href="global.html#ERROR_MISSING_POSITION_INDEX">ERROR_MISSING_POSITION_INDEX</a></li><li><a href="global.html#ERROR_MTL_FILES_TYPE">ERROR_MTL_FILES_TYPE</a></li><li><a href="global.html#ERROR_MTL_TEXT_TYPE">ERROR_MTL_TEXT_TYPE</a></li><li><a href="global.html#ERROR_MTL_URL_TYPE">ERROR_MTL_URL_TYPE</a></li><li><a href="global.html#ERROR_OBJ_FILE_TYPE">ERROR_OBJ_FILE_TYPE</a></li><li><a href="global.html#ERROR_OBJ_TEXT_TYPE">ERROR_OBJ_TEXT_TYPE</a></li><li><a href="global.html#ERROR_OBJ_URL_TYPE">ERROR_OBJ_URL_TYPE</a></li><li><a href="global.html#ERROR_OPTIONS_TYPE">ERROR_OPTIONS_TYPE</a></li><li><a href="global.html#ERROR_OUTPUT_LIST_TYPE">ERROR_OUTPUT_LIST_TYPE</a></li><li><a href="global.html#ERROR_PARSED_DATA_TYPE">ERROR_PARSED_DATA_TYPE</a></li><li><a href="global.html#ERROR_TARGET_TYPE">ERROR_TARGET_TYPE</a></li><li><a href="global.html#ERROR_TEXTURES_OUTPUT_TYPE">ERROR_TEXTURES_OUTPUT_TYPE</a></li><li><a href="global.html#ERROR_TEXTURE_BASE_URL_TYPE">ERROR_TEXTURE_BASE_URL_TYPE</a></li><li><a href="global.html#ERROR_TEXTURE_CACHE_TYPE">ERROR_TEXTURE_CACHE_TYPE</a></li><li><a href="global.html#ERROR_TEXTURE_UNITS_LIMIT">ERROR_TEXTURE_UNITS_LIMIT</a></li><li><a href="global.html#ERROR_TEXTURE_UNIT_INDEX_TYPE">ERROR_TEXTURE_UNIT_INDEX_TYPE</a></li><li><a href="global.html#ERROR_TEXTURE_URL_TYPE">ERROR_TEXTURE_URL_TYPE</a></li><li><a href="global.html#ERROR_VISIBLE_TYPE">ERROR_VISIBLE_TYPE</a></li><li><a href="global.html#ERROR_WEBGL_CONTEXT_TYPE">ERROR_WEBGL_CONTEXT_TYPE</a></li><li><a href="global.html#ERROR_WRAP_S_OPTION_TYPE">ERROR_WRAP_S_OPTION_TYPE</a></li><li><a href="global.html#ERROR_WRAP_T_OPTION_TYPE">ERROR_WRAP_T_OPTION_TYPE</a></li><li><a href="global.html#FACE_MIN_VERTEX_COUNT">FACE_MIN_VERTEX_COUNT</a></li><li><a href="global.html#FAN_FIRST_VERTEX_INDEX">FAN_FIRST_VERTEX_INDEX</a></li><li><a href="global.html#FIRST_INDEX">FIRST_INDEX</a></li><li><a href="global.html#FOURTH_INDEX">FOURTH_INDEX</a></li><li><a href="global.html#FPS_FALLBACK_VALUE">FPS_FALLBACK_VALUE</a></li><li><a href="global.html#FPS_ROW_LABEL">FPS_ROW_LABEL</a></li><li><a href="global.html#FRAMES_INCREMENT">FRAMES_INCREMENT</a></li><li><a href="global.html#FRAME_TIME_DECIMAL_PLACES">FRAME_TIME_DECIMAL_PLACES</a></li><li><a href="global.html#FRAME_TIME_ROW_LABEL">FRAME_TIME_ROW_LABEL</a></li><li><a href="global.html#HEADER_CLASS">HEADER_CLASS</a></li><li><a href="global.html#HIDDEN_OPACITY">HIDDEN_OPACITY</a></li><li><a href="global.html#HYPHEN_SEPARATOR">HYPHEN_SEPARATOR</a></li><li><a href="global.html#INITIAL_ACCUMULATED_FRAME_TIME_MS">INITIAL_ACCUMULATED_FRAME_TIME_MS</a></li><li><a href="global.html#INITIAL_FRAMES_SINCE_LAST_UPDATE">INITIAL_FRAMES_SINCE_LAST_UPDATE</a></li><li><a href="global.html#LINE_BREAK_REGEX">LINE_BREAK_REGEX</a></li><li><a href="global.html#LINE_MIN_VERTEX_COUNT">LINE_MIN_VERTEX_COUNT</a></li><li><a href="global.html#LINE_SPLIT_REGEX">LINE_SPLIT_REGEX</a></li><li><a href="global.html#LOOP_INCREMENT">LOOP_INCREMENT</a></li><li><a href="global.html#MAP_FLOAT_TOKEN_REGEX">MAP_FLOAT_TOKEN_REGEX</a></li><li><a href="global.html#MARKER_COLOR">MARKER_COLOR</a></li><li><a href="global.html#MARKER_HALF_SIZE">MARKER_HALF_SIZE</a></li><li><a href="global.html#MAX_NORMALIZED">MAX_NORMALIZED</a></li><li><a href="global.html#MAX_SHININESS">MAX_SHININESS</a></li><li><a href="global.html#MAX_TEXTURE_UNIT_OFFSET">MAX_TEXTURE_UNIT_OFFSET</a></li><li><a href="global.html#MILLISECONDS_PER_SECOND">MILLISECONDS_PER_SECOND</a></li><li><a href="global.html#MIN_DENOMINATOR">MIN_DENOMINATOR</a></li><li><a href="global.html#MIN_NORMALIZED">MIN_NORMALIZED</a></li><li><a href="global.html#MIN_SHININESS">MIN_SHININESS</a></li><li><a href="global.html#MIN_UPDATE_INTERVAL_MS">MIN_UPDATE_INTERVAL_MS</a></li><li><a href="global.html#MTL_ALPHA_MAP_TOKEN">MTL_ALPHA_MAP_TOKEN</a></li><li><a href="global.html#MTL_AMBIENT_COLOR_TOKEN">MTL_AMBIENT_COLOR_TOKEN</a></li><li><a href="global.html#MTL_AMBIENT_MAP_TOKEN">MTL_AMBIENT_MAP_TOKEN</a></li><li><a href="global.html#MTL_BUMP_MAP_ALT_TOKEN">MTL_BUMP_MAP_ALT_TOKEN</a></li><li><a href="global.html#MTL_BUMP_MAP_LOWER_TOKEN">MTL_BUMP_MAP_LOWER_TOKEN</a></li><li><a href="global.html#MTL_BUMP_MAP_TOKEN">MTL_BUMP_MAP_TOKEN</a></li><li><a href="global.html#MTL_DIFFUSE_COLOR_TOKEN">MTL_DIFFUSE_COLOR_TOKEN</a></li><li><a href="global.html#MTL_DIFFUSE_MAP_TOKEN">MTL_DIFFUSE_MAP_TOKEN</a></li><li><a href="global.html#MTL_DISPLACEMENT_MAP_TOKEN">MTL_DISPLACEMENT_MAP_TOKEN</a></li><li><a href="global.html#MTL_EMISSIVE_COLOR_TOKEN">MTL_EMISSIVE_COLOR_TOKEN</a></li><li><a href="global.html#MTL_ILLUMINATION_MODEL_TOKEN">MTL_ILLUMINATION_MODEL_TOKEN</a></li><li><a href="global.html#MTL_MAP_BLEND_COMPONENTS">MTL_MAP_BLEND_COMPONENTS</a></li><li><a href="global.html#MTL_MAP_IMFCHAN_COMPONENTS">MTL_MAP_IMFCHAN_COMPONENTS</a></li><li><a href="global.html#MTL_MAP_MM_COMPONENTS">MTL_MAP_MM_COMPONENTS</a></li><li><a href="global.html#MTL_MAP_OPTIONAL_VECTOR_COMPONENTS">MTL_MAP_OPTIONAL_VECTOR_COMPONENTS</a></li><li><a href="global.html#MTL_MAP_OPTION_BLENDU">MTL_MAP_OPTION_BLENDU</a></li><li><a href="global.html#MTL_MAP_OPTION_BLENDV">MTL_MAP_OPTION_BLENDV</a></li><li><a href="global.html#MTL_MAP_OPTION_BUMP_MULTIPLIER">MTL_MAP_OPTION_BUMP_MULTIPLIER</a></li><li><a href="global.html#MTL_MAP_OPTION_CLAMP">MTL_MAP_OPTION_CLAMP</a></li><li><a href="global.html#MTL_MAP_OPTION_IMFCHAN">MTL_MAP_OPTION_IMFCHAN</a></li><li><a href="global.html#MTL_MAP_OPTION_MM">MTL_MAP_OPTION_MM</a></li><li><a href="global.html#MTL_MAP_OPTION_OFFSET">MTL_MAP_OPTION_OFFSET</a></li><li><a href="global.html#MTL_MAP_OPTION_SCALE">MTL_MAP_OPTION_SCALE</a></li><li><a href="global.html#MTL_MAP_OPTION_TEXRES">MTL_MAP_OPTION_TEXRES</a></li><li><a href="global.html#MTL_MAP_OPTION_TYPE">MTL_MAP_OPTION_TYPE</a></li><li><a href="global.html#MTL_MAP_SCALAR_COMPONENTS">MTL_MAP_SCALAR_COMPONENTS</a></li><li><a href="global.html#MTL_MAP_TEXRES_COMPONENTS">MTL_MAP_TEXRES_COMPONENTS</a></li><li><a href="global.html#MTL_MAP_TYPE_COMPONENTS">MTL_MAP_TYPE_COMPONENTS</a></li><li><a href="global.html#MTL_MAP_UV_COMPONENTS">MTL_MAP_UV_COMPONENTS</a></li><li><a href="global.html#MTL_NEW_MATERIAL_TOKEN">MTL_NEW_MATERIAL_TOKEN</a></li><li><a href="global.html#MTL_OPACITY_TOKEN">MTL_OPACITY_TOKEN</a></li><li><a href="global.html#MTL_OPTICAL_DENSITY_TOKEN">MTL_OPTICAL_DENSITY_TOKEN</a></li><li><a href="global.html#MTL_REFLECTION_MAP_TOKEN">MTL_REFLECTION_MAP_TOKEN</a></li><li><a href="global.html#MTL_SPECULAR_COLOR_TOKEN">MTL_SPECULAR_COLOR_TOKEN</a></li><li><a href="global.html#MTL_SPECULAR_EXPONENT_TOKEN">MTL_SPECULAR_EXPONENT_TOKEN</a></li><li><a href="global.html#MTL_SPECULAR_MAP_TOKEN">MTL_SPECULAR_MAP_TOKEN</a></li><li><a href="global.html#MTL_TRANSPARENCY_TOKEN">MTL_TRANSPARENCY_TOKEN</a></li><li><a href="global.html#MULTIPLE_SLASHES_REGEX">MULTIPLE_SLASHES_REGEX</a></li><li><a href="global.html#NEXT_FACE_VERTEX_OFFSET">NEXT_FACE_VERTEX_OFFSET</a></li><li><a href="global.html#NON_NEGATIVE_MIN">NON_NEGATIVE_MIN</a></li><li><a href="global.html#NORMAL_COMPONENT_COUNT">NORMAL_COMPONENT_COUNT</a></li><li><a href="global.html#NOT_FOUND_INDEX">NOT_FOUND_INDEX</a></li><li><a href="global.html#OBJ_FACE_ATTRIBUTE_SEPARATOR">OBJ_FACE_ATTRIBUTE_SEPARATOR</a></li><li><a href="global.html#OBJ_FACE_TOKEN">OBJ_FACE_TOKEN</a></li><li><a href="global.html#OBJ_GROUP_TOKEN">OBJ_GROUP_TOKEN</a></li><li><a href="global.html#OBJ_INDEX_NOT_PROVIDED">OBJ_INDEX_NOT_PROVIDED</a></li><li><a href="global.html#OBJ_INDEX_OFFSET">OBJ_INDEX_OFFSET</a></li><li><a href="global.html#OBJ_INDEX_ZERO">OBJ_INDEX_ZERO</a></li><li><a href="global.html#OBJ_LINE_TOKEN">OBJ_LINE_TOKEN</a></li><li><a href="global.html#OBJ_MATERIAL_LIB_TOKEN">OBJ_MATERIAL_LIB_TOKEN</a></li><li><a href="global.html#OBJ_NORMAL_TOKEN">OBJ_NORMAL_TOKEN</a></li><li><a href="global.html#OBJ_OBJECT_TOKEN">OBJ_OBJECT_TOKEN</a></li><li><a href="global.html#OBJ_POINT_TOKEN">OBJ_POINT_TOKEN</a></li><li><a href="global.html#OBJ_SMOOTHING_TOKEN">OBJ_SMOOTHING_TOKEN</a></li><li><a href="global.html#OBJ_TEXCOORD_TOKEN">OBJ_TEXCOORD_TOKEN</a></li><li><a href="global.html#OBJ_USE_MATERIAL_TOKEN">OBJ_USE_MATERIAL_TOKEN</a></li><li><a href="global.html#OBJ_VERTEX_TOKEN">OBJ_VERTEX_TOKEN</a></li><li><a href="global.html#PATH_SEPARATOR">PATH_SEPARATOR</a></li><li><a href="global.html#PERSON_CAMERA_ALLOWED_MODES">PERSON_CAMERA_ALLOWED_MODES</a></li><li><a href="global.html#PERSON_CAMERA_MODES">PERSON_CAMERA_MODES</a></li><li><a href="global.html#PICK_OPACITY">PICK_OPACITY</a></li><li><a href="global.html#PLACEHOLDER_TEXT">PLACEHOLDER_TEXT</a></li><li><a href="global.html#POSITION_COMPONENT_COUNT">POSITION_COMPONENT_COUNT</a></li><li><a href="global.html#QUOTE_TOKEN">QUOTE_TOKEN</a></li><li><a href="global.html#ROOT_CLASS">ROOT_CLASS</a></li><li><a href="global.html#ROW_CLASS">ROW_CLASS</a></li><li><a href="global.html#ROW_LABEL_CLASS">ROW_LABEL_CLASS</a></li><li><a href="global.html#ROW_VALUE_CLASS">ROW_VALUE_CLASS</a></li><li><a href="global.html#SECOND_INDEX">SECOND_INDEX</a></li><li><a href="global.html#SMOOTHING_OFF_TOKEN">SMOOTHING_OFF_TOKEN</a></li><li><a href="global.html#SMOOTHING_ON_TOKEN">SMOOTHING_ON_TOKEN</a></li><li><a href="global.html#SPACE_SEPARATOR">SPACE_SEPARATOR</a></li><li><a href="global.html#STATE_CLASS_BAD">STATE_CLASS_BAD</a></li><li><a href="global.html#STATE_CLASS_GOOD">STATE_CLASS_GOOD</a></li><li><a href="global.html#STATE_CLASS_OK">STATE_CLASS_OK</a></li><li><a href="global.html#TEXTURE_UNIT_ALPHA">TEXTURE_UNIT_ALPHA</a></li><li><a href="global.html#TEXTURE_UNIT_AMBIENT">TEXTURE_UNIT_AMBIENT</a></li><li><a href="global.html#TEXTURE_UNIT_BUMP">TEXTURE_UNIT_BUMP</a></li><li><a href="global.html#TEXTURE_UNIT_DIFFUSE">TEXTURE_UNIT_DIFFUSE</a></li><li><a href="global.html#TEXTURE_UNIT_DISPLACEMENT">TEXTURE_UNIT_DISPLACEMENT</a></li><li><a href="global.html#TEXTURE_UNIT_REFLECTION">TEXTURE_UNIT_REFLECTION</a></li><li><a href="global.html#TEXTURE_UNIT_SPECULAR">TEXTURE_UNIT_SPECULAR</a></li><li><a href="global.html#THIRD_INDEX">THIRD_INDEX</a></li><li><a href="global.html#UNINITIALIZED_NUMBER">UNINITIALIZED_NUMBER</a></li><li><a href="global.html#UV_COMPONENT_COUNT">UV_COMPONENT_COUNT</a></li><li><a href="global.html#VERTEX_KEY_SEPARATOR">VERTEX_KEY_SEPARATOR</a></li><li><a href="global.html#VISIBLE_OPACITY">VISIBLE_OPACITY</a></li><li><a href="global.html#WARNING_KEY_SEPARATOR">WARNING_KEY_SEPARATOR</a></li><li><a href="global.html#WARNING_MTL_AVAILABLE_END">WARNING_MTL_AVAILABLE_END</a></li><li><a href="global.html#WARNING_MTL_AVAILABLE_LIMIT">WARNING_MTL_AVAILABLE_LIMIT</a></li><li><a href="global.html#WARNING_MTL_AVAILABLE_PREFIX">WARNING_MTL_AVAILABLE_PREFIX</a></li><li><a href="global.html#WARNING_MTL_AVAILABLE_SEPARATOR">WARNING_MTL_AVAILABLE_SEPARATOR</a></li><li><a href="global.html#WARNING_MTL_AVAILABLE_START">WARNING_MTL_AVAILABLE_START</a></li><li><a href="global.html#WARNING_MTL_LOAD_FAILED_PREFIX">WARNING_MTL_LOAD_FAILED_PREFIX</a></li><li><a href="global.html#WARNING_MTL_LOAD_FAILED_REASON_PREFIX">WARNING_MTL_LOAD_FAILED_REASON_PREFIX</a></li><li><a href="global.html#WARNING_MTL_LOAD_FAILED_UNKNOWN">WARNING_MTL_LOAD_FAILED_UNKNOWN</a></li><li><a href="global.html#WARNING_MTL_MATERIAL_NOT_FOUND_PREFIX">WARNING_MTL_MATERIAL_NOT_FOUND_PREFIX</a></li><li><a href="global.html#WARNING_MTL_MISSING_DIFFUSE_BASE_PREFIX">WARNING_MTL_MISSING_DIFFUSE_BASE_PREFIX</a></li><li><a href="global.html#WARNING_MTL_MISSING_DIFFUSE_PREFIX">WARNING_MTL_MISSING_DIFFUSE_PREFIX</a></li><li><a href="global.html#WHITESPACE_REGEX">WHITESPACE_REGEX</a></li><li><a href="global.html#ZERO_VALUE">ZERO_VALUE</a></li><li><a href="global.html#resolvePrimitiveMode">resolvePrimitiveMode</a></li></ul>
 </nav>
 
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc/jsdoc">JSDoc 4.0.5</a> on Mon Nov 23 2026 09:00:17 GMT+0300 (Moscow Standard Time)
+    Documentation generated by <a href="https://github.com/jsdoc/jsdoc">JSDoc 4.0.5</a> on Tue Dec 29 2026 10:43:15 GMT+0300 (Moscow Standard Time)
 </footer>
 
 <script> prettyPrint(); </script>

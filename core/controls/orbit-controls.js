@@ -1,149 +1,10 @@
-import { Camera }  from '../scene/camera.js';
-import { Vector3 } from '../math/vector3.js';
-
-/**
- * Default target X component.
- *
- * @type {number}
- */
-const DEFAULT_TARGET_X = 0.0;
-
-/**
- * Default target Y component.
- *
- * @type {number}
- */
-const DEFAULT_TARGET_Y = 0.0;
-
-/**
- * Default target Z component.
- *
- * @type {number}
- */
-const DEFAULT_TARGET_Z = 0.0;
-
-/**
- * Default orbit distance from the target.
- *
- * @type {number}
- */
-const DEFAULT_DISTANCE = 6.0;
-
-/**
- * Default minimum orbit distance.
- *
- * @type {number}
- */
-const DEFAULT_MIN_DISTANCE = 0.1;
-
-/**
- * Default maximum orbit distance.
- *
- * @type {number}
- */
-const DEFAULT_MAX_DISTANCE = 1000.0;
-
-/**
- * Default azimuth (yaw) angle in radians.
- *
- * @type {number}
- */
-const DEFAULT_AZIMUTH_RADIANS = 0.7;
-
-/**
- * Default roll (Z rotation).
- *
- * @type {number}
- */
-const DEFAULT_CAMERA_ROLL_RADIANS = 0.0;
-
-/**
- * Default polar (pitch) angle in radians.
- *
- * @type {number}
- */
-const DEFAULT_POLAR_RADIANS = -0.6;
-
-/**
- * Minimum allowed polar angle (pitch) in radians.
- * This avoids reaching `+/- 90` degrees, where the controls become unstable.
- *
- * @type {number}
- */
-const DEFAULT_MIN_POLAR_RADIANS = -1.5;
-
-/**
- * Maximum allowed polar angle (pitch) in radians.
- * This avoids reaching `+/-` 90 degrees, where the controls become unstable.
- *
- * @type {number}
- */
-const DEFAULT_MAX_POLAR_RADIANS = 1.5;
-
-/**
- * Default rotation speed multiplier.
- *
- * @type {number}
- */
-const DEFAULT_ROTATION_SPEED = 1.0;
-
-/**
- * Default zoom speed multiplier.
- *
- * @type {number}
- */
-const DEFAULT_ZOOM_SPEED = 1.0;
-
-/**
- * Default rotation enabled state.
- *
- * @type {boolean}
- */
-const DEFAULT_ROTATION_ENABLED = true;
-
-/**
- * The mouse button id used for rotation.
- *
- * @type {number}
- */
-const ROTATE_BUTTON = 0;
-
-/**
- * Radial rotation change per pixel, in radians.
- *
- * @type {number}
- */
-const ROTATION_RADIANS_PER_PIXEL = 0.005;
-
-/**
- * Wheel delta multiplier that is applied to the orbit distance.
- *
- * @type {number}
- */
-const WHEEL_DISTANCE_MULTIPLIER = 0.01;
-
-/**
- * `wheel` event listener options.
- * Using `passive: false` allows calling `event.preventDefault()` to stop page scrolling.
- *
- * @type {{ passive: boolean }}
- */
-const WHEEL_LISTENER_OPTIONS = { passive: false };
-
-/**
- * Pointer capture is used only for a single pointer at a time.
- * This value indicates that no pointer is currently captured.
- *
- * @type {number}
- */
-const POINTER_ID_RESET_VALUE = -1;
-
-/**
- * Error message for invalid rotation enabled values.
- *
- * @type {string}
- */
-const ERROR_ROTATION_ENABLED_TYPE = '`OrbitControls.setRotationEnabled` expects a boolean.';
+import * as OrbitControlsConstants   from '../constants/orbit-controls.js';
+import * as ControlsConstants        from '../constants/controls.js';
+import { ECMASCRIPT_TYPEOF_RESULTS } from '../constants/ecmascript-types.js';
+import { MATH_COMMON_VALUES }        from '../constants/math.js';
+import { Camera }                    from '../scene/camera.js';
+import { Vector3 }                   from '../math/vector3.js';
+import { TouchActionClaims }         from './touch-action-claims.js';
 
 /**
  * Orbit controller, that rotates a camera around a target point.
@@ -177,12 +38,36 @@ export class OrbitControls {
     /**
      * Orbit target (point in world space that the camera looks at).
      *
-     * Changing the returned vector via `.target.x = ...` will automatically mark controls as dirty.
+     * Direct changes are detected during update independently of the vector callback.
      *
      * @type {Vector3}
      * @private
      */
     #target;
+
+    /**
+     * Target X component used by the last successful camera update.
+     *
+     * @type {number}
+     * @private
+     */
+    #lastTargetX = MATH_COMMON_VALUES.ZERO;
+
+    /**
+     * Target Y component used by the last successful camera update.
+     *
+     * @type {number}
+     * @private
+     */
+    #lastTargetY = MATH_COMMON_VALUES.ZERO;
+
+    /**
+     * Target Z component used by the last successful camera update.
+     *
+     * @type {number}
+     * @private
+     */
+    #lastTargetZ = MATH_COMMON_VALUES.ZERO;
 
     /**
      * Orbit distance from the target.
@@ -262,7 +147,7 @@ export class OrbitControls {
      * @type {boolean}
      * @private
      */
-    #rotationEnabled = DEFAULT_ROTATION_ENABLED;
+    #rotationEnabled = OrbitControlsConstants.ORBIT_CONTROLS_DEFAULTS.ROTATION_ENABLED;
 
     /**
      * True when controls need to recompute camera transform.
@@ -273,12 +158,20 @@ export class OrbitControls {
     #isDirty = true;
 
     /**
+     * Prevents repeated disposal from releasing another controller's claim.
+     *
+     * @type {boolean}
+     * @private
+     */
+    #isDisposed = false;
+
+    /**
      * Captured pointer id used during dragging.
      *
      * @type {number}
      * @private
      */
-    #capturedPointerId = POINTER_ID_RESET_VALUE;
+    #capturedPointerId = ControlsConstants.CONTROLS_POINTER.POINTER_ID_RESET;
 
     /**
      * Previous pointer X position in client pixels.
@@ -286,7 +179,7 @@ export class OrbitControls {
      * @type {number}
      * @private
      */
-    #previousPointerX = 0;
+    #previousPointerX = MATH_COMMON_VALUES.ZERO;
 
     /**
      * Previous pointer Y position in client pixels.
@@ -294,7 +187,7 @@ export class OrbitControls {
      * @type {number}
      * @private
      */
-    #previousPointerY = 0;
+    #previousPointerY = MATH_COMMON_VALUES.ZERO;
 
     /**
      * Cached pointerdown handler reference used for `removeEventListener`.
@@ -313,12 +206,20 @@ export class OrbitControls {
     #onPointerMove;
 
     /**
-     * Cached pointerup handler reference used for `removeEventListener`.
+     * Shared handler for pointer release, cancellation and loss of capture.
      *
      * @type {function(PointerEvent): void}
      * @private
      */
-    #onPointerUp;
+    #onPointerEnd;
+
+    /**
+     * Ends the current drag when the window loses focus.
+     *
+     * @type {function(): void}
+     * @private
+     */
+    #onWindowBlur;
 
     /**
      * Cached wheel handler reference used for `removeEventListener`.
@@ -339,7 +240,7 @@ export class OrbitControls {
     /**
      * @param {Camera}      camera                         - Controlled camera instance.
      * @param {HTMLElement} element                        - DOM element that receives input (usually the canvas).
-     * @param {Object}      [options]                      - Orbit options (plain object).
+     * @param {Object}      [options]                      - Orbit options (plain object). All numeric options must be finite.
      * @param {number}      [options.targetX=0]            - Orbit target X component.
      * @param {number}      [options.targetY=0]            - Orbit target Y component.
      * @param {number}      [options.targetZ=0]            - Orbit target Z component.
@@ -352,107 +253,128 @@ export class OrbitControls {
      * @param {number}      [options.maxPolarRadians=1.5]  - Maximum pitch angle in radians.
      * @param {number}      [options.rotationSpeed=1.0]    - Rotation speed multiplier.
      * @param {number}      [options.zoomSpeed=1.0]        - Zoom speed multiplier.
+     * @throws {TypeError}  For invalid arguments or coordinate types.
+     * @throws {RangeError} For non-finite numbers, invalid bounds or invalid speeds.
      */
     constructor(camera, element, options = {}) {
+        const defaults = OrbitControlsConstants.ORBIT_CONTROLS_DEFAULTS;
+        const errors   = OrbitControlsConstants.ORBIT_CONTROLS_ERRORS;
+
         if (!(camera instanceof Camera)) {
-            throw new TypeError('`OrbitControls` expects `camera` as a `Camera` derived-instance.');
+            throw new TypeError(errors.CAMERA_TYPE);
         }
 
         if (!(element instanceof HTMLElement)) {
-            throw new TypeError('`OrbitControls` expects `element` as an `HTMLElement`.');
+            throw new TypeError(errors.ELEMENT_TYPE);
         }
 
-        if (options === null || typeof options !== 'object' || Array.isArray(options)) {
-            throw new TypeError('`OrbitControls` expects `options` as a plain object.');
+        if (options === null || typeof options !== ECMASCRIPT_TYPEOF_RESULTS.OBJECT || Array.isArray(options)) {
+            throw new TypeError(errors.OPTIONS_TYPE);
         }
 
         const {
-            targetX         = DEFAULT_TARGET_X,
-            targetY         = DEFAULT_TARGET_Y,
-            targetZ         = DEFAULT_TARGET_Z,
-            distance        = DEFAULT_DISTANCE,
-            minDistance     = DEFAULT_MIN_DISTANCE,
-            maxDistance     = DEFAULT_MAX_DISTANCE,
-            azimuthRadians  = DEFAULT_AZIMUTH_RADIANS,
-            polarRadians    = DEFAULT_POLAR_RADIANS,
-            minPolarRadians = DEFAULT_MIN_POLAR_RADIANS,
-            maxPolarRadians = DEFAULT_MAX_POLAR_RADIANS,
-            rotationSpeed   = DEFAULT_ROTATION_SPEED,
-            zoomSpeed       = DEFAULT_ZOOM_SPEED
+            targetX         = defaults.TARGET_X,
+            targetY         = defaults.TARGET_Y,
+            targetZ         = defaults.TARGET_Z,
+            distance        = defaults.DISTANCE,
+            minDistance     = defaults.MIN_DISTANCE,
+            maxDistance     = defaults.MAX_DISTANCE,
+            azimuthRadians  = defaults.AZIMUTH_RADIANS,
+            polarRadians    = defaults.POLAR_RADIANS,
+            minPolarRadians = defaults.MIN_POLAR_RADIANS,
+            maxPolarRadians = defaults.MAX_POLAR_RADIANS,
+            rotationSpeed   = defaults.ROTATION_SPEED,
+            zoomSpeed       = defaults.ZOOM_SPEED
         } = options;
 
-        if (   typeof targetX !== 'number'
-            || typeof targetY !== 'number'
-            || typeof targetZ !== 'number') {
-            throw new TypeError('`OrbitControls` options: `targetX/Y/Z` must be numbers.');
+        if (typeof targetX !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER ||
+            typeof targetY !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER ||
+            typeof targetZ !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+            throw new TypeError(errors.TARGET_TYPE);
         }
 
-        if (typeof distance       !== 'number'
-            || typeof minDistance !== 'number'
-            || typeof maxDistance !== 'number') {
-            throw new TypeError('`OrbitControls` options: `distance/minDistance/maxDistance` must be numbers.');
+        if (typeof distance    !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER ||
+            typeof minDistance !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER ||
+            typeof maxDistance !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+            throw new TypeError(errors.DISTANCE_TYPE);
         }
 
-        if (distance <= 0 || minDistance <= 0 || maxDistance <= 0) {
-            throw new RangeError('`OrbitControls` options: `distance/minDistance/maxDistance` must be positive numbers.');
+        if (!Number.isFinite(targetX) || !Number.isFinite(targetY) || !Number.isFinite(targetZ)) {
+            throw new RangeError(errors.TARGET_FINITE);
+        }
+
+        if (!Number.isFinite(distance) || !Number.isFinite(minDistance) || !Number.isFinite(maxDistance)) {
+            throw new RangeError(errors.DISTANCE_FINITE);
+        }
+
+        if (distance    <= MATH_COMMON_VALUES.ZERO ||
+            minDistance <= MATH_COMMON_VALUES.ZERO ||
+            maxDistance <= MATH_COMMON_VALUES.ZERO) {
+            throw new RangeError(errors.DISTANCE_POSITIVE);
         }
 
         if (minDistance > maxDistance) {
-            throw new RangeError('`OrbitControls` options: `minDistance` must be less or equal to `maxDistance`.');
+            throw new RangeError(errors.DISTANCE_RANGE);
         }
 
-        if (typeof azimuthRadians     !== 'number'
-            || typeof polarRadians    !== 'number'
-            || typeof minPolarRadians !== 'number'
-            || typeof maxPolarRadians !== 'number') {
-            throw new TypeError('`OrbitControls` options: angle values must be numbers.');
+        if (typeof azimuthRadians  !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER ||
+            typeof polarRadians    !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER ||
+            typeof minPolarRadians !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER ||
+            typeof maxPolarRadians !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+            throw new TypeError(errors.ANGLE_TYPE);
+        }
+
+        if (!Number.isFinite(azimuthRadians) || !Number.isFinite(polarRadians) ||
+            !Number.isFinite(minPolarRadians) || !Number.isFinite(maxPolarRadians)) {
+            throw new RangeError(errors.ANGLE_FINITE);
         }
 
         if (minPolarRadians > maxPolarRadians) {
-            throw new RangeError('`OrbitControls` options: `minPolarRadians` must be less or equal to `maxPolarRadians`.');
+            throw new RangeError(errors.POLAR_RANGE);
         }
 
-        if (typeof rotationSpeed !== 'number' || rotationSpeed <= 0) {
-            throw new RangeError('`OrbitControls` options: `rotationSpeed` must be a positive number.');
+        if (!Number.isFinite(rotationSpeed) || rotationSpeed <= MATH_COMMON_VALUES.ZERO) {
+            throw new RangeError(errors.ROTATION_SPEED);
         }
 
-        if (typeof zoomSpeed !== 'number' || zoomSpeed <= 0) {
-            throw new RangeError('`OrbitControls` options: `zoomSpeed` must be a positive number.');
+        if (!Number.isFinite(zoomSpeed) || zoomSpeed <= MATH_COMMON_VALUES.ZERO) {
+            throw new RangeError(errors.ZOOM_SPEED);
         }
 
         this.#camera          = camera;
         this.#element         = element;
-        this.#target          = new Vector3(targetX, targetY, targetZ, () => this.#markDirty());
-        this.#distance        = OrbitControls.#clamp(distance, minDistance, maxDistance);
         this.#minDistance     = minDistance;
         this.#maxDistance     = maxDistance;
         this.#azimuthRadians  = azimuthRadians;
-        this.#polarRadians    = OrbitControls.#clamp(polarRadians, minPolarRadians, maxPolarRadians);
         this.#minPolarRadians = minPolarRadians;
         this.#maxPolarRadians = maxPolarRadians;
         this.#rotationSpeed   = rotationSpeed;
         this.#zoomSpeed       = zoomSpeed;
+        this.#target          = new Vector3(targetX, targetY, targetZ);
+        this.#distance        = OrbitControls.#clamp(distance, minDistance, maxDistance);
+        this.#polarRadians    = OrbitControls.#clamp(polarRadians, minPolarRadians, maxPolarRadians);
 
-        // Disable browser gestures on touch devices for the given element:
-        this.#element.style.touchAction = 'none';
+        this.#onPointerDown = (event) => this.#handlePointerDown(event);
+        this.#onPointerMove = (event) => this.#handlePointerMove(event);
+        this.#onPointerEnd  = (event) => this.#handlePointerEnd(event);
+        this.#onWheel       = (event) => this.#handleWheel(event);
+        this.#onContextMenu = (event) => event.preventDefault();
+        this.#onWindowBlur  = ()      => this.#releasePointerCapture();
 
-        this.#onPointerDown  = (event) => this.#handlePointerDown(event);
-        this.#onPointerMove  = (event) => this.#handlePointerMove(event);
-        this.#onPointerUp    = (event) => this.#handlePointerUp(event);
-        this.#onWheel        = (event) => this.#handleWheel(event);
-        this.#onContextMenu  = (event) => event.preventDefault();
+        TouchActionClaims.acquire(element);
 
-        this.#element.addEventListener('pointerdown' , this.#onPointerDown);
-        window.addEventListener('pointermove'        , this.#onPointerMove);
-        window.addEventListener('pointerup'          , this.#onPointerUp);
-        this.#element.addEventListener('wheel'       , this.#onWheel, WHEEL_LISTENER_OPTIONS);
-        this.#element.addEventListener('contextmenu' , this.#onContextMenu);
+        try {
+            this.#updateEventListeners(ControlsConstants.CONTROLS_LISTENER_METHODS.ADD);
+        } catch (error) {
+            this.#releaseInput();
+            throw error;
+        }
     }
 
     /**
      * Orbit target (the point camera looks at).
      *
-     * @returns {Vector3} - Mutable target vector (changes mark controls as dirty).
+     * @returns {Vector3} - Mutable target vector. Its change callback is available to the caller.
      */
     get target() {
         return this.#target;
@@ -473,10 +395,18 @@ export class OrbitControls {
      * @param {number} x - Target X component.
      * @param {number} y - Target Y component.
      * @param {number} z - Target Z component.
+     * @throws {TypeError}  For non-numeric components.
+     * @throws {RangeError} For non-finite components.
      */
     setTarget(x, y, z) {
-        if (typeof x !== 'number' || typeof y !== 'number' || typeof z !== 'number') {
-            throw new TypeError('`OrbitControls.setTarget` expects numeric `x/y/z` components.');
+        if (typeof x !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER ||
+            typeof y !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER ||
+            typeof z !== ECMASCRIPT_TYPEOF_RESULTS.NUMBER) {
+            throw new TypeError(OrbitControlsConstants.ORBIT_CONTROLS_ERRORS.SET_TARGET_TYPE);
+        }
+
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+            throw new RangeError(OrbitControlsConstants.ORBIT_CONTROLS_ERRORS.SET_TARGET_FINITE);
         }
 
         this.#target.set(x, y, z);
@@ -490,7 +420,7 @@ export class OrbitControls {
      */
     setCamera(camera) {
         if (!(camera instanceof Camera)) {
-            throw new TypeError('`OrbitControls.setCamera` expects a `Camera` derived-instance.');
+            throw new TypeError(OrbitControlsConstants.ORBIT_CONTROLS_ERRORS.SET_CAMERA_TYPE);
         }
 
         this.#camera = camera;
@@ -499,28 +429,53 @@ export class OrbitControls {
 
     /**
      * Applies the current orbit state to the camera (position + rotation).
+     *
+     * @throws {RangeError} If the computed camera position is not finite.
      */
     update() {
-        if (this.#isDirty !== true) {
+        const targetX = this.#target.x;
+        const targetY = this.#target.y;
+        const targetZ = this.#target.z;
+
+        if (!this.#isDirty &&
+            targetX === this.#lastTargetX &&
+            targetY === this.#lastTargetY &&
+            targetZ === this.#lastTargetZ) {
             return;
         }
 
-        const target     = this.#target;
-        const distance   = this.#distance;
-        const azimuth    = this.#azimuthRadians;
-        const polar      = this.#polarRadians;
+        const distance = this.#distance;
+        const azimuth  = this.#azimuthRadians;
+        const polar    = this.#polarRadians;
+
         const cosPolar   = Math.cos(polar);
         const sinPolar   = Math.sin(polar);
         const sinAzimuth = Math.sin(azimuth);
         const cosAzimuth = Math.cos(azimuth);
-        const cameraX    = target.x + (sinAzimuth * cosPolar * distance);
-        const cameraY    = target.y - (sinPolar * distance);
-        const cameraZ    = target.z + (cosAzimuth * cosPolar * distance);
-        const camera     = this.#camera;
 
-        camera.position.set(cameraX, cameraY, cameraZ);
-        camera.rotation.set(polar, azimuth, DEFAULT_CAMERA_ROLL_RADIANS);
+        const cameraX = targetX + (sinAzimuth * cosPolar * distance);
+        const cameraY = targetY - (sinPolar * distance);
+        const cameraZ = targetZ + (cosAzimuth * cosPolar * distance);
+        const camera  = this.#camera;
+
+        if (!Number.isFinite(cameraX) || !Number.isFinite(cameraY) || !Number.isFinite(cameraZ)) {
+            throw new RangeError(OrbitControlsConstants.ORBIT_CONTROLS_ERRORS.POSITION_FINITE);
+        }
+
+        // Consume this frame's request before camera callbacks can schedule another update
         this.#isDirty = false;
+
+        try {
+            camera.position.set(cameraX, cameraY, cameraZ);
+            camera.rotation.set(polar, azimuth, OrbitControlsConstants.ORBIT_CONTROLS_DEFAULTS.CAMERA_ROLL_RADIANS);
+        } catch (error) {
+            this.#markDirty();
+            throw error;
+        }
+
+        this.#lastTargetX = targetX;
+        this.#lastTargetY = targetY;
+        this.#lastTargetZ = targetZ;
     }
 
     /**
@@ -545,15 +500,14 @@ export class OrbitControls {
      * @throws {TypeError} When the enabled flag is invalid.
      */
     setRotationEnabled(enabled) {
-        if (typeof enabled !== 'boolean') {
-            throw new TypeError(ERROR_ROTATION_ENABLED_TYPE);
+        if (typeof enabled !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
+            throw new TypeError(OrbitControlsConstants.ORBIT_CONTROLS_ERRORS.ROTATION_ENABLED_TYPE);
         }
 
         this.#rotationEnabled = enabled;
 
-        if (!enabled && this.#capturedPointerId !== POINTER_ID_RESET_VALUE) {
-            this.#element.releasePointerCapture(this.#capturedPointerId);
-            this.#capturedPointerId = POINTER_ID_RESET_VALUE;
+        if (!enabled) {
+            this.#releasePointerCapture();
         }
     }
 
@@ -567,15 +521,51 @@ export class OrbitControls {
     }
 
     /**
-     * Disposes the controller by removing all event listeners.
+     * Removes input listeners and releases any active pointer capture.
      */
     dispose() {
-        this.#element.removeEventListener('pointerdown' , this.#onPointerDown);
-        window.removeEventListener('pointermove'        , this.#onPointerMove);
-        window.removeEventListener('pointerup'          , this.#onPointerUp);
-        this.#element.removeEventListener('wheel'       , this.#onWheel, WHEEL_LISTENER_OPTIONS);
-        this.#element.removeEventListener('contextmenu' , this.#onContextMenu);
-        this.#capturedPointerId = POINTER_ID_RESET_VALUE;
+        if (this.#isDisposed) {
+            return;
+        }
+
+        this.#isDisposed = true;
+        this.#releaseInput();
+    }
+
+    /**
+     * Releases input resources after disposal or incomplete registration.
+     *
+     * @private
+     */
+    #releaseInput() {
+        try {
+            this.#updateEventListeners(ControlsConstants.CONTROLS_LISTENER_METHODS.REMOVE);
+            this.#releasePointerCapture();
+        } finally {
+            TouchActionClaims.release(this.#element);
+        }
+    }
+
+    /**
+     * Registers or removes the same handlers with the same wheel options.
+     *
+     * @param {string} method - EventTarget listener method.
+     * @private
+     */
+    #updateEventListeners(method) {
+        const events       = OrbitControlsConstants.ORBIT_CONTROLS_EVENTS;
+        const wheelOptions = OrbitControlsConstants.ORBIT_CONTROLS_WHEEL_OPTIONS;
+        const element      = this.#element;
+
+        window[method](events.POINTER_MOVE   , this.#onPointerMove);
+        window[method](events.POINTER_UP     , this.#onPointerEnd);
+        window[method](events.POINTER_CANCEL , this.#onPointerEnd);
+        window[method](events.WINDOW_BLUR    , this.#onWindowBlur);
+
+        element[method](events.POINTER_DOWN         , this.#onPointerDown);
+        element[method](events.LOST_POINTER_CAPTURE , this.#onPointerEnd);
+        element[method](events.WHEEL                , this.#onWheel, wheelOptions);
+        element[method](events.CONTEXT_MENU         , this.#onContextMenu);
     }
 
     /**
@@ -594,18 +584,22 @@ export class OrbitControls {
             return;
         }
 
-        if (event.button !== ROTATE_BUTTON) {
+        if (event.button !== ControlsConstants.CONTROLS_POINTER.ROTATE_POINTER_BUTTON) {
             return;
         }
 
-        if (this.#capturedPointerId !== POINTER_ID_RESET_VALUE) {
+        if (this.#capturedPointerId !== ControlsConstants.CONTROLS_POINTER.POINTER_ID_RESET) {
             return;
         }
 
+        if (!Number.isFinite(event.pointerId) || !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) {
+            return;
+        }
+
+        this.#element.setPointerCapture(event.pointerId);
         this.#capturedPointerId = event.pointerId;
         this.#previousPointerX  = event.clientX;
         this.#previousPointerY  = event.clientY;
-        this.#element.setPointerCapture(event.pointerId);
         event.preventDefault();
     }
 
@@ -622,19 +616,26 @@ export class OrbitControls {
             return;
         }
 
-        const deltaX = event.clientX - this.#previousPointerX;
-        const deltaY = event.clientY - this.#previousPointerY;
-        this.#previousPointerX = event.clientX;
-        this.#previousPointerY = event.clientY;
+        const { clientX, clientY } = event;
 
-        const rotationStep    = ROTATION_RADIANS_PER_PIXEL * this.#rotationSpeed;
-        this.#azimuthRadians -= deltaX * rotationStep;
-        this.#polarRadians   -= deltaY * rotationStep;
-        this.#polarRadians    = OrbitControls.#clamp(
-            this.#polarRadians,
-            this.#minPolarRadians,
-            this.#maxPolarRadians
-        );
+        if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
+            return;
+        }
+
+        const deltaX       = clientX - this.#previousPointerX;
+        const deltaY       = clientY - this.#previousPointerY;
+        const rotationStep = ControlsConstants.CONTROLS_POINTER.ROTATION_RADIANS_PER_PIXEL * this.#rotationSpeed;
+        const azimuth      = this.#azimuthRadians - deltaX * rotationStep;
+        const polar        = this.#polarRadians   - deltaY * rotationStep;
+
+        if (!Number.isFinite(azimuth) || !Number.isFinite(polar)) {
+            return;
+        }
+
+        this.#previousPointerX = clientX;
+        this.#previousPointerY = clientY;
+        this.#azimuthRadians   = azimuth;
+        this.#polarRadians     = OrbitControls.#clamp(polar, this.#minPolarRadians, this.#maxPolarRadians);
 
         this.#markDirty();
         event.preventDefault();
@@ -644,13 +645,32 @@ export class OrbitControls {
      * @param {PointerEvent} event - Pointer event.
      * @private
      */
-    #handlePointerUp(event) {
+    #handlePointerEnd(event) {
         if (event.pointerId !== this.#capturedPointerId) {
             return;
         }
 
-        this.#capturedPointerId = POINTER_ID_RESET_VALUE;
-        event.preventDefault();
+        this.#releasePointerCapture();
+
+        if (event.type === OrbitControlsConstants.ORBIT_CONTROLS_EVENTS.POINTER_UP) {
+            event.preventDefault();
+        }
+    }
+
+    /**
+     * Clears the active pointer before releasing capture to ignore nested capture loss events.
+     *
+     * @private
+     */
+    #releasePointerCapture() {
+        const pointerId = this.#capturedPointerId;
+        const resetId   = ControlsConstants.CONTROLS_POINTER.POINTER_ID_RESET;
+
+        this.#capturedPointerId = resetId;
+
+        if (pointerId !== resetId && this.#element.hasPointerCapture(pointerId)) {
+            this.#element.releasePointerCapture(pointerId);
+        }
     }
 
     /**
@@ -660,12 +680,18 @@ export class OrbitControls {
     #handleWheel(event) {
         const delta = event.deltaY;
 
-        if (typeof delta !== 'number') {
+        if (!Number.isFinite(delta)) {
             return;
         }
 
-        const distanceDelta = delta * this.#zoomSpeed * WHEEL_DISTANCE_MULTIPLIER;
+        const multiplier    = OrbitControlsConstants.ORBIT_CONTROLS_VALUES.WHEEL_DISTANCE_MULTIPLIER;
+        const distanceDelta = delta * this.#zoomSpeed * multiplier;
         const nextDistance  = this.#distance + distanceDelta;
+
+        if (!Number.isFinite(nextDistance)) {
+            return;
+        }
+
         this.#distance = OrbitControls.#clamp(nextDistance, this.#minDistance, this.#maxDistance);
         this.#markDirty();
         event.preventDefault();

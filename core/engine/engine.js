@@ -10,13 +10,13 @@ import { VertexColorMaterial } from '../material/vertex-color-material.js';
 import * as EngineConstants    from '../constants/engine.js';
 
 /**
- * Options used by `createEngine` and `Engine`.
+ * Options used by the `Engine` constructor and `Engine.create`.
  *
  * @typedef {Object} EngineOptions
  * @property {number}  [fieldOfViewRadians = Math.PI / 4] - Vertical field of view in radians.
  * @property {number}  [near = 0.1]                       - Near clipping plane.
  * @property {number}  [far  = 100.0]                     - Far clipping plane.
- * @property {number}  [initialCameraZ = 5.0]             - Initial camera position on the Z axis.
+ * @property {number}  [initialCameraZ = 5.0]             - Initial camera position on the Z-axis. Must be finite.
  * @property {boolean} [fitToWindow    = false]           - When true, the engine will render using `window.innerWidth/innerHeight` as the canvas size source.
  */
 
@@ -89,12 +89,12 @@ export class Engine {
     #fitToWindow;
 
     /**
-     * Indicates whether the `requestAnimationFrame` loop is currently running.
+     * Each start creates a distinct animation callback that identifies the active loop.
      *
-     * @type {boolean}
+     * @type {FrameRequestCallback | null}
      * @private
      */
-    #isRunning = false;
+    #activeLoop = null;
 
     /**
      * Stores the active `requestAnimationFrame` id.
@@ -173,7 +173,7 @@ export class Engine {
             throw new RangeError('Engine options `near` and `far` must be positive numbers and near < far.');
         }
 
-        if (typeof initialCameraZ !== 'number') {
+        if (!Number.isFinite(initialCameraZ)) {
             throw new TypeError('Engine option `initialCameraZ` must be a number.');
         }
 
@@ -187,6 +187,17 @@ export class Engine {
         this.#scene             = new Scene();
         this.#camera            = new PerspectiveCamera(fieldOfViewRadians, EngineConstants.ENGINE_CAMERA_DEFAULTS.INITIAL_CAMERA_ASPECT_RATIO, near, far); // default camera type
         this.#camera.position.z = initialCameraZ;
+    }
+
+    /**
+     * Creates an engine for the supplied canvas. Also available as `GeraWebGL.createEngine`.
+     *
+     * @param {HTMLCanvasElement} canvas - Canvas used for rendering.
+     * @param {EngineOptions} [options]  - Engine options.
+     * @returns {Engine}                 - A new engine instance.
+     */
+    static create(canvas, options) {
+        return new Engine(canvas, options);
     }
 
     /** @returns {WebGLContext} */
@@ -256,6 +267,7 @@ export class Engine {
 
     /**
      * Starts the `requestAnimationFrame` loop.
+     * Restarting inside the frame callback skips the old frame and resets timing for the new loop.
      *
      * @param {EngineFrameCallback} [frameCallback] - Optional per-frame callback.
      */
@@ -264,28 +276,31 @@ export class Engine {
             throw new TypeError('Engine.start expects a function callback or undefined.');
         }
 
-        if (this.#isRunning) {
+        if (this.#activeLoop) {
             return;
         }
 
-        this.#isRunning               = true;
-        this.#frameCallback           = frameCallback || null;
-        this.#lastTimeSeconds         = EngineConstants.ENGINE_STATE_RESET.TIME_SECONDS;
-        this.#startTimeSeconds        = EngineConstants.ENGINE_STATE_RESET.TIME_SECONDS;
-        this.#requestAnimationFrameId = window.requestAnimationFrame((timeMs) => this.#renderFrame(timeMs));
+        const loop = (timestampMilliseconds) => this.#renderFrame(timestampMilliseconds, loop);
+
+        this.#activeLoop       = loop;
+        this.#frameCallback    = frameCallback || null;
+        this.#lastTimeSeconds  = EngineConstants.ENGINE_STATE_RESET.TIME_SECONDS;
+        this.#startTimeSeconds = EngineConstants.ENGINE_STATE_RESET.TIME_SECONDS;
+        this.#scheduleFrame(loop);
     }
 
     /**
      * Stops the `requestAnimationFrame` loop.
      */
     stop() {
-        if (!this.#isRunning) {
+        if (!this.#activeLoop) {
             return;
         }
 
         window.cancelAnimationFrame(this.#requestAnimationFrameId);
+
         this.#requestAnimationFrameId = EngineConstants.ENGINE_STATE_RESET.ANIMATION_FRAME_ID;
-        this.#isRunning               = false;
+        this.#activeLoop              = null;
         this.#frameCallback           = null;
     }
 
@@ -303,11 +318,28 @@ export class Engine {
     }
 
     /**
-     * @param {number} timeMs - `requestAnimationFrame` timestamp in milliseconds.
+     * Schedules a frame only if the loop still owns the engine after rendering.
+     *
+     * @param {FrameRequestCallback} loop - Animation callback for this run.
      * @private
      */
-    #renderFrame(timeMs) {
-        const timeSeconds = timeMs * EngineConstants.ENGINE_TIME.MILLISECONDS_TO_SECONDS;
+    #scheduleFrame(loop) {
+        if (this.#activeLoop === loop) {
+            this.#requestAnimationFrameId = window.requestAnimationFrame(loop);
+        }
+    }
+
+    /**
+     * @param {number} timestampMilliseconds - `requestAnimationFrame` timestamp in milliseconds.
+     * @param {FrameRequestCallback} loop    - Callback that scheduled this frame.
+     * @private
+     */
+    #renderFrame(timestampMilliseconds, loop) {
+        if (this.#activeLoop !== loop) {
+            return;
+        }
+
+        const timeSeconds = timestampMilliseconds * EngineConstants.ENGINE_TIME.MILLISECONDS_TO_SECONDS;
 
         if (this.#startTimeSeconds === EngineConstants.ENGINE_STATE_RESET.TIME_SECONDS) {
             this.#startTimeSeconds = timeSeconds;
@@ -322,22 +354,11 @@ export class Engine {
             this.#frameCallback(deltaTimeSeconds, engineTimeSeconds, this);
         }
 
-        if (!this.#isRunning) {
+        if (this.#activeLoop !== loop) {
             return;
         }
 
         this.render();
-        this.#requestAnimationFrameId = window.requestAnimationFrame((nextTimeMs) => this.#renderFrame(nextTimeMs));
+        this.#scheduleFrame(loop);
     }
-}
-
-/**
- * Factory function for `Engine`.
- *
- * @param {HTMLCanvasElement} canvas - Canvas used for rendering.
- * @param {EngineOptions} [options]  - Engine options.
- * @returns {Engine}
- */
-export function createEngine(canvas, options) {
-    return new Engine(canvas, options);
 }
