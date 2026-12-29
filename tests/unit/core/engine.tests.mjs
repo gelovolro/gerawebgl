@@ -10,9 +10,11 @@ import { Mesh }                            from '../../../core/scene/mesh.js';
 import { VertexColorMaterial }             from '../../../core/material/vertex-color-material.js';
 import { withFakeBrowserWebGLEnvironment } from '../../helpers/fake-browser-webgl-environment.mjs';
 import { EngineTestFactory }               from '../../helpers/engine-test-factory.mjs';
+import { MATH_NON_FINITE_VALUES }          from '../../test-constants/math.js';
 import * as EngineConstants                from '../../../core/constants/engine.js';
 
 class EngineTestFixtures {
+    static NON_POSITIVE_CAMERA_Z  = Object.freeze([0, -5]);
     static FIRST_FRAME_MS         = 1000;
     static RESTARTED_FRAME_MS     = 1250;
     static INITIAL_TIME_SECONDS   = 0;
@@ -81,6 +83,46 @@ test("'Engine' constructor should reject invalid 'initialCameraZ'", () => {
         assert.throws(() => new Engine(canvas, { initialCameraZ: '5' }), /initialCameraZ` must be a number/);
     });
 });
+
+for (const initialCameraZ of MATH_NON_FINITE_VALUES) {
+    test(`'Engine' constructor should reject 'initialCameraZ' of ${initialCameraZ} before requesting WebGL`, () => {
+        withFakeBrowserWebGLEnvironment(environment => {
+            // Arrange
+            const canvas   = environment.createCanvas();
+            const requests = [];
+            const options  = { initialCameraZ };
+
+            canvas.getContext = type => {
+                requests.push(type);
+                return canvas.context;
+            };
+
+            // Act & Assert
+            assert.throws(() => new Engine(canvas, options), {
+                name    : 'TypeError',
+                message : 'Engine option `initialCameraZ` must be a number.'
+            });
+
+            assert.deepEqual(requests, []);
+        });
+    });
+}
+
+for (const initialCameraZ of EngineTestFixtures.NON_POSITIVE_CAMERA_Z) {
+    test(`'Engine.create' should preserve 'initialCameraZ' of ${initialCameraZ}`, () => {
+        withFakeBrowserWebGLEnvironment(environment => {
+            // Arrange
+            const canvas  = environment.createCanvas();
+            const options = { initialCameraZ };
+
+            // Act
+            const engine = Engine.create(canvas, options);
+
+            // Assert
+            assert.equal(engine.camera.position.z, initialCameraZ);
+        });
+    });
+}
 
 test("'Engine' constructor should reject invalid 'fitToWindow'", () => {
     withFakeBrowserWebGLEnvironment(environment => {

@@ -16,7 +16,7 @@ import * as EngineConstants    from '../constants/engine.js';
  * @property {number}  [fieldOfViewRadians = Math.PI / 4] - Vertical field of view in radians.
  * @property {number}  [near = 0.1]                       - Near clipping plane.
  * @property {number}  [far  = 100.0]                     - Far clipping plane.
- * @property {number}  [initialCameraZ = 5.0]             - Initial camera position on the Z axis.
+ * @property {number}  [initialCameraZ = 5.0]             - Initial camera position on the Z-axis. Must be finite.
  * @property {boolean} [fitToWindow    = false]           - When true, the engine will render using `window.innerWidth/innerHeight` as the canvas size source.
  */
 
@@ -173,7 +173,7 @@ export class Engine {
             throw new RangeError('Engine options `near` and `far` must be positive numbers and near < far.');
         }
 
-        if (typeof initialCameraZ !== 'number') {
+        if (!Number.isFinite(initialCameraZ)) {
             throw new TypeError('Engine option `initialCameraZ` must be a number.');
         }
 
