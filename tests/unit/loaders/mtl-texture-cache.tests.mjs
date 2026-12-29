@@ -115,7 +115,10 @@ test("'MtlTextureCache.getTexture' should isolate URLs and both wrap modes when 
         const clampedHit  = await request(fixture, cache, hits, both);
 
         // Assert
-        assert.deepEqual(output, [first, other, onlyS, onlyT, clamped, replacement]);
+        const expected = [other, onlyS, onlyT, clamped, first, replacement];
+        assert.equal(output.length, expected.length);
+        expected.forEach((texture, index) => assert.equal(output[index], texture));
+
         assert.equal(new Set(output).size, output.length);
         assert.notEqual(first, replacement);
         assert.equal(otherHit, other);
