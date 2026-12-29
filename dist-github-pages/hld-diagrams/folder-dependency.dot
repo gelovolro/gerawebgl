@@ -20,6 +20,7 @@ digraph FolderDependencies {
     "shader";
     "texture";
 
+    "controls" -> "constants";
     "controls" -> "math";
     "controls" -> "scene";
     "debug" -> "geometry";
