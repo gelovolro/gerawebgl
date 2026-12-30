@@ -6,6 +6,7 @@ export class Texture2DTestFixtures {
     static IMAGE_URL             = '/textures/checker.png';
     static IMAGE_WIDTH           = 8;
     static IMAGE_HEIGHT          = 4;
+    static PLACEHOLDER_SIZE      = 1;
     static NON_POWER_OF_TWO_SIZE = 3;
     static MAX_TEXTURE_UNITS     = 8;
     static TEXTURE_UNIT_INDEX    = 3;

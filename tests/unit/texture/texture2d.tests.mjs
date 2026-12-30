@@ -12,9 +12,9 @@ import { MATH_NON_FINITE_VALUES }       from '../../test-constants/math.js';
 test("'Texture2D' should upload a magenta placeholder and apply the default sampler", async () => {
     await Texture2DTestFixtures.withEnvironment((fixture) => {
         // Arrange
-        const expectedSize     = 1;
         const expectedLevel    = 0;
         const expectedBorder   = 0;
+        const expectedSize     = Texture2DTestFixtures.PLACEHOLDER_SIZE;
         const context          = fixture.renderingContext;
         const expectedPixel    = new Uint8Array([255, 0, 255, 255]);
         const expectedSamplers = Texture2DTestFixtures.createExpectedSamplerCalls(context);
@@ -429,7 +429,7 @@ test("'Texture2D.loadFromUrl' should set cross-origin mode and handlers before s
     for (const { options, expectedOrigin } of requests) {
         await Texture2DTestFixtures.withEnvironment(async (fixture) => {
             // Also arrange
-            const expectedSize = 1;
+            const expectedSize = Texture2DTestFixtures.PLACEHOLDER_SIZE;
             const texture      = Texture2DTestFixtures.createTexture(fixture);
 
             // Act & Assert
@@ -866,7 +866,7 @@ test("'Texture2D' should keep sampler settings, dimensions and disposal independ
     await Texture2DTestFixtures.withEnvironment(async (fixture) => {
         // Arrange
         const context       = fixture.renderingContext;
-        const expectedSize  = 1;
+        const expectedSize  = Texture2DTestFixtures.PLACEHOLDER_SIZE;
         const expectedCalls = Texture2DTestFixtures.createExpectedSamplerCalls(context);
         const first         = Texture2DTestFixtures.createTexture(fixture, { minFilter: context.NEAREST });
         const second        = Texture2DTestFixtures.createTexture(fixture);
