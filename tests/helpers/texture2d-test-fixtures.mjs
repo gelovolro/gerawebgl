@@ -10,12 +10,22 @@ export class Texture2DTestFixtures {
     static MAX_TEXTURE_UNITS     = 8;
     static TEXTURE_UNIT_INDEX    = 3;
 
+    // Expected calls per restored texture and image upload
+    static SINGLE_ALLOCATION_COUNT = 1;
+    static SINGLE_REQUEST_COUNT    = 1;
+    static RESTORED_PAIR_COUNT     = 2;
+    static RETRY_REQUEST_COUNT     = 2;
+    static LAST_ARGUMENT_OFFSET    = -1;
+    static FLIP_DISABLED           = 0;
+    static FLIP_ENABLED            = 1;
+
     // Invalid option containers are shared by construction, sampler and loading tests
     static INVALID_OPTIONS = Object.freeze([null, [], false, 1, 'options', () => {}]);
     static INVALID_ENUMS   = Object.freeze([undefined, null, false, 'enum', -1, Number.NaN]);
 
     // WebGL enum values used by the isolated texture context
     static WEBGL_ENUMS = Object.freeze({
+        TEXTURE_BINDING_2D               : 0x8069,
         TEXTURE_2D                       : 0x0DE1,
         TEXTURE0                         : 0x84C0,
         RGBA                             : 0x1908,
@@ -57,7 +67,14 @@ export class Texture2DTestFixtures {
         const images          = [];
         const requests        = [];
 
-        class FakeWebGL2RenderingContext {}
+        class FakeWebGL2RenderingContext {
+            canvas = new EventTarget();
+            lost   = false;
+
+            isContextLost() {
+                return this.lost;
+            }
+        }
 
         try {
             Object.defineProperty(globalThis, 'WebGL2RenderingContext', {
@@ -76,6 +93,16 @@ export class Texture2DTestFixtures {
             this.#restoreGlobal('WebGL2RenderingContext', originalContext);
             this.#restoreGlobal('Image', originalImage);
         }
+    }
+
+    static loseContext(context) {
+        context.lost = true;
+        context.canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    }
+
+    static restoreContext(context) {
+        context.lost = false;
+        context.canvas.dispatchEvent(new Event('webglcontextrestored'));
     }
 
     static createTexture(fixture, options) {
@@ -142,6 +169,7 @@ export class Texture2DTestFixtures {
         const events          = [];
         const createdTextures = [];
         const parameters      = new Map([
+            [this.WEBGL_ENUMS.TEXTURE_BINDING_2D , null ],
             [this.WEBGL_ENUMS.UNPACK_FLIP_Y_WEBGL, false],
             [this.WEBGL_ENUMS.MAX_COMBINED_TEXTURE_IMAGE_UNITS, this.MAX_TEXTURE_UNITS]
         ]);

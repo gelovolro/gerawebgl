@@ -1,7 +1,12 @@
 import { ECMASCRIPT_TYPEOF_RESULTS }    from '../constants/ecmascript-types.js';
 import { MATH_COMMON_VALUES }           from '../constants/math.js';
 import { TEXTURE2D_EXCEPTION_MESSAGES } from '../exception-messages/texture2d.js';
+import { WEBGL_CONTEXT_EVENTS }         from '../constants/webgl-context.js';
 import * as Texture2DConstants          from '../constants/texture2d.js';
+import {
+    WebGLContextState,
+    WebGLContextLostError
+} from '../webgl-context-state.js';
 
 /**
  * Texture2D creation/update options.
@@ -50,9 +55,25 @@ export class Texture2D {
     #webglContext;
 
     /**
+     * Shared lifecycle state of the underlying WebGL rendering context.
+     *
+     * @type {WebGLContextState}
+     * @private
+     */
+    #state;
+
+    /**
+     * Context generation that owns the last successfully initialized handle.
+     *
+     * @type {object}
+     * @private
+     */
+    #generation;
+
+    /**
      * Underlying WebGL texture handle.
      *
-     * @type {WebGLTexture}
+     * @type {WebGLTexture | null}
      * @private
      */
     #texture;
@@ -130,12 +151,12 @@ export class Texture2D {
     #height = Texture2DConstants.TEXTURE2D_PLACEHOLDER.HEIGHT;
 
     /**
-     * Indicates whether the image has been successfully loaded and uploaded to GPU.
+     * Last successfully uploaded image, retained even if its object URL is revoked.
      *
-     * @type {boolean}
+     * @type {HTMLImageElement | null}
      * @private
      */
-    #isLoaded = false;
+    #image = null;
 
     /**
      * Indicates whether this texture instance has been disposed. Disposed textures must not be bound or updated.
@@ -158,16 +179,19 @@ export class Texture2D {
         Texture2D.#assertOptionsObject(options, TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_OPTIONS_OBJECT);
         this.#webglContext = webglContext;
         this.#initializeOptions(options);
-        this.#createTexture();
+
+        this.#state = WebGLContextState.forContext(webglContext);
+        this.#ensureTexture();
     }
 
     /**
-     * Returns the underlying 'WebGLTexture' object.
+     * Returns the current handle, rebuilding it after context restoration.
      *
      * @returns {WebGLTexture}
      */
     get texture() {
         this.#assertNotDisposed();
+        this.#ensureTexture();
         return this.#texture;
     }
 
@@ -192,13 +216,21 @@ export class Texture2D {
     }
 
     /**
-     * Indicates whether the image has been uploaded.
+     * Returns false during context loss or while using the placeholder.
+     * After restoration the first readiness check uploads the retained image.
+     *
+     * @throws {Error} If rebuilding the texture fails.
      *
      * @returns {boolean}
      */
     get isLoaded() {
         this.#assertNotDisposed();
-        return this.#isLoaded;
+        if (!this.#image || !this.#state.generation) {
+            return false;
+        }
+
+        this.#ensureTexture();
+        return true;
     }
 
     /**
@@ -222,6 +254,8 @@ export class Texture2D {
             throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_TEXTURE_UNIT_INDEX);
         }
 
+        this.#state.requireGeneration();
+
         const webglContext = this.#webglContext;
         const maxUnits     = webglContext.getParameter(webglContext.MAX_COMBINED_TEXTURE_IMAGE_UNITS);
 
@@ -233,6 +267,7 @@ export class Texture2D {
             throw new RangeError(TEXTURE2D_EXCEPTION_MESSAGES.TEXTURE_UNIT_INDEX_OUT_OF_RANGE(maxUnits - MATH_COMMON_VALUES.UNIT));
         }
 
+        this.#ensureTexture();
         webglContext.activeTexture(webglContext.TEXTURE0 + textureUnitIndex);
         webglContext.bindTexture(webglContext.TEXTURE_2D, this.#texture);
     }
@@ -252,16 +287,23 @@ export class Texture2D {
         const sampler         = this.#resolveSamplerParams(options, mipmapPolicy);
 
         this.#assertSamplerParams(sampler);
-        this.#assignSamplerParams(sampler);
+        this.#ensureTexture();
+
+        const previousSampler = this.#resolveSamplerParams({}, this.#mipmapPolicy);
         this.#bindTexture();
 
         try {
-            if (this.#isLoaded) {
-                const mipmapsGenerated = this.#maybeGenerateMipmaps();
-                this.#syncMinFilterWithMipmaps(mipmapsGenerated);
+            this.#assignSamplerParams(sampler);
+
+            if (this.#image) {
+                this.#updateMipmaps(this.#shouldGenerateMipmaps(this.#width, this.#height));
             }
 
             this.#applySamplerParams();
+            this.#assertGeneration(this.#generation);
+        } catch (error) {
+            this.#assignSamplerParams(previousSampler);
+            throw error;
         } finally {
             this.#unbindTexture();
         }
@@ -269,6 +311,8 @@ export class Texture2D {
 
     /**
      * Loads an image from the given URL and uploads it into this WebGL texture.
+     *
+     * A context loss interrupts the request. Retry after restoration.
      *
      * @param {string} url                     - Image URL (relative or absolute).
      * @param {Texture2DLoadOptions} [options] - Optional load options.
@@ -284,9 +328,18 @@ export class Texture2D {
 
         Texture2D.#assertOptionsObject(options, TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_LOAD_OPTIONS_OBJECT);
         const crossOrigin = Texture2D.#resolveCrossOrigin(options);
+        const generation  = this.#state.requireGeneration();
         const image       = await this.#loadImage(url, crossOrigin);
+
         this.#assertNotDisposed();
-        this.#uploadImage(image);
+        this.#assertGeneration(generation);
+        this.#ensureTexture();
+        this.#uploadImage(image, this.#texture);
+
+        this.#assertGeneration(generation);
+        this.#image  = image;
+        this.#width  = image.width;
+        this.#height = image.height;
     }
 
     /**
@@ -297,7 +350,12 @@ export class Texture2D {
             return;
         }
 
-        this.#webglContext.deleteTexture(this.#texture);
+        if (this.#generation === this.#state.generation) {
+            this.#webglContext.deleteTexture(this.#texture);
+        }
+
+        this.#image      = null;
+        this.#texture    = null;
         this.#isDisposed = true;
     }
 
@@ -440,29 +498,58 @@ export class Texture2D {
     }
 
     /**
-     * Creates the placeholder texture and releases it, if initialization fails.
+     * Rejects stale work even if a loss and restoration both occurred during the request.
+     *
+     * @param {object} generation - Generation in which the operation started.
+     * @private
+     */
+    #assertGeneration(generation) {
+        if (generation !== this.#state.generation) {
+            throw new WebGLContextLostError();
+        }
+    }
+
+    /**
+     * Rebuilds the image or placeholder once per generation without disturbing another sampler.
+     * A failed attempt leaves the retained image available for a later retry.
      *
      * @private
      */
-    #createTexture() {
-        const texture = this.#webglContext.createTexture();
+    #ensureTexture() {
+        const generation = this.#state.requireGeneration();
+
+        if (this.#generation === generation) {
+            return;
+        }
+
+        const context  = this.#webglContext;
+        const previous = this.#generation ? context.getParameter(context.TEXTURE_BINDING_2D) : null;
+        const texture  = context.createTexture();
 
         if (!texture) {
+            this.#assertGeneration(generation);
             throw new Error(TEXTURE2D_EXCEPTION_MESSAGES.FAILED_CREATE_TEXTURE);
         }
 
-        this.#texture = texture;
-
         try {
-            this.#bindTexture();
-            this.#uploadPlaceholder();
-            this.#applySamplerParams();
+            if (this.#image) {
+                this.#uploadImage(this.#image, texture);
+            } else {
+                context.bindTexture(context.TEXTURE_2D, texture);
+                this.#uploadPlaceholder();
+                this.#applySamplerParams();
+            }
+
+            this.#assertGeneration(generation);
         } catch (error) {
-            this.#webglContext.deleteTexture(texture);
+            context.deleteTexture(texture);
             throw error;
         } finally {
-            this.#unbindTexture();
+            context.bindTexture(context.TEXTURE_2D, previous);
         }
+
+        this.#generation = generation;
+        this.#texture    = texture;
     }
 
     /**
@@ -516,33 +603,48 @@ export class Texture2D {
      * @returns {Promise<HTMLImageElement>} - Promise, that resolves with a decoded image on 'load', or rejects on 'error'.
      * @private
      */
-    #loadImage(url, crossOrigin) {
-        return new Promise((resolve, reject) => {
-            const image = new Image();
+    async #loadImage(url, crossOrigin) {
+        const image       = new Image();
+        const canvas      = this.#webglContext.canvas;
+        let onContextLost = null;
 
-            if (typeof crossOrigin === ECMASCRIPT_TYPEOF_RESULTS.STRING) {
-                image.crossOrigin = crossOrigin;
-            }
+        if (typeof crossOrigin === ECMASCRIPT_TYPEOF_RESULTS.STRING) {
+            image.crossOrigin = crossOrigin;
+        }
 
-            image.onload  = () => resolve(image);
-            image.onerror = () => reject(new Error(TEXTURE2D_EXCEPTION_MESSAGES.FAILED_LOAD_IMAGE(url)));
-            image.src = url;
-        });
+        try {
+            return await new Promise((resolve, reject) => {
+                onContextLost = () => reject(new WebGLContextLostError());
+                image.onload  = () => resolve(image);
+                image.onerror = () => reject(new Error(TEXTURE2D_EXCEPTION_MESSAGES.FAILED_LOAD_IMAGE(url)));
+
+                canvas.addEventListener(WEBGL_CONTEXT_EVENTS.LOST, onContextLost);
+                image.src = url;
+            });
+        } finally {
+            canvas.removeEventListener(WEBGL_CONTEXT_EVENTS.LOST, onContextLost);
+            image.onload  = null;
+            image.onerror = null;
+        }
     }
 
     /**
      * Uploads the given image into the GPU texture.
      *
      * @param {HTMLImageElement} image - Loaded image element.
+     * @param {WebGLTexture} texture   - Destination handle for the upload.
      * @private
      */
-    #uploadImage(image) {
+    #uploadImage(image, texture) {
         const webglContext  = this.#webglContext;
         const previousFlipY = webglContext.getParameter(webglContext.UNPACK_FLIP_Y_WEBGL);
-        this.#bindTexture();
+        webglContext.bindTexture(webglContext.TEXTURE_2D, texture);
 
         try {
             this.#setFlipY(this.#flipY);
+
+            // Reject an incompatible filter before overwriting the last valid image
+            const generateMipmaps = this.#shouldGenerateMipmaps(image.width, image.height);
 
             webglContext.texImage2D(
                 webglContext.TEXTURE_2D,
@@ -553,16 +655,14 @@ export class Texture2D {
                 image
             );
 
-            this.#width    = image.width;
-            this.#height   = image.height;
-            this.#isLoaded = true;
-
-            const mipmapsGenerated = this.#maybeGenerateMipmaps();
-            this.#syncMinFilterWithMipmaps(mipmapsGenerated);
+            this.#updateMipmaps(generateMipmaps);
             this.#applySamplerParams();
         } finally {
             this.#setFlipY(previousFlipY);
-            this.#unbindTexture();
+
+            if (texture === this.#texture) {
+                this.#unbindTexture();
+            }
         }
     }
 
@@ -593,19 +693,21 @@ export class Texture2D {
     }
 
     /**
-     * Generates mipmaps, when the policy allows it.
+     * Validates the filter against the incoming dimensions before upload.
      *
-     * @returns {boolean} True, when mipmaps were generated.
+     * @param {number} width  - Image width.
+     * @param {number} height - Image height.
+     * @returns {boolean}     - Whether the current policy requires mipmaps.
      * @private
      */
-    #maybeGenerateMipmaps() {
+    #shouldGenerateMipmaps(width, height) {
         if (this.#mipmapPolicy === Texture2DConstants.TEXTURE2D_MIPMAP_POLICIES.NONE) {
             return false;
         }
 
         if (this.#mipmapPolicy === Texture2DConstants.TEXTURE2D_MIPMAP_POLICIES.AUTO
-            && !(this.#isPowerOfTwo(this.#width)
-            && this.#isPowerOfTwo(this.#height))) {
+            && !(this.#isPowerOfTwo(width)
+            && this.#isPowerOfTwo(height))) {
 
             if (this.#hasExplicitMinFilter && this.#isMipmapMinFilter(this.#minFilter)) {
                 throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.MIPMAP_AUTO_POT_REQUIRED_FOR_MIPMAP_FILTER);
@@ -614,22 +716,25 @@ export class Texture2D {
             return false;
         }
 
-        this.#webglContext.generateMipmap(this.#webglContext.TEXTURE_2D);
         return true;
     }
 
     /**
-     * Updates minification filter, based on mipmap availability and explicit overrides.
+     * Generates the requested levels and synchronizes automatic minification filtering.
      *
-     * @param {boolean} mipmapsGenerated - True, when mipmaps were generated.
+     * @param {boolean} generateMipmaps - Whether to generate mipmaps for the bound texture.
      * @private
      */
-    #syncMinFilterWithMipmaps(mipmapsGenerated) {
+    #updateMipmaps(generateMipmaps) {
+        if (generateMipmaps) {
+            this.#webglContext.generateMipmap(this.#webglContext.TEXTURE_2D);
+        }
+
         if (this.#hasExplicitMinFilter) {
             return;
         }
 
-        this.#minFilter = mipmapsGenerated
+        this.#minFilter = generateMipmaps
             ? this.#webglContext.LINEAR_MIPMAP_LINEAR
             : this.#webglContext.LINEAR;
     }

@@ -1,12 +1,13 @@
 import test                             from 'node:test';
 import assert                           from 'node:assert/strict';
 import { MATH_COMMON_VALUES }           from '../../../core/constants/math.js';
-import { MATH_NON_FINITE_VALUES }       from '../../test-constants/math.js';
 import { TEXTURE2D_EXCEPTION_MESSAGES } from '../../../core/exception-messages/texture2d.js';
-import { TestConstants }                from '../../helpers/test-constants.js';
 import * as Texture2DConstants          from '../../../core/constants/texture2d.js';
 import { Texture2D }                    from '../../../core/texture/texture2d.js';
+import { WebGLContextLostError }        from '../../../core/webgl-context-state.js';
+import { TestConstants }                from '../../helpers/test-constants.js';
 import { Texture2DTestFixtures }        from '../../helpers/texture2d-test-fixtures.mjs';
+import { MATH_NON_FINITE_VALUES }       from '../../test-constants/math.js';
 
 test("'Texture2D' should upload a magenta placeholder and apply the default sampler", async () => {
     await Texture2DTestFixtures.withEnvironment((fixture) => {
@@ -877,5 +878,245 @@ test("'Texture2D' should keep sampler settings, dimensions and disposal independ
         assert.equal(second.isDisposed, false);
         assert.deepEqual(fixture.calls.texParameteri, expectedCalls);
         assert.deepEqual(fixture.calls.bindTexture, [[context.TEXTURE_2D, second.texture], [context.TEXTURE_2D, null]]);
+    });
+});
+
+test("'Texture2D.bind' should restore a placeholder once and preserve the previous binding", async () => {
+    await Texture2DTestFixtures.withEnvironment(fixture => {
+        // Arrange
+        const previous = {};
+        const context  = fixture.renderingContext;
+        const texture  = Texture2DTestFixtures.createTexture(fixture);
+        const initial  = texture.texture;
+        const [upload] = fixture.calls.texImage2D;
+        const unit     = Texture2DTestFixtures.TEXTURE_UNIT_INDEX;
+        const samplers = Texture2DTestFixtures.createExpectedSamplerCalls(context);
+
+        // Clear recorded calls to isolate context restoration behavior
+        Texture2DTestFixtures.clearCalls(fixture);
+
+        // Act
+        Texture2DTestFixtures.loseContext(context);
+        Texture2DTestFixtures.restoreContext(context);
+        fixture.parameters.set(context.TEXTURE_BINDING_2D, previous);
+
+        // Capture the placeholder state before triggering lazy restoration on the first bind
+        const loaded = texture.isLoaded;
+        const before = fixture.calls.createTexture.slice();
+        texture.bind(unit);
+
+        // Bind again to verify that the restored placeholder is reused
+        const restored = texture.texture;
+        texture.bind(unit);
+
+        // Assert
+        assert.equal(loaded, false);
+        assert.deepEqual(before, []);
+        assert.notEqual(restored, initial);
+
+        assert.equal(fixture.calls.createTexture.length, Texture2DTestFixtures.SINGLE_ALLOCATION_COUNT);
+        assert.deepEqual(fixture.calls.texImage2D, [upload]);
+        assert.deepEqual(fixture.calls.texParameteri, samplers);
+        assert.deepEqual(fixture.calls.bindTexture, [
+            [context.TEXTURE_2D, restored],
+            [context.TEXTURE_2D, previous],
+            [context.TEXTURE_2D, restored],
+            [context.TEXTURE_2D, restored]
+        ]);
+    });
+});
+
+test("'Texture2D' should restore the latest image, orientation and sampler without reloading its URL", async () => {
+    await Texture2DTestFixtures.withEnvironment(async fixture => {
+        // Arrange
+        const context  = fixture.renderingContext;
+        const texture  = Texture2DTestFixtures.createTexture(fixture, { flipY: false });
+        const initial  = texture.texture;
+        const settings = {
+            wrapS     : context.CLAMP_TO_EDGE,
+            wrapT     : context.MIRRORED_REPEAT,
+            minFilter : context.NEAREST_MIPMAP_LINEAR,
+            magFilter : context.NEAREST
+        };
+
+        // Load two images to verify that restoration uses the latest successful upload
+        await Texture2DTestFixtures.loadImage(fixture, texture);
+        const image = await Texture2DTestFixtures.loadImage(fixture, texture);
+        texture.setSamplerParams(settings);
+
+        // Capture the original requests and expected sampler configuration
+        const requests = fixture.requests.slice();
+        const samplers = Texture2DTestFixtures.createExpectedSamplerCalls(context, settings);
+
+        // Clear recorded calls to isolate context restoration behavior
+        Texture2DTestFixtures.clearCalls(fixture);
+
+        // Act
+        Texture2DTestFixtures.loseContext(context);
+
+        // Check texture readiness while the context is lost and
+        // restore the context with a non-default pixel unpack state
+        const loadedDuringLoss = texture.isLoaded;
+        Texture2DTestFixtures.restoreContext(context);
+        fixture.parameters.set(context.UNPACK_FLIP_Y_WEBGL, true);
+
+        // Trigger lazy texture restoration and capture the resulting upload
+        const restored = texture.texture;
+        const [upload] = fixture.calls.texImage2D;
+        const loaded   = texture.isLoaded;
+
+        // Assert
+        assert.equal(loadedDuringLoss, false);
+        assert.equal(loaded, true);
+        assert.notEqual(restored, initial);
+
+        assert.equal(texture.width, image.width);
+        assert.equal(texture.height, image.height);
+        assert.equal(upload.at(Texture2DTestFixtures.LAST_ARGUMENT_OFFSET), image);
+
+        assert.deepEqual(fixture.requests, requests);
+        assert.deepEqual(fixture.calls.generateMipmap, [[context.TEXTURE_2D]]);
+        assert.deepEqual(fixture.calls.texParameteri, samplers);
+        assert.deepEqual(fixture.calls.pixelStorei, [
+            [context.UNPACK_FLIP_Y_WEBGL, Texture2DTestFixtures.FLIP_DISABLED],
+            [context.UNPACK_FLIP_Y_WEBGL, Texture2DTestFixtures.FLIP_ENABLED]
+        ]);
+    });
+});
+
+test("'Texture2D' should preserve the last valid sampler after rejecting an incompatible filter", async () => {
+    await Texture2DTestFixtures.withEnvironment(async fixture => {
+        // Arrange
+        const context = fixture.renderingContext;
+        const texture = Texture2DTestFixtures.createTexture(fixture);
+        const size    = Texture2DTestFixtures.NON_POWER_OF_TWO_SIZE;
+        const sampler = Texture2DTestFixtures.createExpectedSamplerCalls(context);
+        await Texture2DTestFixtures.loadImage(fixture, texture, size);
+
+        // Act & Assert
+        assert.throws(() => texture.setSamplerParams({ minFilter: context.LINEAR_MIPMAP_LINEAR }), TypeError);
+
+        // Isolate sampler restoration after the incompatible filter was rejected
+        Texture2DTestFixtures.clearCalls(fixture);
+        Texture2DTestFixtures.loseContext(context);
+        Texture2DTestFixtures.restoreContext(context);
+
+        assert.equal(texture.isLoaded, true);
+        assert.deepEqual(fixture.calls.generateMipmap, []);
+        assert.deepEqual(fixture.calls.texParameteri, sampler);
+    });
+});
+
+test("'Texture2D' should reject stale GPU access before the loss event and skip disposal of invalid handles", async () => {
+    await Texture2DTestFixtures.withEnvironment(async fixture => {
+        // Arrange
+        const context = fixture.renderingContext;
+        const texture = Texture2DTestFixtures.createTexture(fixture);
+        const unit    = Texture2DTestFixtures.TEXTURE_UNIT_INDEX;
+
+        // Prepare a loaded texture and clear recorded setup calls
+        await Texture2DTestFixtures.loadImage(fixture, texture);
+        Texture2DTestFixtures.clearCalls(fixture);
+
+        // Act & Assert
+        context.lost = true;
+        assert.equal(texture.isLoaded, false);
+        assert.throws(() => texture.texture, WebGLContextLostError);
+        assert.throws(() => texture.bind(unit), WebGLContextLostError);
+        assert.throws(() => texture.setSamplerParams(), WebGLContextLostError);
+        await assert.rejects(texture.loadFromUrl(Texture2DTestFixtures.IMAGE_URL), WebGLContextLostError);
+
+        // Dispose the texture during context loss to verify it stays disposed after restoration
+        Texture2DTestFixtures.loseContext(context);
+        texture.dispose();
+        Texture2DTestFixtures.restoreContext(context);
+
+        assert.equal(texture.isDisposed, true);
+        assert.throws(() => texture.texture, /disposed/i);
+        assert.deepEqual(fixture.events, []);
+    });
+});
+
+test("'Texture2D.loadFromUrl' should reject an earlier generation even when decoding already finished", async () => {
+    await Texture2DTestFixtures.withEnvironment(async fixture => {
+        // Arrange
+        const context  = fixture.renderingContext;
+        const texture  = Texture2DTestFixtures.createTexture(fixture);
+        const original = await Texture2DTestFixtures.loadImage(fixture, texture);
+        const pending  = texture.loadFromUrl(Texture2DTestFixtures.IMAGE_URL);
+
+        // Clear recorded calls to isolate uploads after context restoration
+        Texture2DTestFixtures.clearCalls(fixture);
+
+        // Act
+        Texture2DTestFixtures.completeImage(fixture, Texture2DTestFixtures.NON_POWER_OF_TWO_SIZE);
+        Texture2DTestFixtures.loseContext(context);
+        Texture2DTestFixtures.restoreContext(context);
+
+        // Capture the rejected load and the restored texture state
+        const error    = await pending.catch(reason => reason);
+        const loaded   = texture.isLoaded;
+        const [upload] = fixture.calls.texImage2D;
+
+        // Assert
+        assert.ok(error instanceof WebGLContextLostError);
+        assert.equal(loaded, true);
+        assert.equal(texture.width, original.width);
+        assert.deepEqual(fixture.calls.texImage2D, [upload]);
+        assert.equal(upload.at(Texture2DTestFixtures.LAST_ARGUMENT_OFFSET), original);
+    });
+});
+
+test("'Texture2D.loadFromUrl' should not publish an image lost during the upload", async () => {
+    await Texture2DTestFixtures.withEnvironment(async fixture => {
+        // Arrange
+        const context = fixture.renderingContext;
+        const texture = Texture2DTestFixtures.createTexture(fixture);
+        const width   = texture.width;
+        const height  = texture.height;
+
+        context.texImage2D = () => Texture2DTestFixtures.loseContext(context);
+
+        // Act
+        const error = await Texture2DTestFixtures.loadImage(fixture, texture).catch(reason => reason);
+        Texture2DTestFixtures.restoreContext(context);
+
+        // Assert
+        assert.ok(error instanceof WebGLContextLostError);
+        assert.equal(texture.isLoaded, false);
+        assert.equal(texture.width, width);
+        assert.equal(texture.height, height);
+    });
+});
+
+test("'Texture2D' should keep the last valid image, when a replacement conflicts with its min filter", async () => {
+    await Texture2DTestFixtures.withEnvironment(async fixture => {
+        // Arrange
+        const context  = fixture.renderingContext;
+        const texture  = Texture2DTestFixtures.createTexture(fixture, { minFilter: context.LINEAR_MIPMAP_LINEAR });
+        const original = await Texture2DTestFixtures.loadImage(fixture, texture);
+        const size     = Texture2DTestFixtures.NON_POWER_OF_TWO_SIZE;
+
+        // Clear recorded calls to isolate the incompatible replacement attempt
+        Texture2DTestFixtures.clearCalls(fixture);
+
+        // Act
+        const error   = await Texture2DTestFixtures.loadImage(fixture, texture, size).catch(reason => reason);
+        const uploads = fixture.calls.texImage2D.slice();
+
+        // Simulate context loss and restoration after the rejected replacement
+        Texture2DTestFixtures.loseContext(context);
+        Texture2DTestFixtures.restoreContext(context);
+
+        // Trigger lazy restoration and capture the uploaded image
+        const loaded   = texture.isLoaded;
+        const [upload] = fixture.calls.texImage2D;
+
+        // Assert
+        assert.ok(error instanceof TypeError);
+        assert.deepEqual(uploads, []);
+        assert.equal(loaded, true);
+        assert.equal(texture.width, original.width);
+        assert.equal(upload.at(Texture2DTestFixtures.LAST_ARGUMENT_OFFSET), original);
     });
 });

@@ -3,6 +3,7 @@ import assert                     from 'node:assert/strict';
 import * as MaterialTestConstants from '../../test-constants/material.js';
 import { MaterialTestFixtures }   from '../../helpers/material-test-fixtures.mjs';
 import { MtlStandardMaterial }    from '../../../core/material/mtl-standard-material.js';
+import { Texture2DTestFixtures }  from '../../helpers/texture2d-test-fixtures.mjs';
 
 test("'MtlStandardMaterial' should initialize independent map slots with one owned fallback texture", () => {
     MaterialTestFixtures.withEnvironment((fixture) => {
@@ -280,5 +281,45 @@ test("'MtlStandardMaterial' should release its program when fallback texture all
         const expectedDeletedPrograms = fixture.createdPrograms.map((program) => [program]);
         assert.deepEqual(fixture.calls.deleteProgram, expectedDeletedPrograms);
         assert.deepEqual(fixture.calls.deleteTexture, []);
+    });
+});
+
+test("'MtlStandardMaterial' should rebuild shared maps and the owned fallback only once", () => {
+    MaterialTestFixtures.withEnvironment(fixture => {
+        // Arrange
+        const context  = fixture.renderingContext;
+        const material = new MtlStandardMaterial(context);
+        const shared   = MaterialTestFixtures.createTexture(fixture);
+        const original = shared.texture;
+
+        // Assign the same texture to both maps and clear recorded setup calls
+        material.setDiffuseMap(shared);
+        material.setAmbientMap(shared);
+        MaterialTestFixtures.clearCalls(fixture);
+
+        // Act
+        Texture2DTestFixtures.loseContext(context);
+        Texture2DTestFixtures.restoreContext(context);
+
+        // Apply the material twice to verify that restored textures are reused
+        material.use();
+        MaterialTestFixtures.apply(material);
+        MaterialTestFixtures.apply(material);
+
+        // Capture the restored texture handles before disposing the material
+        const restored = shared.texture;
+        const [, , sharedHandle, fallbackHandle] = fixture.createdTextures;
+        material.dispose();
+
+        // Capture deletion calls to verify that only the owned fallback was released
+        const [[deleted], ...extraDeletes] = fixture.calls.deleteTexture;
+
+        // Assert
+        assert.notEqual(restored, original);
+        assert.equal(restored, sharedHandle);
+        assert.equal(fixture.calls.createTexture.length, Texture2DTestFixtures.RESTORED_PAIR_COUNT);
+        assert.equal(deleted, fallbackHandle);
+        assert.deepEqual(extraDeletes, []);
+        assert.equal(shared.isDisposed, false);
     });
 });

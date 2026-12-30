@@ -2,6 +2,7 @@ import test                      from 'node:test';
 import assert                    from 'node:assert/strict';
 import { MtlTextureCache }       from '../../../core/loaders/obj-mtl/mtl-texture-cache.js';
 import { Texture2DTestFixtures } from '../../helpers/texture2d-test-fixtures.mjs';
+import { WebGLContextLostError } from '../../../core/webgl-context-state.js';
 
 class MtlTextureCacheTestFixtures {
     static OTHER_URL = '/textures/other.png';
@@ -164,5 +165,145 @@ test("'MtlTextureCache.getTexture' should release a failed replacement and allow
         assert.equal(retry.isLoaded, true);
         assert.equal(retry.isDisposed, false);
         assert.deepEqual(output, [retry]);
+    });
+});
+
+test("'MtlTextureCache' should restore a shared texture before returning the first hit in each generation", async () => {
+    await Texture2DTestFixtures.withEnvironment(async fixture => {
+        // Arrange
+        const output   = [];
+        const hits     = [];
+        const context  = fixture.renderingContext;
+        const cache    = new MtlTextureCache(context);
+        const request  = MtlTextureCacheTestFixtures.request;
+
+        // Populate the cache and capture the original GPU handle before clearing setup calls
+        const original = await request(fixture, cache, output);
+        const handle   = original.texture;
+        Texture2DTestFixtures.clearCalls(fixture);
+
+        // Act
+        Texture2DTestFixtures.loseContext(context);
+        const error = await request(fixture, cache, hits).catch(reason => reason);
+        Texture2DTestFixtures.restoreContext(context);
+
+        // Verify that the first cache hit restores the texture and subsequent hits reuse it
+        const first       = await request(fixture, cache, hits);
+        const allocations = fixture.calls.createTexture.length;
+        const firstHandle = first.texture;
+        const repeated    = await request(fixture, cache, hits);
+
+        // Simulate another context loss to advance to the next generation
+        Texture2DTestFixtures.loseContext(context);
+        Texture2DTestFixtures.restoreContext(context);
+
+        // Capture the shared texture and its newly restored GPU handle
+        const second       = await request(fixture, cache, hits);
+        const secondHandle = second.texture;
+
+        // Assert
+        assert.ok(error instanceof WebGLContextLostError);
+        assert.equal(first, original);
+        assert.equal(repeated, original);
+        assert.equal(second, original);
+        assert.notEqual(firstHandle, handle);
+        assert.notEqual(secondHandle, firstHandle);
+
+        assert.equal(allocations, Texture2DTestFixtures.SINGLE_ALLOCATION_COUNT);
+        assert.equal(fixture.calls.createTexture.length, Texture2DTestFixtures.RESTORED_PAIR_COUNT);
+        assert.equal(fixture.requests.length, Texture2DTestFixtures.SINGLE_REQUEST_COUNT);
+        assert.deepEqual(output, [original]);
+        assert.deepEqual(hits, []);
+    });
+});
+
+test("'MtlTextureCache' should reject a pending request on loss without waiting for image completion", async () => {
+    await Texture2DTestFixtures.withEnvironment(async fixture => {
+        // Arrange
+        const context = fixture.renderingContext;
+        const cache   = new MtlTextureCache(context);
+        const output  = [];
+        const pending = cache.getTexture(Texture2DTestFixtures.IMAGE_URL, output);
+        const [image] = fixture.images;
+
+        // Act
+        Texture2DTestFixtures.loseContext(context);
+        const error = await pending.catch(reason => reason);
+        const after = output.slice();
+
+        Texture2DTestFixtures.restoreContext(context);
+        const retry = await MtlTextureCacheTestFixtures.request(fixture, cache, output);
+
+        // Assert
+        assert.ok(error instanceof WebGLContextLostError);
+        assert.equal(image.onload, null);
+        assert.equal(image.onerror, null);
+
+        assert.deepEqual(after, []);
+        assert.deepEqual(output, [retry]);
+        assert.equal(retry.isLoaded, true);
+        assert.equal(fixture.requests.length, Texture2DTestFixtures.RETRY_REQUEST_COUNT);
+    });
+});
+
+test("'MtlTextureCache' should reject a generation change between upload and cache publication", async () => {
+    await Texture2DTestFixtures.withEnvironment(async fixture => {
+        // Arrange
+        const output  = [];
+        const context = fixture.renderingContext;
+        const cache   = new MtlTextureCache(context);
+        const pending = cache.getTexture(Texture2DTestFixtures.IMAGE_URL, output);
+
+        // Queue the loss ahead of the cache continuation, after the synchronous upload
+        context.generateMipmap = () => queueMicrotask(() => {
+            Texture2DTestFixtures.loseContext(context);
+            Texture2DTestFixtures.restoreContext(context);
+        });
+
+        // Act
+        Texture2DTestFixtures.completeImage(fixture);
+        const error = await pending.catch(reason => reason);
+
+        // Assert
+        assert.ok(error instanceof WebGLContextLostError);
+        assert.deepEqual(output, []);
+        assert.deepEqual(fixture.calls.deleteTexture, []);
+    });
+});
+
+test("'MtlTextureCache' should release a failed replacement and retry from the retained image", async () => {
+    await Texture2DTestFixtures.withEnvironment(async fixture => {
+        // Arrange
+        const output   = [];
+        const context  = fixture.renderingContext;
+        const cache    = new MtlTextureCache(context);
+        const request  = MtlTextureCacheTestFixtures.request;
+        const original = await request(fixture, cache, []);
+        const failure  = new Error('Restored image upload failed.');
+        const upload   = context.texImage2D;
+
+        // Simulate context restoration and force the replacement image upload to fail
+        Texture2DTestFixtures.loseContext(context);
+        Texture2DTestFixtures.restoreContext(context);
+        context.texImage2D = () => { throw failure; };
+
+        // Act
+        const error = await request(fixture, cache, output).catch(reason => reason);
+        context.texImage2D = upload;
+
+        // Retry restoration and capture the allocated and deleted GPU handles
+        const retry                        = await request(fixture, cache, output);
+        const [, failed, restored]         = fixture.createdTextures;
+        const [[deleted], ...extraDeletes] = fixture.calls.deleteTexture;
+
+        // Assert
+        assert.equal(error, failure);
+        assert.equal(deleted, failed);
+        assert.deepEqual(extraDeletes, []);
+
+        assert.equal(retry, original);
+        assert.equal(retry.texture, restored);
+        assert.equal(fixture.requests.length, Texture2DTestFixtures.SINGLE_REQUEST_COUNT);
+        assert.deepEqual(output, []);
     });
 });
