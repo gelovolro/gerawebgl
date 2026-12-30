@@ -565,7 +565,7 @@ test("'WebGLContext.setDepthTestEnabled' should reject non-boolean values withou
     });
 });
 
-test("'WebGLContext' should restore defaults once per canvas and invalidate old wrappers", () => {
+test("'WebGLContext' should restore defaults once per canvas and reactivate existing wrappers", () => {
     withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const fixture = WebGLContextTestFixtures.createFixture(environment);
@@ -581,14 +581,18 @@ test("'WebGLContext' should restore defaults once per canvas and invalidate old 
         fixture.clearColorCalls.length     = 0;
 
         // Act
-        const event = environment.loseContext(canvas);
+        const event           = environment.loseContext(canvas);
+        const readyDuringLoss = [fixture.webglContext.canRender, other.canRender];
+
         environment.restoreContext(canvas);
         environment.restoreContext(canvas);
 
         // Assert
         assert.equal(event.defaultPrevented, true);
-        assert.equal(fixture.webglContext.canRender, false);
-        assert.equal(other.canRender, false);
+        assert.equal(fixture.webglContext.canRender, true);
+        assert.deepEqual(readyDuringLoss, [false, false]);
+        assert.equal(other.canRender, true);
+
         assert.deepEqual(fixture.enabledCapabilities, [context.DEPTH_TEST]);
         assert.deepEqual(fixture.depthFuncCalls, [context.LEQUAL]);
         assert.deepEqual(fixture.clearColorCalls, [color]);
@@ -604,23 +608,30 @@ test("'WebGLContext' should wait for native recovery and accept fresh wrappers a
 
         // Act
         environment.loseContext(canvas);
+
+        // Dispatch a premature restoration event while the native context is still lost
         canvas.dispatchEvent(new Event('webglcontextrestored'));
 
+        // Capture viewport calls before native recovery
         const earlyViewports = fixture.viewportCalls.slice();
         environment.restoreContext(canvas);
 
+        // Create a new wrapper and capture its initial rendering readiness
         const next    = new WebGLContext(canvas);
         const isReady = next.canRender;
+
+        // Simulate another loss and restoration cycle for all existing wrappers
         environment.loseContext(canvas);
         environment.restoreContext(canvas);
 
+        // Create a fresh wrapper after the second restoration
         const latest = new WebGLContext(canvas);
 
         // Assert
         assert.deepEqual(earlyViewports, []);
         assert.equal(isReady, true);
-        assert.equal(next.canRender, false);
-        assert.equal(fixture.webglContext.canRender, false);
+        assert.equal(next.canRender, true);
+        assert.equal(fixture.webglContext.canRender, true);
         assert.equal(latest.canRender, true);
     });
 });

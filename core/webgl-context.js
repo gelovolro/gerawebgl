@@ -33,14 +33,6 @@ export class WebGLContext {
     #state;
 
     /**
-     * Identity of the context generation in which this wrapper was created.
-     *
-     * @type {object | null}
-     * @private
-     */
-    #generation;
-
-    /**
      * Canvas element used by this context.
      * Its drawing buffer dimensions are updated by `resizeToDisplaySize()`.
      *
@@ -80,8 +72,8 @@ export class WebGLContext {
      * Creates a new webgl context, bound to the provided canvas element.
      *
      * @param {HTMLCanvasElement} canvas - Target canvas element used for WebGL rendering.
-     * @throws {TypeError} If the provided value is not an HTMLCanvasElement.
-     * @throws {Error} If WebGL2 is not supported by the browser.
+     * @throws {TypeError}                 If the provided value is not an HTMLCanvasElement.
+     * @throws {Error}                     If WebGL2 is not supported by the browser.
      */
     constructor(canvas) {
         if (!(canvas instanceof HTMLCanvasElement)) {
@@ -99,7 +91,6 @@ export class WebGLContext {
         this.#webglContext          = webglContext;
         this.#state                 = WebGLContextState.forContext(webglContext);
         this.#state.restoreDefaults = WebGLContext.#restoreDefaults;
-        this.#generation            = this.#state.generation;
 
         WebGLContext.#initializeDefaults(webglContext);
     }
@@ -114,12 +105,12 @@ export class WebGLContext {
     }
 
     /**
-     * Old wrappers stay blocked until their GPU resources can be rebuilt.
+     * Existing wrappers become usable once the shared context defaults have been restored.
      *
-     * @returns {boolean} - Whether this wrapper can render with its original resources.
+     * @returns {boolean} - Whether the native context is ready for rendering.
      */
     get canRender() {
-        return this.#generation !== null && this.#generation === this.#state.generation;
+        return this.#state.generation !== null;
     }
 
     /**
@@ -210,8 +201,8 @@ export class WebGLContext {
      * @param {number} green - Green component , from 0 to 1.
      * @param {number} blue  - Blue component  , from 0 to 1.
      * @param {number} alpha - Alpha component , from 0 to 1.
-     * @throws {TypeError}  If any component is not a number.
-     * @throws {RangeError} If any component is outside the [0, 1] range.
+     * @throws {TypeError}     If any component is not a number.
+     * @throws {RangeError}    If any component is outside the [0, 1] range.
      */
     static setDefaultClearColor(red, green, blue, alpha) {
         WebGLContext.#validateColorComponent('red', red);
@@ -225,7 +216,7 @@ export class WebGLContext {
      * Enables or disables depth testing for all future WebGLContext instances.
      *
      * @param {boolean} enabled - Whether depth testing should be enabled.
-     * @throws {TypeError} If the provided value is not a boolean.
+     * @throws {TypeError}        If the provided value is not a boolean.
      */
     static setDepthTestEnabled(enabled) {
         if (typeof enabled !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
@@ -240,8 +231,8 @@ export class WebGLContext {
      *
      * @param {string} componentName - Name of the component (for error messages).
      * @param {number} value         - Component value to validate.
-     * @throws {TypeError}  If value is not a number.
-     * @throws {RangeError} If value is outside the [0, 1] range.
+     * @throws {TypeError}             If value is not a number.
+     * @throws {RangeError}            If value is outside the [0, 1] range.
      * @private
      */
     static #validateColorComponent(componentName, value) {
