@@ -14,6 +14,105 @@ var WEBGL_CONTEXT_COLOR_LIMITS = Object.freeze({
   MAX_COMPONENT: 1
 });
 var WEBGL_CONTEXT_DEFAULT_CLEAR_COLOR = Object.freeze([0, 0, 0, 1]);
+var WEBGL_CONTEXT_EVENTS = Object.freeze({
+  LOST: "webglcontextlost",
+  RESTORED: "webglcontextrestored"
+});
+
+// core/webgl-context-state.js
+var WebGLContextState = class _WebGLContextState {
+  /**
+   * Shared lifecycle states indexed by their native WebGL rendering contexts.
+   * Weak references allow unused contexts to be garbage collected.
+   *
+   * @type {WeakMap<WebGL2RenderingContext, WebGLContextState>}
+   * @private
+   */
+  static #states = /* @__PURE__ */ new WeakMap();
+  /**
+   * Native WebGL rendering context whose lifecycle is tracked by this instance.
+   *
+   * @type {WebGL2RenderingContext}
+   * @private
+   */
+  #context;
+  /**
+   * Unique identity of the current context generation.
+   * Replaced after each successful restoration to invalidate stale GPU resources.
+   *
+   * @type {object}
+   * @private
+   */
+  #generation = {};
+  /**
+   * Indicates whether the context has been lost and is awaiting restoration.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #lost = false;
+  /**
+   * Optional default state initializer installed by WebGLContext.
+   *
+   * @type {Function | null}
+   */
+  restoreDefaults = null;
+  /**
+   * @param {WebGL2RenderingContext} context - Native rendering context.
+   * @returns {WebGLContextState}            - Shared state for the native context.
+   */
+  static forContext(context) {
+    let state = _WebGLContextState.#states.get(context);
+    if (!state) {
+      state = new _WebGLContextState(context);
+      _WebGLContextState.#states.set(context, state);
+    }
+    return state;
+  }
+  /**
+   * @param {WebGL2RenderingContext} context - Native rendering context.
+   * @private
+   */
+  constructor(context) {
+    this.#context = context;
+    context.canvas.addEventListener(WEBGL_CONTEXT_EVENTS.LOST, (event) => {
+      event.preventDefault();
+      this.#lost = true;
+    });
+    context.canvas.addEventListener(WEBGL_CONTEXT_EVENTS.RESTORED, () => {
+      if (!this.#lost || context.isContextLost()) {
+        return;
+      }
+      if (this.restoreDefaults) {
+        this.restoreDefaults(context);
+      }
+      this.#generation = {};
+      this.#lost = false;
+    });
+  }
+  /**
+   * @returns {object | null} - Current generation, or null until restoration completes.
+   */
+  get generation() {
+    return this.#lost || this.#context.isContextLost() ? null : this.#generation;
+  }
+  /**
+   * @returns {object} - Generation available for GPU operations.
+   * @throws {Error} If the context is lost.
+   */
+  requireGeneration() {
+    const generation = this.generation;
+    if (!generation) {
+      throw new WebGLContextLostError();
+    }
+    return generation;
+  }
+};
+var WebGLContextLostError = class extends Error {
+  constructor() {
+    super("WebGL context is lost.");
+  }
+};
 
 // core/constants/ecmascript-types.js
 var ECMASCRIPT_TYPEOF_RESULTS = Object.freeze({
@@ -29,6 +128,13 @@ var ECMASCRIPT_TYPEOF_RESULTS = Object.freeze({
 
 // core/webgl-context.js
 var WebGLContext = class _WebGLContext {
+  /**
+   * Shared lifecycle state of the underlying WebGL rendering context.
+   *
+   * @type {WebGLContextState}
+   * @private
+   */
+  #state;
   /**
    * Canvas element used by this context.
    * Its drawing buffer dimensions are updated by `resizeToDisplaySize()`.
@@ -65,8 +171,8 @@ var WebGLContext = class _WebGLContext {
    * Creates a new webgl context, bound to the provided canvas element.
    *
    * @param {HTMLCanvasElement} canvas - Target canvas element used for WebGL rendering.
-   * @throws {TypeError} If the provided value is not an HTMLCanvasElement.
-   * @throws {Error} If WebGL2 is not supported by the browser.
+   * @throws {TypeError}                 If the provided value is not an HTMLCanvasElement.
+   * @throws {Error}                     If WebGL2 is not supported by the browser.
    */
   constructor(canvas) {
     if (!(canvas instanceof HTMLCanvasElement)) {
@@ -78,15 +184,45 @@ var WebGLContext = class _WebGLContext {
       throw new Error("WebGL2 is not supported in this browser.");
     }
     this.#webglContext = webglContext;
-    this.#initializeDefaults();
+    this.#state = WebGLContextState.forContext(webglContext);
+    this.#state.restoreDefaults = _WebGLContext.#restoreDefaults;
+    _WebGLContext.#initializeDefaults(webglContext);
+  }
+  /**
+   * @param {WebGL2RenderingContext} webglContext - Restored context.
+   * @private
+   */
+  static #restoreDefaults(webglContext) {
+    _WebGLContext.#initializeDefaults(webglContext);
+    _WebGLContext.#updateViewport(webglContext);
+  }
+  /**
+   * Existing wrappers become usable once the shared context defaults have been restored.
+   *
+   * @returns {boolean} - Whether the native context is ready for rendering.
+   */
+  get canRender() {
+    return this.#state.generation !== null;
+  }
+  /**
+   * @param {WebGL2RenderingContext} webglContext - Context whose drawing buffer sets the viewport.
+   * @private
+   */
+  static #updateViewport(webglContext) {
+    webglContext.viewport(
+      WEBGL_CONTEXT_VIEWPORT_ORIGIN.X,
+      WEBGL_CONTEXT_VIEWPORT_ORIGIN.Y,
+      webglContext.canvas.width,
+      webglContext.canvas.height
+    );
   }
   /**
    * Initializes default WebGL state for this context instance (depth testing and clear color).
    *
+   * @param {WebGL2RenderingContext} webglContext - Context to initialize.
    * @private
    */
-  #initializeDefaults() {
-    const webglContext = this.#webglContext;
+  static #initializeDefaults(webglContext) {
     if (_WebGLContext.#ENABLE_DEPTH_TEST) {
       webglContext.enable(webglContext.DEPTH_TEST);
       webglContext.depthFunc(webglContext.LEQUAL);
@@ -125,12 +261,7 @@ var WebGLContext = class _WebGLContext {
     if (isResized === true) {
       this.#canvas.width = targetWidth;
       this.#canvas.height = targetHeight;
-      this.#webglContext.viewport(
-        WEBGL_CONTEXT_VIEWPORT_ORIGIN.X,
-        WEBGL_CONTEXT_VIEWPORT_ORIGIN.Y,
-        this.#canvas.width,
-        this.#canvas.height
-      );
+      _WebGLContext.#updateViewport(this.#webglContext);
     }
     return isResized;
   }
@@ -149,8 +280,8 @@ var WebGLContext = class _WebGLContext {
    * @param {number} green - Green component , from 0 to 1.
    * @param {number} blue  - Blue component  , from 0 to 1.
    * @param {number} alpha - Alpha component , from 0 to 1.
-   * @throws {TypeError}  If any component is not a number.
-   * @throws {RangeError} If any component is outside the [0, 1] range.
+   * @throws {TypeError}     If any component is not a number.
+   * @throws {RangeError}    If any component is outside the [0, 1] range.
    */
   static setDefaultClearColor(red, green, blue, alpha) {
     _WebGLContext.#validateColorComponent("red", red);
@@ -163,7 +294,7 @@ var WebGLContext = class _WebGLContext {
    * Enables or disables depth testing for all future WebGLContext instances.
    *
    * @param {boolean} enabled - Whether depth testing should be enabled.
-   * @throws {TypeError} If the provided value is not a boolean.
+   * @throws {TypeError}        If the provided value is not a boolean.
    */
   static setDepthTestEnabled(enabled) {
     if (typeof enabled !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
@@ -176,8 +307,8 @@ var WebGLContext = class _WebGLContext {
    *
    * @param {string} componentName - Name of the component (for error messages).
    * @param {number} value         - Component value to validate.
-   * @throws {TypeError}  If value is not a number.
-   * @throws {RangeError} If value is outside the [0, 1] range.
+   * @throws {TypeError}             If value is not a number.
+   * @throws {RangeError}            If value is outside the [0, 1] range.
    * @private
    */
   static #validateColorComponent(componentName, value) {
@@ -1535,57 +1666,27 @@ var Geometry = class _Geometry {
    */
   #webglContext;
   /**
-   * Vertex Array Object (VAO) that stores vertex attribute bindings for this geometry.
+   * Shared lifecycle state of the underlying WebGL rendering context.
    *
-   * @type {WebGLVertexArrayObject}
+   * @type {WebGLContextState}
    * @private
    */
-  #vertexArrayObject;
+  #state;
   /**
-   * GPU buffer that stores vertex positions.
+   * Private copies of vertex attributes and indices retained for GPU resource restoration.
    *
-   * @type {WebGLBuffer}
+   * @type {GeometrySource | null}
    * @private
    */
-  #positionBuffer;
+  #source;
   /**
-   * Optional GPU buffer, that stores vertex colors.
-   * Used by materials that read `a_color` attribute.
+   * Vertex array object and buffers from the last successful upload.
+   * Replaced on the first bind after context restoration.
    *
-   * @type {WebGLBuffer | null}
+   * @type {GeometryResources | null}
    * @private
    */
-  #colorBuffer;
-  /**
-   * Optional GPU buffer that stores texture coordinates.
-   * Used by textured materials, that read `a_uv` attribute.
-   *
-   * @type {WebGLBuffer | null}
-   * @private
-   */
-  #uvBuffer;
-  /**
-   * Optional GPU buffer, that stores the vertex normals.
-   * Used by lit materials, that read `a_normal` attribute.
-   *
-   * @type {WebGLBuffer | null}
-   * @private
-   */
-  #normalBuffer;
-  /**
-   * Index buffer for solid rendering mode (triangles).
-   *
-   * @type {WebGLBuffer}
-   * @private
-   */
-  #indexBufferSolid;
-  /**
-   * Index buffer for wireframe rendering mode (lines).
-   *
-   * @type {WebGLBuffer}
-   * @private
-   */
-  #indexBufferWireframe;
+  #resources = null;
   /**
    * Number of indices in the solid index buffer.
    *
@@ -1695,26 +1796,29 @@ var Geometry = class _Geometry {
     this.#wireframeIndexCount = indicesWireframe.length;
     this.#solidIndexComponentType = _Geometry.#resolveIndexComponentType(webglContext, indicesSolid);
     this.#wireframeIndexComponentType = _Geometry.#resolveIndexComponentType(webglContext, indicesWireframe);
-    this.#vertexArrayObject = this.#createVertexArrayObject();
-    this.#positionBuffer = this.#createStaticArrayBuffer(positions);
-    this.#colorBuffer = colors ? this.#createStaticArrayBuffer(colors) : null;
-    this.#uvBuffer = uvs ? this.#createStaticArrayBuffer(uvs) : null;
-    this.#normalBuffer = normals ? this.#createStaticArrayBuffer(normals) : null;
-    this.#indexBufferSolid = this.#createIndexBuffer(indicesSolid);
-    this.#indexBufferWireframe = this.#createIndexBuffer(indicesWireframe);
+    this.#state = WebGLContextState.forContext(webglContext);
     this.#boundingBoxMin = new Float32Array(GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT);
     this.#boundingBoxMax = new Float32Array(GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT);
     this.#solidPrimitive = solidPrimitive;
     this.#wireframePrimitive = wireframePrimitive;
     _Geometry.#writeBoundingBox(positions, this.#boundingBoxMin, this.#boundingBoxMax);
-    this.#configureVertexArray();
+    this.#source = {
+      positions: positions.slice(),
+      colors: colors ? colors.slice() : null,
+      uvs: uvs ? uvs.slice() : null,
+      normals: normals ? normals.slice() : null,
+      solid: indicesSolid.slice(),
+      wireframe: indicesWireframe.slice()
+    };
+    this.#ensureResources();
   }
   /**
    * Binds the VAO of this geometry.
    */
   bind() {
     this.#assertNotDisposed();
-    this.#webglContext.bindVertexArray(this.#vertexArrayObject);
+    this.#ensureResources();
+    this.#webglContext.bindVertexArray(this.#resources.array);
   }
   /**
    * Binds the appropriate index buffer depending on the wireframe flag.
@@ -1723,7 +1827,8 @@ var Geometry = class _Geometry {
    */
   bindIndexBuffer(wireframe) {
     this.#assertNotDisposed();
-    const buffer = wireframe ? this.#indexBufferWireframe : this.#indexBufferSolid;
+    this.#ensureResources();
+    const buffer = wireframe ? this.#resources.wireframe : this.#resources.solid;
     this.#webglContext.bindBuffer(this.#webglContext.ELEMENT_ARRAY_BUFFER, buffer);
   }
   /**
@@ -1783,68 +1888,82 @@ var Geometry = class _Geometry {
     if (this.#isDisposed) {
       return;
     }
-    const webglContext = this.#webglContext;
-    webglContext.deleteBuffer(this.#positionBuffer);
-    if (this.#colorBuffer) {
-      webglContext.deleteBuffer(this.#colorBuffer);
-      this.#colorBuffer = null;
+    if (this.#resources.generation === this.#state.generation) {
+      this.#deleteResources(this.#resources.array, this.#resources.buffers);
     }
-    if (this.#uvBuffer) {
-      webglContext.deleteBuffer(this.#uvBuffer);
-      this.#uvBuffer = null;
-    }
-    if (this.#normalBuffer) {
-      webglContext.deleteBuffer(this.#normalBuffer);
-      this.#normalBuffer = null;
-    }
-    webglContext.deleteBuffer(this.#indexBufferSolid);
-    webglContext.deleteBuffer(this.#indexBufferWireframe);
-    webglContext.deleteVertexArray(this.#vertexArrayObject);
+    this.#resources = null;
+    this.#source = null;
     this.#isDisposed = true;
   }
   /**
-   * Creates a vertex array object (VAO).
+   * Build a complete VAO before replacing the handles from the previous generation.
    *
-   * @returns {WebGLVertexArrayObject}
    * @private
    */
-  #createVertexArrayObject() {
-    const vao = this.#webglContext.createVertexArray();
-    if (!vao) {
+  #ensureResources() {
+    const generation = this.#state.requireGeneration();
+    if (this.#resources && this.#resources.generation === generation) {
+      return;
+    }
+    const buffers = [];
+    const context = this.#webglContext;
+    const source = this.#source;
+    const array = context.createVertexArray();
+    if (!array) {
+      this.#state.requireGeneration();
       throw new Error("Failed to create vertex array object (VAO).");
     }
-    return vao;
-  }
-  /**
-   * Creates a static `ARRAY_BUFFER` and uploads the given data.
-   *
-   * @param {Float32Array} data - Vertex attribute data stored as a flat array of numeric components.
-   * @returns {WebGLBuffer}
-   * @private
-   */
-  #createStaticArrayBuffer(data) {
-    const buffer = this.#webglContext.createBuffer();
-    if (!buffer) {
-      throw new Error("Failed to create ARRAY_BUFFER.");
+    try {
+      context.bindVertexArray(array);
+      this.#configureAttributes(buffers);
+      const solid = this.#uploadBuffer(buffers, context.ELEMENT_ARRAY_BUFFER, source.solid);
+      const wireframe = this.#uploadBuffer(buffers, context.ELEMENT_ARRAY_BUFFER, source.wireframe);
+      context.bindBuffer(context.ELEMENT_ARRAY_BUFFER, solid);
+      context.bindVertexArray(null);
+      this.#state.requireGeneration();
+      this.#resources = { generation, array, buffers, solid, wireframe };
+    } catch (error) {
+      this.#deleteResources(array, buffers);
+      throw error;
     }
-    this.#webglContext.bindBuffer(this.#webglContext.ARRAY_BUFFER, buffer);
-    this.#webglContext.bufferData(this.#webglContext.ARRAY_BUFFER, data, this.#webglContext.STATIC_DRAW);
-    return buffer;
   }
   /**
-   * Creates an `ELEMENT_ARRAY_BUFFER` and uploads the given index data.
-   *
-   * @param {Uint16Array | Uint32Array} indices - Index data referencing vertices in the associated vertex buffers.
-   * @returns {WebGLBuffer}
+   * @param {WebGLVertexArrayObject} array - Vertex array being released.
+   * @param {WebGLBuffer[]} buffers        - Buffers allocated so far.
    * @private
    */
-  #createIndexBuffer(indices) {
-    const buffer = this.#webglContext.createBuffer();
+  #deleteResources(array, buffers) {
+    for (const buffer of buffers) {
+      this.#webglContext.deleteBuffer(buffer);
+    }
+    this.#webglContext.deleteVertexArray(array);
+  }
+  /**
+   * Register each allocation before uploading so a failed upload can be rolled back.
+   *
+   * @param {WebGLBuffer[]} buffers                         - Allocations for the current VAO.
+   * @param {number} target                                 - Array or element buffer target.
+   * @param {Float32Array | Uint16Array | Uint32Array} data - Stored data for this buffer.
+   * @returns {WebGLBuffer}                                 - Uploaded buffer.
+   * @private
+   */
+  #uploadBuffer(buffers, target, data) {
+    const context = this.#webglContext;
+    const buffer = context.createBuffer();
     if (!buffer) {
+      this.#state.requireGeneration();
+      if (target === context.ARRAY_BUFFER) {
+        throw new Error("Failed to create ARRAY_BUFFER.");
+      }
       throw new Error("Failed to create ELEMENT_ARRAY_BUFFER.");
     }
-    this.#webglContext.bindBuffer(this.#webglContext.ELEMENT_ARRAY_BUFFER, buffer);
-    this.#webglContext.bufferData(this.#webglContext.ELEMENT_ARRAY_BUFFER, indices, this.#webglContext.STATIC_DRAW);
+    buffers.push(buffer);
+    context.bindBuffer(target, buffer);
+    context.bufferData(target, data, context.STATIC_DRAW);
+    if (this.#resources && context.getBufferParameter(target, context.BUFFER_SIZE) !== data.byteLength) {
+      this.#state.requireGeneration();
+      throw new Error("Failed to restore WebGL buffer storage.");
+    }
     return buffer;
   }
   /**
@@ -2019,53 +2138,54 @@ var Geometry = class _Geometry {
     outMax[MATH_VECTOR3_INDEXES.Z] = maxZ;
   }
   /**
-   * Configures the VAO with position (and optional color/uv) attribute pointers.
-   *
+   * @param {WebGLBuffer[]} buffers - Allocations for the current VAO.
    * @private
    */
-  #configureVertexArray() {
-    const webglContext = this.#webglContext;
-    webglContext.bindVertexArray(this.#vertexArrayObject);
+  #configureAttributes(buffers) {
+    const source = this.#source;
     this.#configureAttribute(
-      this.#positionBuffer,
+      buffers,
+      source.positions,
       GEOMETRY_BUFFER_LAYOUT.POSITION_ATTRIBUTE_LOCATION,
       GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT
     );
-    if (this.#colorBuffer) {
+    if (source.colors) {
       this.#configureAttribute(
-        this.#colorBuffer,
+        buffers,
+        source.colors,
         GEOMETRY_BUFFER_LAYOUT.COLOR_ATTRIBUTE_LOCATION,
         GEOMETRY_LAYOUT.COLOR_COMPONENT_COUNT
       );
     }
-    if (this.#uvBuffer) {
+    if (source.uvs) {
       this.#configureAttribute(
-        this.#uvBuffer,
+        buffers,
+        source.uvs,
         GEOMETRY_BUFFER_LAYOUT.UV_ATTRIBUTE_LOCATION,
         GEOMETRY_LAYOUT.UV_COMPONENT_COUNT
       );
     }
-    if (this.#normalBuffer) {
+    if (source.normals) {
       this.#configureAttribute(
-        this.#normalBuffer,
+        buffers,
+        source.normals,
         GEOMETRY_BUFFER_LAYOUT.NORMAL_ATTRIBUTE_LOCATION,
         GEOMETRY_LAYOUT.NORMAL_COMPONENT_COUNT
       );
     }
-    webglContext.bindBuffer(webglContext.ELEMENT_ARRAY_BUFFER, this.#indexBufferSolid);
-    webglContext.bindVertexArray(null);
   }
   /**
    * Connects one vertex buffer to its attribute location in the current VAO.
    *
-   * @param {WebGLBuffer} buffer    - Attribute buffer.
+   * @param {WebGLBuffer[]} buffers - Allocations for the current VAO.
+   * @param {Float32Array} data     - Vertex attribute data.
    * @param {number} location       - Shader attribute location.
    * @param {number} componentCount - Components per vertex.
    * @private
    */
-  #configureAttribute(buffer, location, componentCount) {
+  #configureAttribute(buffers, data, location, componentCount) {
     const webglContext = this.#webglContext;
-    webglContext.bindBuffer(webglContext.ARRAY_BUFFER, buffer);
+    this.#uploadBuffer(buffers, webglContext.ARRAY_BUFFER, data);
     webglContext.enableVertexAttribArray(location);
     webglContext.vertexAttribPointer(
       location,
@@ -2250,9 +2370,23 @@ var Texture2D = class _Texture2D {
    */
   #webglContext;
   /**
+   * Shared lifecycle state of the underlying WebGL rendering context.
+   *
+   * @type {WebGLContextState}
+   * @private
+   */
+  #state;
+  /**
+   * Context generation that owns the last successfully initialized handle.
+   *
+   * @type {object}
+   * @private
+   */
+  #generation;
+  /**
    * Underlying WebGL texture handle.
    *
-   * @type {WebGLTexture}
+   * @type {WebGLTexture | null}
    * @private
    */
   #texture;
@@ -2320,12 +2454,12 @@ var Texture2D = class _Texture2D {
    */
   #height = TEXTURE2D_PLACEHOLDER.HEIGHT;
   /**
-   * Indicates whether the image has been successfully loaded and uploaded to GPU.
+   * Last successfully uploaded image, retained even if its object URL is revoked.
    *
-   * @type {boolean}
+   * @type {HTMLImageElement | null}
    * @private
    */
-  #isLoaded = false;
+  #image = null;
   /**
    * Indicates whether this texture instance has been disposed. Disposed textures must not be bound or updated.
    *
@@ -2345,15 +2479,17 @@ var Texture2D = class _Texture2D {
     _Texture2D.#assertOptionsObject(options, TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_OPTIONS_OBJECT);
     this.#webglContext = webglContext;
     this.#initializeOptions(options);
-    this.#createTexture();
+    this.#state = WebGLContextState.forContext(webglContext);
+    this.#ensureTexture();
   }
   /**
-   * Returns the underlying 'WebGLTexture' object.
+   * Returns the current handle, rebuilding it after context restoration.
    *
    * @returns {WebGLTexture}
    */
   get texture() {
     this.#assertNotDisposed();
+    this.#ensureTexture();
     return this.#texture;
   }
   /**
@@ -2375,13 +2511,20 @@ var Texture2D = class _Texture2D {
     return this.#height;
   }
   /**
-   * Indicates whether the image has been uploaded.
+   * Returns false during context loss or while using the placeholder.
+   * After restoration the first readiness check uploads the retained image.
+   *
+   * @throws {Error} If rebuilding the texture fails.
    *
    * @returns {boolean}
    */
   get isLoaded() {
     this.#assertNotDisposed();
-    return this.#isLoaded;
+    if (!this.#image || !this.#state.generation) {
+      return false;
+    }
+    this.#ensureTexture();
+    return true;
   }
   /**
    * Indicates whether this instance has been disposed.
@@ -2401,6 +2544,7 @@ var Texture2D = class _Texture2D {
     if (!Number.isInteger(textureUnitIndex) || textureUnitIndex < TEXTURE2D_LIMITS.MIN_TEXTURE_UNIT_INDEX) {
       throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_TEXTURE_UNIT_INDEX);
     }
+    this.#state.requireGeneration();
     const webglContext = this.#webglContext;
     const maxUnits = webglContext.getParameter(webglContext.MAX_COMBINED_TEXTURE_IMAGE_UNITS);
     if (!Number.isInteger(maxUnits) || maxUnits <= TEXTURE2D_LIMITS.MIN_TEXTURE_UNIT_INDEX) {
@@ -2409,6 +2553,7 @@ var Texture2D = class _Texture2D {
     if (textureUnitIndex >= maxUnits) {
       throw new RangeError(TEXTURE2D_EXCEPTION_MESSAGES.TEXTURE_UNIT_INDEX_OUT_OF_RANGE(maxUnits - MATH_COMMON_VALUES.UNIT));
     }
+    this.#ensureTexture();
     webglContext.activeTexture(webglContext.TEXTURE0 + textureUnitIndex);
     webglContext.bindTexture(webglContext.TEXTURE_2D, this.#texture);
   }
@@ -2425,20 +2570,27 @@ var Texture2D = class _Texture2D {
     const mipmapPolicy = hasMipmapPolicy ? options.mipmapPolicy : this.#mipmapPolicy;
     const sampler = this.#resolveSamplerParams(options, mipmapPolicy);
     this.#assertSamplerParams(sampler);
-    this.#assignSamplerParams(sampler);
+    this.#ensureTexture();
+    const previousSampler = this.#resolveSamplerParams({}, this.#mipmapPolicy);
     this.#bindTexture();
     try {
-      if (this.#isLoaded) {
-        const mipmapsGenerated = this.#maybeGenerateMipmaps();
-        this.#syncMinFilterWithMipmaps(mipmapsGenerated);
+      this.#assignSamplerParams(sampler);
+      if (this.#image) {
+        this.#updateMipmaps(this.#shouldGenerateMipmaps(this.#width, this.#height));
       }
       this.#applySamplerParams();
+      this.#assertGeneration(this.#generation);
+    } catch (error) {
+      this.#assignSamplerParams(previousSampler);
+      throw error;
     } finally {
       this.#unbindTexture();
     }
   }
   /**
    * Loads an image from the given URL and uploads it into this WebGL texture.
+   *
+   * A context loss interrupts the request. Retry after restoration.
    *
    * @param {string} url                     - Image URL (relative or absolute).
    * @param {Texture2DLoadOptions} [options] - Optional load options.
@@ -2452,9 +2604,16 @@ var Texture2D = class _Texture2D {
     }
     _Texture2D.#assertOptionsObject(options, TEXTURE2D_EXCEPTION_MESSAGES.EXPECTS_LOAD_OPTIONS_OBJECT);
     const crossOrigin = _Texture2D.#resolveCrossOrigin(options);
+    const generation = this.#state.requireGeneration();
     const image = await this.#loadImage(url, crossOrigin);
     this.#assertNotDisposed();
-    this.#uploadImage(image);
+    this.#assertGeneration(generation);
+    this.#ensureTexture();
+    this.#uploadImage(image, this.#texture);
+    this.#assertGeneration(generation);
+    this.#image = image;
+    this.#width = image.width;
+    this.#height = image.height;
   }
   /**
    * Releases the WebGL texture.
@@ -2463,7 +2622,11 @@ var Texture2D = class _Texture2D {
     if (this.#isDisposed) {
       return;
     }
-    this.#webglContext.deleteTexture(this.#texture);
+    if (this.#generation === this.#state.generation) {
+      this.#webglContext.deleteTexture(this.#texture);
+    }
+    this.#image = null;
+    this.#texture = null;
     this.#isDisposed = true;
   }
   /**
@@ -2585,26 +2748,51 @@ var Texture2D = class _Texture2D {
     this.#hasExplicitMinFilter = sampler.hasExplicitMinFilter;
   }
   /**
-   * Creates the placeholder texture and releases it, if initialization fails.
+   * Rejects stale work even if a loss and restoration both occurred during the request.
+   *
+   * @param {object} generation - Generation in which the operation started.
+   * @private
+   */
+  #assertGeneration(generation) {
+    if (generation !== this.#state.generation) {
+      throw new WebGLContextLostError();
+    }
+  }
+  /**
+   * Rebuilds the image or placeholder once per generation without disturbing another sampler.
+   * A failed attempt leaves the retained image available for a later retry.
    *
    * @private
    */
-  #createTexture() {
-    const texture = this.#webglContext.createTexture();
+  #ensureTexture() {
+    const generation = this.#state.requireGeneration();
+    if (this.#generation === generation) {
+      return;
+    }
+    const context = this.#webglContext;
+    const previous = this.#generation ? context.getParameter(context.TEXTURE_BINDING_2D) : null;
+    const texture = context.createTexture();
     if (!texture) {
+      this.#assertGeneration(generation);
       throw new Error(TEXTURE2D_EXCEPTION_MESSAGES.FAILED_CREATE_TEXTURE);
     }
-    this.#texture = texture;
     try {
-      this.#bindTexture();
-      this.#uploadPlaceholder();
-      this.#applySamplerParams();
+      if (this.#image) {
+        this.#uploadImage(this.#image, texture);
+      } else {
+        context.bindTexture(context.TEXTURE_2D, texture);
+        this.#uploadPlaceholder();
+        this.#applySamplerParams();
+      }
+      this.#assertGeneration(generation);
     } catch (error) {
-      this.#webglContext.deleteTexture(texture);
+      context.deleteTexture(texture);
       throw error;
     } finally {
-      this.#unbindTexture();
+      context.bindTexture(context.TEXTURE_2D, previous);
     }
+    this.#generation = generation;
+    this.#texture = texture;
   }
   /**
    * Uploads the placeholder pixel before a URL image is available.
@@ -2650,29 +2838,41 @@ var Texture2D = class _Texture2D {
    * @returns {Promise<HTMLImageElement>} - Promise, that resolves with a decoded image on 'load', or rejects on 'error'.
    * @private
    */
-  #loadImage(url, crossOrigin) {
-    return new Promise((resolve, reject) => {
-      const image = new Image();
-      if (typeof crossOrigin === ECMASCRIPT_TYPEOF_RESULTS.STRING) {
-        image.crossOrigin = crossOrigin;
-      }
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error(TEXTURE2D_EXCEPTION_MESSAGES.FAILED_LOAD_IMAGE(url)));
-      image.src = url;
-    });
+  async #loadImage(url, crossOrigin) {
+    const image = new Image();
+    const canvas = this.#webglContext.canvas;
+    let onContextLost = null;
+    if (typeof crossOrigin === ECMASCRIPT_TYPEOF_RESULTS.STRING) {
+      image.crossOrigin = crossOrigin;
+    }
+    try {
+      return await new Promise((resolve, reject) => {
+        onContextLost = () => reject(new WebGLContextLostError());
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error(TEXTURE2D_EXCEPTION_MESSAGES.FAILED_LOAD_IMAGE(url)));
+        canvas.addEventListener(WEBGL_CONTEXT_EVENTS.LOST, onContextLost);
+        image.src = url;
+      });
+    } finally {
+      canvas.removeEventListener(WEBGL_CONTEXT_EVENTS.LOST, onContextLost);
+      image.onload = null;
+      image.onerror = null;
+    }
   }
   /**
    * Uploads the given image into the GPU texture.
    *
    * @param {HTMLImageElement} image - Loaded image element.
+   * @param {WebGLTexture} texture   - Destination handle for the upload.
    * @private
    */
-  #uploadImage(image) {
+  #uploadImage(image, texture) {
     const webglContext = this.#webglContext;
     const previousFlipY = webglContext.getParameter(webglContext.UNPACK_FLIP_Y_WEBGL);
-    this.#bindTexture();
+    webglContext.bindTexture(webglContext.TEXTURE_2D, texture);
     try {
       this.#setFlipY(this.#flipY);
+      const generateMipmaps = this.#shouldGenerateMipmaps(image.width, image.height);
       webglContext.texImage2D(
         webglContext.TEXTURE_2D,
         TEXTURE2D_UPLOAD.BASE_MIPMAP_LEVEL,
@@ -2681,15 +2881,13 @@ var Texture2D = class _Texture2D {
         webglContext.UNSIGNED_BYTE,
         image
       );
-      this.#width = image.width;
-      this.#height = image.height;
-      this.#isLoaded = true;
-      const mipmapsGenerated = this.#maybeGenerateMipmaps();
-      this.#syncMinFilterWithMipmaps(mipmapsGenerated);
+      this.#updateMipmaps(generateMipmaps);
       this.#applySamplerParams();
     } finally {
       this.#setFlipY(previousFlipY);
-      this.#unbindTexture();
+      if (texture === this.#texture) {
+        this.#unbindTexture();
+      }
     }
   }
   /**
@@ -2717,35 +2915,39 @@ var Texture2D = class _Texture2D {
     webglContext.texParameteri(webglContext.TEXTURE_2D, webglContext.TEXTURE_MAG_FILTER, this.#magFilter);
   }
   /**
-   * Generates mipmaps, when the policy allows it.
+   * Validates the filter against the incoming dimensions before upload.
    *
-   * @returns {boolean} True, when mipmaps were generated.
+   * @param {number} width  - Image width.
+   * @param {number} height - Image height.
+   * @returns {boolean}     - Whether the current policy requires mipmaps.
    * @private
    */
-  #maybeGenerateMipmaps() {
+  #shouldGenerateMipmaps(width, height) {
     if (this.#mipmapPolicy === TEXTURE2D_MIPMAP_POLICIES.NONE) {
       return false;
     }
-    if (this.#mipmapPolicy === TEXTURE2D_MIPMAP_POLICIES.AUTO && !(this.#isPowerOfTwo(this.#width) && this.#isPowerOfTwo(this.#height))) {
+    if (this.#mipmapPolicy === TEXTURE2D_MIPMAP_POLICIES.AUTO && !(this.#isPowerOfTwo(width) && this.#isPowerOfTwo(height))) {
       if (this.#hasExplicitMinFilter && this.#isMipmapMinFilter(this.#minFilter)) {
         throw new TypeError(TEXTURE2D_EXCEPTION_MESSAGES.MIPMAP_AUTO_POT_REQUIRED_FOR_MIPMAP_FILTER);
       }
       return false;
     }
-    this.#webglContext.generateMipmap(this.#webglContext.TEXTURE_2D);
     return true;
   }
   /**
-   * Updates minification filter, based on mipmap availability and explicit overrides.
+   * Generates the requested levels and synchronizes automatic minification filtering.
    *
-   * @param {boolean} mipmapsGenerated - True, when mipmaps were generated.
+   * @param {boolean} generateMipmaps - Whether to generate mipmaps for the bound texture.
    * @private
    */
-  #syncMinFilterWithMipmaps(mipmapsGenerated) {
+  #updateMipmaps(generateMipmaps) {
+    if (generateMipmaps) {
+      this.#webglContext.generateMipmap(this.#webglContext.TEXTURE_2D);
+    }
     if (this.#hasExplicitMinFilter) {
       return;
     }
-    this.#minFilter = mipmapsGenerated ? this.#webglContext.LINEAR_MIPMAP_LINEAR : this.#webglContext.LINEAR;
+    this.#minFilter = generateMipmaps ? this.#webglContext.LINEAR_MIPMAP_LINEAR : this.#webglContext.LINEAR;
   }
   /**
    * Checks whether a value is a valid wrap mode.
@@ -2844,6 +3046,34 @@ var ShaderProgram = class _ShaderProgram {
    */
   #webglRenderingContext;
   /**
+   * Shared lifecycle state of the underlying WebGL rendering context.
+   *
+   * @type {WebGLContextState}
+   * @private
+   */
+  #state;
+  /**
+   * Context generation associated with the currently linked shader program.
+   *
+   * @type {object}
+   * @private
+   */
+  #generation;
+  /**
+   * Original vertex shader source code retained for program restoration.
+   *
+   * @type {string | null}
+   * @private
+   */
+  #vertexSource;
+  /**
+   * Original fragment shader source code retained for program restoration.
+   *
+   * @type {string | null}
+   * @private
+   */
+  #fragmentSource;
+  /**
    * Linked WebGL program instance.
    *
    * @type {WebGLProgram | null}
@@ -2874,23 +3104,26 @@ var ShaderProgram = class _ShaderProgram {
     _ShaderProgram.#assertConstructorArguments(webglRenderingContext, vertexSource, fragmentSource);
     this.#webglRenderingContext = webglRenderingContext;
     this.#uniformLocations = /* @__PURE__ */ new Map();
-    this.#program = this.#createProgram(vertexSource, fragmentSource);
+    this.#state = WebGLContextState.forContext(webglRenderingContext);
+    this.#vertexSource = vertexSource;
+    this.#fragmentSource = fragmentSource;
+    this.#ensureProgram();
   }
   /**
-   * Returns the underlying WebGL program object.
+   * Returns the current program. Reacquire raw handles and locations after context restoration.
    *
    * @returns {WebGLProgram}
    */
   get program() {
     this.#assertNotDisposed();
+    this.#ensureProgram();
     return this.#program;
   }
   /**
    * Makes this program active for subsequent draw calls.
    */
   use() {
-    this.#assertNotDisposed();
-    this.#webglRenderingContext.useProgram(this.#program);
+    this.#webglRenderingContext.useProgram(this.program);
   }
   /**
    * Returns the attribute location for the given attribute name.
@@ -2904,7 +3137,7 @@ var ShaderProgram = class _ShaderProgram {
     if (typeof name !== ECMASCRIPT_TYPEOF_RESULTS.STRING) {
       throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.ATTRIBUTE_NAME_TYPE);
     }
-    const location = this.#webglRenderingContext.getAttribLocation(this.#program, name);
+    const location = this.#webglRenderingContext.getAttribLocation(this.program, name);
     if (location === SHADER_PROGRAM_LIMITS.ATTRIBUTE_LOCATION_NOT_FOUND) {
       throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.ATTRIBUTE_NOT_FOUND(name));
     }
@@ -2964,6 +3197,7 @@ var ShaderProgram = class _ShaderProgram {
     if (!Number.isInteger(textureUnitIndex) || textureUnitIndex < SHADER_PROGRAM_LIMITS.MIN_TEXTURE_UNIT_INDEX) {
       throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.TEXTURE_UNIT_INDEX);
     }
+    this.#state.requireGeneration();
     texture.bind(textureUnitIndex);
     const location = this.#getUniformLocation(name);
     this.#webglRenderingContext.uniform1i(location, textureUnitIndex);
@@ -3044,8 +3278,12 @@ var ShaderProgram = class _ShaderProgram {
     if (this.#isDisposed) {
       return;
     }
-    this.#webglRenderingContext.deleteProgram(this.#program);
+    if (this.#generation === this.#state.generation) {
+      this.#webglRenderingContext.deleteProgram(this.#program);
+    }
     this.#uniformLocations.clear();
+    this.#vertexSource = null;
+    this.#fragmentSource = null;
     this.#program = null;
     this.#isDisposed = true;
   }
@@ -3114,6 +3352,7 @@ var ShaderProgram = class _ShaderProgram {
    */
   #getUniformLocation(name) {
     this.#assertNotDisposed();
+    this.#ensureProgram();
     if (this.#uniformLocations.has(name)) {
       return this.#uniformLocations.get(name);
     }
@@ -3123,6 +3362,21 @@ var ShaderProgram = class _ShaderProgram {
     }
     this.#uniformLocations.set(name, location);
     return location;
+  }
+  /**
+   * Publish a linked program and discard cached locations only after a successful rebuild.
+   *
+   * @private
+   */
+  #ensureProgram() {
+    const generation = this.#state.requireGeneration();
+    if (this.#generation === generation) {
+      return;
+    }
+    const program = this.#createProgram(this.#vertexSource, this.#fragmentSource);
+    this.#uniformLocations.clear();
+    this.#program = program;
+    this.#generation = generation;
   }
   /**
    * Compiles both shaders and releases them after linking or a failure.
@@ -3157,6 +3411,7 @@ var ShaderProgram = class _ShaderProgram {
     const context = this.#webglRenderingContext;
     const program = context.createProgram();
     if (!program) {
+      this.#state.requireGeneration();
       throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.PROGRAM_CREATION);
     }
     try {
@@ -3164,9 +3419,11 @@ var ShaderProgram = class _ShaderProgram {
       context.attachShader(program, fragmentShader);
       context.linkProgram(program);
       if (!context.getProgramParameter(program, context.LINK_STATUS)) {
+        this.#state.requireGeneration();
         const infoLog = context.getProgramInfoLog(program) || SHADER_PROGRAM_EXCEPTION_MESSAGES.UNKNOWN_LINK_ERROR;
         throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.PROGRAM_LINK(infoLog));
       }
+      this.#state.requireGeneration();
       return program;
     } catch (error) {
       context.deleteProgram(program);
@@ -3185,12 +3442,14 @@ var ShaderProgram = class _ShaderProgram {
     const context = this.#webglRenderingContext;
     const shader = context.createShader(type);
     if (!shader) {
+      this.#state.requireGeneration();
       throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.SHADER_CREATION);
     }
     try {
       context.shaderSource(shader, source.trim());
       context.compileShader(shader);
       if (!context.getShaderParameter(shader, context.COMPILE_STATUS)) {
+        this.#state.requireGeneration();
         const infoLog = context.getShaderInfoLog(shader) || SHADER_PROGRAM_EXCEPTION_MESSAGES.UNKNOWN_COMPILE_ERROR;
         throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.SHADER_COMPILE(infoLog));
       }
@@ -4521,6 +4780,9 @@ var Renderer = class {
     if (!(camera instanceof Camera)) {
       throw new TypeError("`Renderer.render` expects a `Camera` derived-instance.");
     }
+    if (!this.#contextWrapper.canRender) {
+      return;
+    }
     const renderingContext = this.#webglRenderingContext;
     this.#contextWrapper.resizeToDisplaySize(resizeOptions);
     this.#contextWrapper.clear();
@@ -4541,7 +4803,13 @@ var Renderer = class {
     this.#frameCameraPosition = this.#cameraPosition;
     scene.updateWorldMatrix({ parentWorldMatrix: null });
     this.#findActiveLights(scene);
-    scene.traverse(this.#traverseCallback);
+    try {
+      scene.traverse(this.#traverseCallback);
+    } catch (error) {
+      if (!(error instanceof WebGLContextLostError)) {
+        throw error;
+      }
+    }
   }
   /**
    * Renders a single visited scene node during traversal.
@@ -4614,6 +4882,9 @@ var Renderer = class {
     const primitive = geometry.getPrimitive(isWireframeEnabled);
     const mode = resolvePrimitiveMode(renderingContext, primitive);
     const indexCount = geometry.getIndexCount(isWireframeEnabled);
+    if (renderingContext.isContextLost()) {
+      return;
+    }
     renderingContext.drawElements(
       mode,
       indexCount,
@@ -5441,12 +5712,45 @@ var Engine = class _Engine {
    */
   #fitToWindow;
   /**
-   * Each start creates a distinct animation callback that identifies the active loop.
+   * Records the request to run, including time spent waiting for context restoration.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #started = false;
+  /**
+   * Identifies the current animation loop. Pausing invalidates even a queued callback.
    *
    * @type {FrameRequestCallback | null}
    * @private
    */
   #activeLoop = null;
+  /**
+   * Suspend scheduling without discarding the callback or elapsed animation time.
+   *
+   * @private
+   */
+  #pause = () => {
+    if (this.#activeLoop) {
+      window.cancelAnimationFrame(this.#requestAnimationFrameId);
+      this.#requestAnimationFrameId = ENGINE_STATE_RESET.ANIMATION_FRAME_ID;
+      this.#activeLoop = null;
+      this.#lastTimeSeconds = null;
+    }
+  };
+  /**
+   * Schedule a fresh loop only after the shared context has restored its defaults.
+   *
+   * @private
+   */
+  #resume = () => {
+    if (this.#activeLoop || !this.#contextWrapper.canRender) {
+      return;
+    }
+    const loop = (timestampMilliseconds) => this.#renderFrame(timestampMilliseconds, loop);
+    this.#activeLoop = loop;
+    this.#requestAnimationFrameId = window.requestAnimationFrame(loop);
+  };
   /**
    * Stores the active `requestAnimationFrame` id.
    * A reset value (usually `0`) indicates, that no frame is currently scheduled.
@@ -5456,21 +5760,19 @@ var Engine = class _Engine {
    */
   #requestAnimationFrameId = ENGINE_STATE_RESET.ANIMATION_FRAME_ID;
   /**
-   * Timestamp (in seconds) of the previous frame.
-   * Used to compute deltaTimeSeconds.
+   * Previous frame timestamp in seconds, or null before the first frame of a run or resume.
    *
-   * @type {number}
+   * @type {number | null}
    * @private
    */
-  #lastTimeSeconds = ENGINE_STATE_RESET.TIME_SECONDS;
+  #lastTimeSeconds = null;
   /**
-   * Start timestamp (in seconds) of the engine loop.
-   * Used to compute `engineTimeSeconds`.
+   * Animation time accumulated only between consecutive active frames.
    *
    * @type {number}
    * @private
    */
-  #startTimeSeconds = ENGINE_STATE_RESET.TIME_SECONDS;
+  #elapsedSeconds = ENGINE_STATE_RESET.TIME_SECONDS;
   /**
    * Optional per-frame callback invoked by `Engine.start(callback)`.
    *
@@ -5589,6 +5891,10 @@ var Engine = class _Engine {
   }
   /**
    * Starts the `requestAnimationFrame` loop.
+   * Context loss pauses the loop. A start during loss waits for restoration.
+   *
+   * The first resumed frame has zero delta and retains the previous animation time.
+   * Repeated starts are ignored until stop, including while paused.
    * Restarting inside the frame callback skips the old frame and resets timing for the new loop.
    *
    * @param {EngineFrameCallback} [frameCallback] - Optional per-frame callback.
@@ -5597,26 +5903,29 @@ var Engine = class _Engine {
     if (frameCallback !== void 0 && typeof frameCallback !== "function") {
       throw new TypeError("Engine.start expects a function callback or undefined.");
     }
-    if (this.#activeLoop) {
+    if (this.#started) {
       return;
     }
-    const loop = (timestampMilliseconds) => this.#renderFrame(timestampMilliseconds, loop);
-    this.#activeLoop = loop;
+    const canvas = this.webglRenderingContext.canvas;
+    this.#started = true;
     this.#frameCallback = frameCallback || null;
-    this.#lastTimeSeconds = ENGINE_STATE_RESET.TIME_SECONDS;
-    this.#startTimeSeconds = ENGINE_STATE_RESET.TIME_SECONDS;
-    this.#scheduleFrame(loop);
+    this.#elapsedSeconds = ENGINE_STATE_RESET.TIME_SECONDS;
+    canvas.addEventListener(WEBGL_CONTEXT_EVENTS.LOST, this.#pause);
+    canvas.addEventListener(WEBGL_CONTEXT_EVENTS.RESTORED, this.#resume);
+    this.#resume();
   }
   /**
-   * Stops the `requestAnimationFrame` loop.
+   * Stops the loop and cancels any pending automatic resume.
    */
   stop() {
-    if (!this.#activeLoop) {
+    if (!this.#started) {
       return;
     }
-    window.cancelAnimationFrame(this.#requestAnimationFrameId);
-    this.#requestAnimationFrameId = ENGINE_STATE_RESET.ANIMATION_FRAME_ID;
-    this.#activeLoop = null;
+    const canvas = this.webglRenderingContext.canvas;
+    canvas.removeEventListener(WEBGL_CONTEXT_EVENTS.LOST, this.#pause);
+    canvas.removeEventListener(WEBGL_CONTEXT_EVENTS.RESTORED, this.#resume);
+    this.#pause();
+    this.#started = false;
     this.#frameCallback = null;
   }
   /**
@@ -5631,15 +5940,21 @@ var Engine = class _Engine {
     this.#camera = camera;
   }
   /**
-   * Schedules a frame only if the loop still owns the engine after rendering.
+   * A native loss may precede the canvas event or occur inside the frame callback.
    *
-   * @param {FrameRequestCallback} loop - Animation callback for this run.
+   * @param {FrameRequestCallback} loop - Callback that owns this frame.
+   * @returns {boolean}                 - Whether this frame may continue.
    * @private
    */
-  #scheduleFrame(loop) {
-    if (this.#activeLoop === loop) {
-      this.#requestAnimationFrameId = window.requestAnimationFrame(loop);
+  #canRunFrame(loop) {
+    if (this.#activeLoop !== loop) {
+      return false;
     }
+    if (!this.#contextWrapper.canRender) {
+      this.#pause();
+      return false;
+    }
+    return true;
   }
   /**
    * @param {number} timestampMilliseconds - `requestAnimationFrame` timestamp in milliseconds.
@@ -5647,25 +5962,33 @@ var Engine = class _Engine {
    * @private
    */
   #renderFrame(timestampMilliseconds, loop) {
-    if (this.#activeLoop !== loop) {
+    if (!this.#canRunFrame(loop)) {
       return;
     }
     const timeSeconds = timestampMilliseconds * ENGINE_TIME.MILLISECONDS_TO_SECONDS;
-    if (this.#startTimeSeconds === ENGINE_STATE_RESET.TIME_SECONDS) {
-      this.#startTimeSeconds = timeSeconds;
-      this.#lastTimeSeconds = timeSeconds;
-    }
-    const engineTimeSeconds = timeSeconds - this.#startTimeSeconds;
-    const deltaTimeSeconds = timeSeconds - this.#lastTimeSeconds;
+    const deltaTimeSeconds = timeSeconds - (this.#lastTimeSeconds ?? timeSeconds);
     this.#lastTimeSeconds = timeSeconds;
-    if (this.#frameCallback) {
-      this.#frameCallback(deltaTimeSeconds, engineTimeSeconds, this);
+    this.#elapsedSeconds += deltaTimeSeconds;
+    try {
+      if (this.#frameCallback) {
+        this.#frameCallback(deltaTimeSeconds, this.#elapsedSeconds, this);
+      }
+      if (this.#canRunFrame(loop)) {
+        this.render();
+      }
+    } catch (error) {
+      if (error instanceof WebGLContextLostError && !this.#contextWrapper.canRender) {
+        this.#pause();
+        return;
+      }
+      if (this.#activeLoop === loop) {
+        this.stop();
+      }
+      throw error;
     }
-    if (this.#activeLoop !== loop) {
-      return;
+    if (this.#canRunFrame(loop)) {
+      this.#requestAnimationFrameId = window.requestAnimationFrame(loop);
     }
-    this.render();
-    this.#scheduleFrame(loop);
   }
 };
 
@@ -13905,7 +14228,8 @@ var MtlTextureCache = class _MtlTextureCache {
     this.#webglContext = webglContext;
   }
   /**
-   * Reuses a live texture or loads a replacement for a disposed entry.
+   * Restores a cached texture in place or replaces a disposed entry.
+   * A request interrupted by context loss can be retried after restoration.
    *
    * @param {string} url                      - Texture URL.
    * @param {Texture2D[]} output              - Receives only newly loaded textures.
@@ -13942,16 +14266,24 @@ var MtlTextureCache = class _MtlTextureCache {
     const cachedTexture = this.#cache.get(cacheKey);
     if (cachedTexture) {
       if (!cachedTexture.isDisposed) {
+        if (!cachedTexture.isLoaded) {
+          throw new WebGLContextLostError();
+        }
         return cachedTexture;
       }
       this.#cache.delete(cacheKey);
     }
+    const state = WebGLContextState.forContext(this.#webglContext);
+    const generation = state.requireGeneration();
     const texture = new Texture2D(this.#webglContext, {
       wrapS: resolvedWrapS,
       wrapT: resolvedWrapT
     });
     try {
       await texture.loadFromUrl(url);
+      if (generation !== state.generation) {
+        throw new WebGLContextLostError();
+      }
     } catch (error) {
       texture.dispose();
       throw error;

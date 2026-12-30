@@ -294,3 +294,148 @@ test("'Geometry' should preserve optional buffers, index types and resource disp
         operations.forEach((operation) => assert.throws(operation, expectedError));
     });
 });
+
+test("'Geometry' should rebuild all attributes and both index buffers from private copies", () => {
+    withFakeBrowserWebGLEnvironment((environment) => {
+        // Arrange
+        const args = GeometryTestFixtures.createRestorationArguments();
+        const [positions, colors, solid, wireframe, uvs, normals] = args;
+
+        const expected = [positions, colors, uvs, normals, solid, wireframe].map(data => data.slice());
+        const fixture  = GeometryTestFixtures.createFixture(environment, Geometry, args);
+        const context  = fixture.renderingContext;
+        const bindings = [];
+
+        // Clear the original input data and recorded calls before testing resource restoration
+        args.forEach(data => data.fill(GeometryTestFixtures.CLEARED_DATA_VALUE));
+        fixture.uploads.length    = GeometryTestFixtures.EMPTY_RECORDS_LENGTH;
+        fixture.attributes.length = GeometryTestFixtures.EMPTY_RECORDS_LENGTH;
+
+        // Act
+        environment.loseContext(context.canvas);
+        environment.restoreContext(context.canvas);
+
+        const uploadsBeforeBind = fixture.uploads.length;
+        fixture.geometry.bind();
+
+        context.bindBuffer = (target, buffer) => bindings.push(buffer);
+        fixture.geometry.bindIndexBuffer(true);
+        fixture.geometry.bindIndexBuffer(false);
+        fixture.geometry.bind();
+        fixture.geometry.dispose();
+
+        const [wireframeBinding, solidBinding] = bindings;
+        const [deletedArray]                   = fixture.deletedArrays;
+        const [, restoredArray]                = fixture.createdArrays;
+        const attributes                       = fixture.attributes.map(([index, size]) => [index, size]);
+
+        // Assert
+        assert.equal(uploadsBeforeBind, GeometryTestFixtures.EXPECTED_UPLOAD_COUNT_BEFORE_BIND);
+        assert.equal(fixture.createdArrays.length, GeometryTestFixtures.EXPECTED_ARRAY_COUNT_AFTER_RESTORATION);
+
+        assert.deepEqual(fixture.uploads.map(upload => upload.data), expected);
+        assert.deepEqual(attributes, GeometryTestFixtures.EXPECTED_RESTORED_ATTRIBUTES);
+
+        assert.equal(wireframeBinding, fixture.createdBuffers.at(GeometryTestFixtures.WIREFRAME_BUFFER_OFFSET));
+        assert.equal(solidBinding, fixture.createdBuffers.at(GeometryTestFixtures.SOLID_BUFFER_OFFSET));
+
+        assert.deepEqual(fixture.deletedBuffers, fixture.createdBuffers.slice(expected.length));
+        assert.equal(deletedArray, restoredArray);
+    });
+});
+
+test("'Geometry' should release a partial upload and allow a fresh attempt", () => {
+    withFakeBrowserWebGLEnvironment((environment) => {
+        // Arrange
+        const args     = GeometryValidationTestFixtures.createArguments();
+        const fixture  = GeometryTestFixtures.createFixture(environment, Geometry, args);
+        const context  = fixture.renderingContext;
+        const upload   = context.bufferData;
+        const failure  = new Error('Index upload failed');
+
+        // Simulate context loss and restoration before rebuilding GPU resources
+        environment.loseContext(context.canvas);
+        environment.restoreContext(context.canvas);
+
+        // Clear recorded allocations before testing resource restoration.
+        fixture.createdBuffers.length = GeometryTestFixtures.EMPTY_RECORDS_LENGTH;
+        fixture.createdArrays.length  = GeometryTestFixtures.EMPTY_RECORDS_LENGTH;
+
+        context.bufferData = (target, data, usage) => {
+            if (target === context.ELEMENT_ARRAY_BUFFER) {
+                throw failure;
+            }
+
+            upload(target, data, usage);
+        };
+
+        // Act & Assert
+        assert.throws(() => fixture.geometry.bindIndexBuffer(true), failure);
+        assert.equal(fixture.deletedBuffers.length, GeometryTestFixtures.EXPECTED_DELETED_BUFFER_COUNT);
+
+        assert.equal(
+            fixture.deletedBuffers[GeometryTestFixtures.SECOND_BUFFER_INDEX],
+            fixture.createdBuffers[GeometryTestFixtures.SECOND_BUFFER_INDEX]
+        );
+
+        assert.equal(
+            fixture.deletedArrays[GeometryTestFixtures.FIRST_ARRAY_INDEX],
+            fixture.createdArrays[GeometryTestFixtures.FIRST_ARRAY_INDEX]
+        );
+
+        context.bufferData = upload;
+        fixture.geometry.bindIndexBuffer(false);
+
+        assert.equal(fixture.createdArrays.length, GeometryTestFixtures.EXPECTED_CREATED_ARRAY_COUNT);
+        assert.equal(fixture.uploads.at(GeometryTestFixtures.LAST_UPLOAD_OFFSET).data instanceof Uint16Array, true);
+    });
+});
+
+test("'Geometry' should never rebuild disposed resources after a loss", () => {
+    withFakeBrowserWebGLEnvironment((environment) => {
+        // Arrange
+        const args    = GeometryValidationTestFixtures.createArguments();
+        const fixture = GeometryTestFixtures.createFixture(environment, Geometry, args);
+        const canvas  = fixture.renderingContext.canvas;
+
+        // Act & Assert
+        environment.loseContext(canvas);
+        assert.throws(() => fixture.geometry.bind(), /context is lost/);
+        fixture.geometry.dispose();
+
+        environment.restoreContext(canvas);
+        assert.throws(() => fixture.geometry.bind(), /disposed/);
+
+        assert.equal(fixture.createdArrays.length, GeometryTestFixtures.EXPECTED_ARRAY_COUNT_AFTER_DISPOSAL);
+        assert.deepEqual(fixture.deletedArrays, []);
+        assert.deepEqual(fixture.deletedBuffers, []);
+    });
+});
+
+test("'Geometry' should discard restored buffers when WebGL reports missing storage", () => {
+    withFakeBrowserWebGLEnvironment((environment) => {
+        // Arrange
+        const args    = GeometryValidationTestFixtures.createArguments();
+        const fixture = GeometryTestFixtures.createFixture(environment, Geometry, args);
+        const context = fixture.renderingContext;
+        context.getBufferParameter = () => GeometryTestFixtures.MISSING_BUFFER_SIZE;
+
+        // Simulate context loss and restoration before testing buffer storage allocation failure
+        environment.loseContext(context.canvas);
+        environment.restoreContext(context.canvas);
+
+        // Act & Assert
+        assert.throws(() => fixture.geometry.bind(), /restore WebGL buffer storage/);
+        assert.equal(fixture.deletedBuffers.length, GeometryTestFixtures.EXPECTED_DELETED_BUFFER_COUNT_ON_STORAGE_FAILURE);
+
+        assert.equal(
+            fixture.deletedBuffers[GeometryTestFixtures.FIRST_BUFFER_INDEX],
+            fixture.createdBuffers.at(GeometryTestFixtures.LAST_ALLOCATION_OFFSET)
+        );
+
+        assert.equal(
+            fixture.deletedArrays[GeometryTestFixtures.FIRST_ARRAY_INDEX],
+            fixture.createdArrays.at(GeometryTestFixtures.LAST_ALLOCATION_OFFSET)
+        );
+    });
+});

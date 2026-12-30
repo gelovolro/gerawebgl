@@ -22,3 +22,9 @@ export const WEBGL_CONTEXT_COLOR_LIMITS = Object.freeze({
 
 // Initial clear color, used before 'WebGLContext.setDefaultClearColor' is called
 export const WEBGL_CONTEXT_DEFAULT_CLEAR_COLOR = Object.freeze([0.0, 0.0, 0.0, 1.0]);
+
+// Canvas events for the WebGL context lifecycle
+export const WEBGL_CONTEXT_EVENTS = Object.freeze({
+    LOST     : 'webglcontextlost',
+    RESTORED : 'webglcontextrestored'
+});

@@ -1,13 +1,15 @@
-import { WebGLContext }        from '../webgl-context.js';
-import { Renderer }            from '../render/renderer.js';
-import { Scene }               from '../scene/scene.js';
-import { Camera }              from '../scene/camera.js';
-import { PerspectiveCamera }   from '../scene/perspective-camera.js';
-import { Mesh }                from '../scene/mesh.js';
-import { BoxGeometry }         from '../geometry/box-geometry.js';
-import { Material }            from '../material/material.js';
-import { VertexColorMaterial } from '../material/vertex-color-material.js';
-import * as EngineConstants    from '../constants/engine.js';
+import { WebGLContext }          from '../webgl-context.js';
+import { Renderer }              from '../render/renderer.js';
+import { Scene }                 from '../scene/scene.js';
+import { Camera }                from '../scene/camera.js';
+import { PerspectiveCamera }     from '../scene/perspective-camera.js';
+import { Mesh }                  from '../scene/mesh.js';
+import { BoxGeometry }           from '../geometry/box-geometry.js';
+import { Material }              from '../material/material.js';
+import { VertexColorMaterial }   from '../material/vertex-color-material.js';
+import * as EngineConstants      from '../constants/engine.js';
+import { WEBGL_CONTEXT_EVENTS }  from '../constants/webgl-context.js';
+import { WebGLContextLostError } from '../webgl-context-state.js';
 
 /**
  * Options used by the `Engine` constructor and `Engine.create`.
@@ -25,7 +27,7 @@ import * as EngineConstants    from '../constants/engine.js';
  *
  * @callback EngineFrameCallback
  * @param {number} deltaTimeSeconds - Time passed since previous frame, in seconds.
- * @param {number} timeSeconds      - Time since engine start, in seconds.
+ * @param {number} timeSeconds      - Elapsed animation time in seconds, excluding context loss.
  * @param {Engine} engine           - Current engine instance.
  */
 
@@ -89,12 +91,51 @@ export class Engine {
     #fitToWindow;
 
     /**
-     * Each start creates a distinct animation callback that identifies the active loop.
+     * Records the request to run, including time spent waiting for context restoration.
+     *
+     * @type {boolean}
+     * @private
+     */
+    #started = false;
+
+    /**
+     * Identifies the current animation loop. Pausing invalidates even a queued callback.
      *
      * @type {FrameRequestCallback | null}
      * @private
      */
     #activeLoop = null;
+
+    /**
+     * Suspend scheduling without discarding the callback or elapsed animation time.
+     *
+     * @private
+     */
+    #pause = () => {
+        if (this.#activeLoop) {
+            window.cancelAnimationFrame(this.#requestAnimationFrameId);
+
+            this.#requestAnimationFrameId = EngineConstants.ENGINE_STATE_RESET.ANIMATION_FRAME_ID;
+            this.#activeLoop              = null;
+            this.#lastTimeSeconds         = null;
+        }
+    };
+
+    /**
+     * Schedule a fresh loop only after the shared context has restored its defaults.
+     *
+     * @private
+     */
+    #resume = () => {
+        if (this.#activeLoop || !this.#contextWrapper.canRender) {
+            return;
+        }
+
+        const loop = (timestampMilliseconds) => this.#renderFrame(timestampMilliseconds, loop);
+
+        this.#activeLoop              = loop;
+        this.#requestAnimationFrameId = window.requestAnimationFrame(loop);
+    };
 
     /**
      * Stores the active `requestAnimationFrame` id.
@@ -106,22 +147,20 @@ export class Engine {
     #requestAnimationFrameId = EngineConstants.ENGINE_STATE_RESET.ANIMATION_FRAME_ID;
 
     /**
-     * Timestamp (in seconds) of the previous frame.
-     * Used to compute deltaTimeSeconds.
+     * Previous frame timestamp in seconds, or null before the first frame of a run or resume.
      *
-     * @type {number}
+     * @type {number | null}
      * @private
      */
-    #lastTimeSeconds = EngineConstants.ENGINE_STATE_RESET.TIME_SECONDS;
+    #lastTimeSeconds = null;
 
     /**
-     * Start timestamp (in seconds) of the engine loop.
-     * Used to compute `engineTimeSeconds`.
+     * Animation time accumulated only between consecutive active frames.
      *
      * @type {number}
      * @private
      */
-    #startTimeSeconds = EngineConstants.ENGINE_STATE_RESET.TIME_SECONDS;
+    #elapsedSeconds = EngineConstants.ENGINE_STATE_RESET.TIME_SECONDS;
 
     /**
      * Optional per-frame callback invoked by `Engine.start(callback)`.
@@ -267,6 +306,10 @@ export class Engine {
 
     /**
      * Starts the `requestAnimationFrame` loop.
+     * Context loss pauses the loop. A start during loss waits for restoration.
+     *
+     * The first resumed frame has zero delta and retains the previous animation time.
+     * Repeated starts are ignored until stop, including while paused.
      * Restarting inside the frame callback skips the old frame and resets timing for the new loop.
      *
      * @param {EngineFrameCallback} [frameCallback] - Optional per-frame callback.
@@ -276,32 +319,36 @@ export class Engine {
             throw new TypeError('Engine.start expects a function callback or undefined.');
         }
 
-        if (this.#activeLoop) {
+        if (this.#started) {
             return;
         }
 
-        const loop = (timestampMilliseconds) => this.#renderFrame(timestampMilliseconds, loop);
+        const canvas = this.webglRenderingContext.canvas;
 
-        this.#activeLoop       = loop;
-        this.#frameCallback    = frameCallback || null;
-        this.#lastTimeSeconds  = EngineConstants.ENGINE_STATE_RESET.TIME_SECONDS;
-        this.#startTimeSeconds = EngineConstants.ENGINE_STATE_RESET.TIME_SECONDS;
-        this.#scheduleFrame(loop);
+        this.#started        = true;
+        this.#frameCallback  = frameCallback || null;
+        this.#elapsedSeconds = EngineConstants.ENGINE_STATE_RESET.TIME_SECONDS;
+
+        canvas.addEventListener(WEBGL_CONTEXT_EVENTS.LOST, this.#pause);
+        canvas.addEventListener(WEBGL_CONTEXT_EVENTS.RESTORED, this.#resume);
+        this.#resume();
     }
 
     /**
-     * Stops the `requestAnimationFrame` loop.
+     * Stops the loop and cancels any pending automatic resume.
      */
     stop() {
-        if (!this.#activeLoop) {
+        if (!this.#started) {
             return;
         }
 
-        window.cancelAnimationFrame(this.#requestAnimationFrameId);
+        const canvas = this.webglRenderingContext.canvas;
+        canvas.removeEventListener(WEBGL_CONTEXT_EVENTS.LOST, this.#pause);
+        canvas.removeEventListener(WEBGL_CONTEXT_EVENTS.RESTORED, this.#resume);
+        this.#pause();
 
-        this.#requestAnimationFrameId = EngineConstants.ENGINE_STATE_RESET.ANIMATION_FRAME_ID;
-        this.#activeLoop              = null;
-        this.#frameCallback           = null;
+        this.#started       = false;
+        this.#frameCallback = null;
     }
 
     /**
@@ -318,15 +365,23 @@ export class Engine {
     }
 
     /**
-     * Schedules a frame only if the loop still owns the engine after rendering.
+     * A native loss may precede the canvas event or occur inside the frame callback.
      *
-     * @param {FrameRequestCallback} loop - Animation callback for this run.
+     * @param {FrameRequestCallback} loop - Callback that owns this frame.
+     * @returns {boolean}                 - Whether this frame may continue.
      * @private
      */
-    #scheduleFrame(loop) {
-        if (this.#activeLoop === loop) {
-            this.#requestAnimationFrameId = window.requestAnimationFrame(loop);
+    #canRunFrame(loop) {
+        if (this.#activeLoop !== loop) {
+            return false;
         }
+
+        if (!this.#contextWrapper.canRender) {
+            this.#pause();
+            return false;
+        }
+
+        return true;
     }
 
     /**
@@ -335,30 +390,41 @@ export class Engine {
      * @private
      */
     #renderFrame(timestampMilliseconds, loop) {
-        if (this.#activeLoop !== loop) {
+        if (!this.#canRunFrame(loop)) {
             return;
         }
 
-        const timeSeconds = timestampMilliseconds * EngineConstants.ENGINE_TIME.MILLISECONDS_TO_SECONDS;
+        const timeSeconds      = timestampMilliseconds * EngineConstants.ENGINE_TIME.MILLISECONDS_TO_SECONDS;
+        const deltaTimeSeconds = timeSeconds - (this.#lastTimeSeconds ?? timeSeconds);
 
-        if (this.#startTimeSeconds === EngineConstants.ENGINE_STATE_RESET.TIME_SECONDS) {
-            this.#startTimeSeconds = timeSeconds;
-            this.#lastTimeSeconds  = timeSeconds;
+        this.#lastTimeSeconds = timeSeconds;
+        this.#elapsedSeconds += deltaTimeSeconds;
+
+        try {
+            if (this.#frameCallback) {
+                this.#frameCallback(deltaTimeSeconds, this.#elapsedSeconds, this);
+            }
+
+            if (this.#canRunFrame(loop)) {
+                this.render();
+            }
+        } catch (error) {
+            // A callback can encounter native loss before the canvas event arrives
+            if (error instanceof WebGLContextLostError && !this.#contextWrapper.canRender) {
+                this.#pause();
+                return;
+            }
+
+            // A failed rebuild must not retry indefinitely or stop a replacement loop
+            if (this.#activeLoop === loop) {
+                this.stop();
+            }
+
+            throw error;
         }
 
-        const engineTimeSeconds = timeSeconds - this.#startTimeSeconds;
-        const deltaTimeSeconds  = timeSeconds - this.#lastTimeSeconds;
-        this.#lastTimeSeconds   = timeSeconds;
-
-        if (this.#frameCallback) {
-            this.#frameCallback(deltaTimeSeconds, engineTimeSeconds, this);
+        if (this.#canRunFrame(loop)) {
+            this.#requestAnimationFrameId = window.requestAnimationFrame(loop);
         }
-
-        if (this.#activeLoop !== loop) {
-            return;
-        }
-
-        this.render();
-        this.#scheduleFrame(loop);
     }
 }

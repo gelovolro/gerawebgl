@@ -1,3 +1,4 @@
+import { WebGLContextState }                 from '../webgl-context-state.js';
 import { ECMASCRIPT_TYPEOF_RESULTS }         from '../constants/ecmascript-types.js';
 import { MATH_LAYOUT }                       from '../constants/math.js';
 import { SHADER_PROGRAM_EXCEPTION_MESSAGES } from '../exception-messages/shader-program.js';
@@ -17,6 +18,38 @@ export class ShaderProgram {
      * @private
      */
     #webglRenderingContext;
+
+    /**
+     * Shared lifecycle state of the underlying WebGL rendering context.
+     *
+     * @type {WebGLContextState}
+     * @private
+     */
+    #state;
+
+    /**
+     * Context generation associated with the currently linked shader program.
+     *
+     * @type {object}
+     * @private
+     */
+    #generation;
+
+    /**
+     * Original vertex shader source code retained for program restoration.
+     *
+     * @type {string | null}
+     * @private
+     */
+    #vertexSource;
+
+    /**
+     * Original fragment shader source code retained for program restoration.
+     *
+     * @type {string | null}
+     * @private
+     */
+    #fragmentSource;
 
     /**
      * Linked WebGL program instance.
@@ -50,18 +83,24 @@ export class ShaderProgram {
      */
     constructor(webglRenderingContext, vertexSource, fragmentSource) {
         ShaderProgram.#assertConstructorArguments(webglRenderingContext, vertexSource, fragmentSource);
+
         this.#webglRenderingContext = webglRenderingContext;
         this.#uniformLocations      = new Map();
-        this.#program               = this.#createProgram(vertexSource, fragmentSource);
+        this.#state                 = WebGLContextState.forContext(webglRenderingContext);
+        this.#vertexSource          = vertexSource;
+        this.#fragmentSource        = fragmentSource;
+
+        this.#ensureProgram();
     }
 
     /**
-     * Returns the underlying WebGL program object.
+     * Returns the current program. Reacquire raw handles and locations after context restoration.
      *
      * @returns {WebGLProgram}
      */
     get program() {
         this.#assertNotDisposed();
+        this.#ensureProgram();
         return this.#program;
     }
 
@@ -69,8 +108,7 @@ export class ShaderProgram {
      * Makes this program active for subsequent draw calls.
      */
     use() {
-        this.#assertNotDisposed();
-        this.#webglRenderingContext.useProgram(this.#program);
+        this.#webglRenderingContext.useProgram(this.program);
     }
 
     /**
@@ -87,7 +125,7 @@ export class ShaderProgram {
             throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.ATTRIBUTE_NAME_TYPE);
         }
 
-        const location = this.#webglRenderingContext.getAttribLocation(this.#program, name);
+        const location = this.#webglRenderingContext.getAttribLocation(this.program, name);
 
         if (location === ShaderProgramConstants.SHADER_PROGRAM_LIMITS.ATTRIBUTE_LOCATION_NOT_FOUND) {
             throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.ATTRIBUTE_NOT_FOUND(name));
@@ -164,7 +202,9 @@ export class ShaderProgram {
             throw new TypeError(SHADER_PROGRAM_EXCEPTION_MESSAGES.TEXTURE_UNIT_INDEX);
         }
 
+        this.#state.requireGeneration();
         texture.bind(textureUnitIndex);
+
         const location = this.#getUniformLocation(name);
         this.#webglRenderingContext.uniform1i(location, textureUnitIndex);
     }
@@ -258,10 +298,16 @@ export class ShaderProgram {
             return;
         }
 
-        this.#webglRenderingContext.deleteProgram(this.#program);
+        if (this.#generation === this.#state.generation) {
+            this.#webglRenderingContext.deleteProgram(this.#program);
+        }
+
         this.#uniformLocations.clear();
-        this.#program    = null;
-        this.#isDisposed = true;
+
+        this.#vertexSource   = null;
+        this.#fragmentSource = null;
+        this.#program        = null;
+        this.#isDisposed     = true;
     }
 
     /**
@@ -337,6 +383,7 @@ export class ShaderProgram {
      */
     #getUniformLocation(name) {
         this.#assertNotDisposed();
+        this.#ensureProgram();
 
         if (this.#uniformLocations.has(name)) {
             return this.#uniformLocations.get(name);
@@ -350,6 +397,25 @@ export class ShaderProgram {
 
         this.#uniformLocations.set(name, location);
         return location;
+    }
+
+    /**
+     * Publish a linked program and discard cached locations only after a successful rebuild.
+     *
+     * @private
+     */
+    #ensureProgram() {
+        const generation = this.#state.requireGeneration();
+
+        if (this.#generation === generation) {
+            return;
+        }
+
+        const program = this.#createProgram(this.#vertexSource, this.#fragmentSource);
+        this.#uniformLocations.clear();
+
+        this.#program    = program;
+        this.#generation = generation;
     }
 
     /**
@@ -389,6 +455,7 @@ export class ShaderProgram {
         const program = context.createProgram();
 
         if (!program) {
+            this.#state.requireGeneration();
             throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.PROGRAM_CREATION);
         }
 
@@ -398,10 +465,13 @@ export class ShaderProgram {
             context.linkProgram(program);
 
             if (!context.getProgramParameter(program, context.LINK_STATUS)) {
+                this.#state.requireGeneration();
+
                 const infoLog = context.getProgramInfoLog(program) || SHADER_PROGRAM_EXCEPTION_MESSAGES.UNKNOWN_LINK_ERROR;
                 throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.PROGRAM_LINK(infoLog));
             }
 
+            this.#state.requireGeneration();
             return program;
         } catch (error) {
             context.deleteProgram(program);
@@ -422,6 +492,7 @@ export class ShaderProgram {
         const shader  = context.createShader(type);
 
         if (!shader) {
+            this.#state.requireGeneration();
             throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.SHADER_CREATION);
         }
 
@@ -430,6 +501,7 @@ export class ShaderProgram {
             context.compileShader(shader);
 
             if (!context.getShaderParameter(shader, context.COMPILE_STATUS)) {
+                this.#state.requireGeneration();
                 const infoLog = context.getShaderInfoLog(shader) || SHADER_PROGRAM_EXCEPTION_MESSAGES.UNKNOWN_COMPILE_ERROR;
                 throw new Error(SHADER_PROGRAM_EXCEPTION_MESSAGES.SHADER_COMPILE(infoLog));
             }

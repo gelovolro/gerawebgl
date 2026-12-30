@@ -1,3 +1,4 @@
+import { WebGLContextState }         from '../webgl-context-state.js';
 import { MATH_VECTOR3_INDEXES }      from '../constants/math.js';
 import { ECMASCRIPT_TYPEOF_RESULTS } from '../constants/ecmascript-types.js';
 
@@ -32,6 +33,27 @@ import {
  */
 
 /**
+ * Private copies of the input views used for initial upload and recovery.
+ *
+ * @typedef {Object} GeometrySource
+ * @property {Float32Array} positions              - Vertex positions.
+ * @property {Float32Array | null} colors          - Optional vertex colors.
+ * @property {Float32Array | null} uvs             - Optional texture coordinates.
+ * @property {Float32Array | null} normals         - Optional normals.
+ * @property {Uint16Array | Uint32Array} solid     - Solid indices.
+ * @property {Uint16Array | Uint32Array} wireframe - Wireframe indices.
+ */
+
+/**
+ * @typedef {Object} GeometryResources
+ * @property {object} generation            - Context generation that owns these handles.
+ * @property {WebGLVertexArrayObject} array - Vertex attribute bindings.
+ * @property {WebGLBuffer[]} buffers        - All buffers in allocation order.
+ * @property {WebGLBuffer} solid            - Solid index buffer.
+ * @property {WebGLBuffer} wireframe        - Wireframe index buffer.
+ */
+
+/**
  * Geometry represents a set of `vertex buffers + index buffers`, grouped under a VAO.
  */
 export class Geometry {
@@ -45,63 +67,29 @@ export class Geometry {
     #webglContext;
 
     /**
-     * Vertex Array Object (VAO) that stores vertex attribute bindings for this geometry.
+     * Shared lifecycle state of the underlying WebGL rendering context.
      *
-     * @type {WebGLVertexArrayObject}
+     * @type {WebGLContextState}
      * @private
      */
-    #vertexArrayObject;
+    #state;
 
     /**
-     * GPU buffer that stores vertex positions.
+     * Private copies of vertex attributes and indices retained for GPU resource restoration.
      *
-     * @type {WebGLBuffer}
+     * @type {GeometrySource | null}
      * @private
      */
-    #positionBuffer;
+    #source;
 
     /**
-     * Optional GPU buffer, that stores vertex colors.
-     * Used by materials that read `a_color` attribute.
+     * Vertex array object and buffers from the last successful upload.
+     * Replaced on the first bind after context restoration.
      *
-     * @type {WebGLBuffer | null}
+     * @type {GeometryResources | null}
      * @private
      */
-    #colorBuffer;
-
-    /**
-     * Optional GPU buffer that stores texture coordinates.
-     * Used by textured materials, that read `a_uv` attribute.
-     *
-     * @type {WebGLBuffer | null}
-     * @private
-     */
-    #uvBuffer;
-
-    /**
-     * Optional GPU buffer, that stores the vertex normals.
-     * Used by lit materials, that read `a_normal` attribute.
-     *
-     * @type {WebGLBuffer | null}
-     * @private
-     */
-    #normalBuffer;
-
-    /**
-     * Index buffer for solid rendering mode (triangles).
-     *
-     * @type {WebGLBuffer}
-     * @private
-     */
-    #indexBufferSolid;
-
-    /**
-     * Index buffer for wireframe rendering mode (lines).
-     *
-     * @type {WebGLBuffer}
-     * @private
-     */
-    #indexBufferWireframe;
+    #resources = null;
 
     /**
      * Number of indices in the solid index buffer.
@@ -239,20 +227,24 @@ export class Geometry {
         this.#wireframeIndexCount         = indicesWireframe.length;
         this.#solidIndexComponentType     = Geometry.#resolveIndexComponentType(webglContext, indicesSolid);
         this.#wireframeIndexComponentType = Geometry.#resolveIndexComponentType(webglContext, indicesWireframe);
-        this.#vertexArrayObject           = this.#createVertexArrayObject();
-        this.#positionBuffer              = this.#createStaticArrayBuffer(positions);
-        this.#colorBuffer                 = colors ? this.#createStaticArrayBuffer(colors) : null;
-        this.#uvBuffer                    = uvs ? this.#createStaticArrayBuffer(uvs) : null;
-        this.#normalBuffer                = normals ? this.#createStaticArrayBuffer(normals) : null;
-        this.#indexBufferSolid            = this.#createIndexBuffer(indicesSolid);
-        this.#indexBufferWireframe        = this.#createIndexBuffer(indicesWireframe);
+        this.#state                       = WebGLContextState.forContext(webglContext);
         this.#boundingBoxMin              = new Float32Array(GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT);
         this.#boundingBoxMax              = new Float32Array(GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT);
         this.#solidPrimitive              = solidPrimitive;
         this.#wireframePrimitive          = wireframePrimitive;
 
         Geometry.#writeBoundingBox(positions, this.#boundingBoxMin, this.#boundingBoxMax);
-        this.#configureVertexArray();
+
+        this.#source = {
+            positions : positions.slice(),
+            colors    : colors ? colors.slice() : null,
+            uvs       : uvs ? uvs.slice() : null,
+            normals   : normals ? normals.slice() : null,
+            solid     : indicesSolid.slice(),
+            wireframe : indicesWireframe.slice()
+        };
+
+        this.#ensureResources();
     }
 
     /**
@@ -260,7 +252,8 @@ export class Geometry {
      */
     bind() {
         this.#assertNotDisposed();
-        this.#webglContext.bindVertexArray(this.#vertexArrayObject);
+        this.#ensureResources();
+        this.#webglContext.bindVertexArray(this.#resources.array);
     }
 
     /**
@@ -270,7 +263,9 @@ export class Geometry {
      */
     bindIndexBuffer(wireframe) {
         this.#assertNotDisposed();
-        const buffer = wireframe ? this.#indexBufferWireframe : this.#indexBufferSolid;
+        this.#ensureResources();
+
+        const buffer = wireframe ? this.#resources.wireframe : this.#resources.solid;
         this.#webglContext.bindBuffer(this.#webglContext.ELEMENT_ARRAY_BUFFER, buffer);
     }
 
@@ -337,81 +332,100 @@ export class Geometry {
             return;
         }
 
-        const webglContext = this.#webglContext;
-        webglContext.deleteBuffer(this.#positionBuffer);
-
-        if (this.#colorBuffer) {
-            webglContext.deleteBuffer(this.#colorBuffer);
-            this.#colorBuffer = null;
+        if (this.#resources.generation === this.#state.generation) {
+            this.#deleteResources(this.#resources.array, this.#resources.buffers);
         }
 
-        if (this.#uvBuffer) {
-            webglContext.deleteBuffer(this.#uvBuffer);
-            this.#uvBuffer = null;
-        }
-
-        if (this.#normalBuffer) {
-            webglContext.deleteBuffer(this.#normalBuffer);
-            this.#normalBuffer = null;
-        }
-
-        webglContext.deleteBuffer(this.#indexBufferSolid);
-        webglContext.deleteBuffer(this.#indexBufferWireframe);
-        webglContext.deleteVertexArray(this.#vertexArrayObject);
+        this.#resources  = null;
+        this.#source     = null;
         this.#isDisposed = true;
     }
 
     /**
-     * Creates a vertex array object (VAO).
+     * Build a complete VAO before replacing the handles from the previous generation.
      *
-     * @returns {WebGLVertexArrayObject}
      * @private
      */
-    #createVertexArrayObject() {
-        const vao = this.#webglContext.createVertexArray();
+    #ensureResources() {
+        const generation = this.#state.requireGeneration();
 
-        if (!vao) {
+        if (this.#resources && this.#resources.generation === generation) {
+            return;
+        }
+
+        const buffers = [];
+        const context = this.#webglContext;
+        const source  = this.#source;
+        const array   = context.createVertexArray();
+
+        if (!array) {
+            this.#state.requireGeneration();
             throw new Error('Failed to create vertex array object (VAO).');
         }
 
-        return vao;
+        try {
+            context.bindVertexArray(array);
+            this.#configureAttributes(buffers);
+
+            const solid     = this.#uploadBuffer(buffers, context.ELEMENT_ARRAY_BUFFER, source.solid);
+            const wireframe = this.#uploadBuffer(buffers, context.ELEMENT_ARRAY_BUFFER, source.wireframe);
+            context.bindBuffer(context.ELEMENT_ARRAY_BUFFER, solid);
+            context.bindVertexArray(null);
+            this.#state.requireGeneration();
+            this.#resources = { generation, array, buffers, solid, wireframe };
+        } catch (error) {
+            this.#deleteResources(array, buffers);
+            throw error;
+        }
     }
 
     /**
-     * Creates a static `ARRAY_BUFFER` and uploads the given data.
-     *
-     * @param {Float32Array} data - Vertex attribute data stored as a flat array of numeric components.
-     * @returns {WebGLBuffer}
+     * @param {WebGLVertexArrayObject} array - Vertex array being released.
+     * @param {WebGLBuffer[]} buffers        - Buffers allocated so far.
      * @private
      */
-    #createStaticArrayBuffer(data) {
-        const buffer = this.#webglContext.createBuffer();
-
-        if (!buffer) {
-            throw new Error('Failed to create ARRAY_BUFFER.');
+    #deleteResources(array, buffers) {
+        for (const buffer of buffers) {
+            this.#webglContext.deleteBuffer(buffer);
         }
 
-        this.#webglContext.bindBuffer(this.#webglContext.ARRAY_BUFFER, buffer);
-        this.#webglContext.bufferData(this.#webglContext.ARRAY_BUFFER, data, this.#webglContext.STATIC_DRAW);
-        return buffer;
+        this.#webglContext.deleteVertexArray(array);
     }
 
     /**
-     * Creates an `ELEMENT_ARRAY_BUFFER` and uploads the given index data.
+     * Register each allocation before uploading so a failed upload can be rolled back.
      *
-     * @param {Uint16Array | Uint32Array} indices - Index data referencing vertices in the associated vertex buffers.
-     * @returns {WebGLBuffer}
+     * @param {WebGLBuffer[]} buffers                         - Allocations for the current VAO.
+     * @param {number} target                                 - Array or element buffer target.
+     * @param {Float32Array | Uint16Array | Uint32Array} data - Stored data for this buffer.
+     * @returns {WebGLBuffer}                                 - Uploaded buffer.
      * @private
      */
-    #createIndexBuffer(indices) {
-        const buffer = this.#webglContext.createBuffer();
+    #uploadBuffer(buffers, target, data) {
+        const context = this.#webglContext;
+        const buffer  = context.createBuffer();
 
         if (!buffer) {
+            this.#state.requireGeneration();
+
+            if (target === context.ARRAY_BUFFER) {
+                throw new Error('Failed to create ARRAY_BUFFER.');
+            }
+
             throw new Error('Failed to create ELEMENT_ARRAY_BUFFER.');
         }
 
-        this.#webglContext.bindBuffer(this.#webglContext.ELEMENT_ARRAY_BUFFER, buffer);
-        this.#webglContext.bufferData(this.#webglContext.ELEMENT_ARRAY_BUFFER, indices, this.#webglContext.STATIC_DRAW);
+        buffers.push(buffer);
+        context.bindBuffer(target, buffer);
+        context.bufferData(target, data, context.STATIC_DRAW);
+
+        // A failed WebGL allocation can leave an empty buffer without throwing.
+        // Query the size only on recovery, never on a normal frame.
+        if (this.#resources && context.getBufferParameter(target, context.BUFFER_SIZE) !== data.byteLength) {
+            this.#state.requireGeneration();
+            throw new Error('Failed to restore WebGL buffer storage.');
+        }
+
         return buffer;
     }
 
@@ -624,59 +638,60 @@ export class Geometry {
     }
 
     /**
-     * Configures the VAO with position (and optional color/uv) attribute pointers.
-     *
+     * @param {WebGLBuffer[]} buffers - Allocations for the current VAO.
      * @private
      */
-    #configureVertexArray() {
-        const webglContext = this.#webglContext;
-        webglContext.bindVertexArray(this.#vertexArrayObject);
+    #configureAttributes(buffers) {
+        const source = this.#source;
 
         this.#configureAttribute(
-            this.#positionBuffer,
+            buffers,
+            source.positions,
             GEOMETRY_BUFFER_LAYOUT.POSITION_ATTRIBUTE_LOCATION,
             GEOMETRY_LAYOUT.POSITION_COMPONENT_COUNT
         );
 
-        if (this.#colorBuffer) {
+        if (source.colors) {
             this.#configureAttribute(
-                this.#colorBuffer,
+                buffers,
+                source.colors,
                 GEOMETRY_BUFFER_LAYOUT.COLOR_ATTRIBUTE_LOCATION,
                 GEOMETRY_LAYOUT.COLOR_COMPONENT_COUNT
             );
         }
 
-        if (this.#uvBuffer) {
+        if (source.uvs) {
             this.#configureAttribute(
-                this.#uvBuffer,
+                buffers,
+                source.uvs,
                 GEOMETRY_BUFFER_LAYOUT.UV_ATTRIBUTE_LOCATION,
                 GEOMETRY_LAYOUT.UV_COMPONENT_COUNT
             );
         }
 
-        if (this.#normalBuffer) {
+        if (source.normals) {
             this.#configureAttribute(
-                this.#normalBuffer,
+                buffers,
+                source.normals,
                 GEOMETRY_BUFFER_LAYOUT.NORMAL_ATTRIBUTE_LOCATION,
                 GEOMETRY_LAYOUT.NORMAL_COMPONENT_COUNT
             );
         }
-
-        webglContext.bindBuffer(webglContext.ELEMENT_ARRAY_BUFFER, this.#indexBufferSolid);
-        webglContext.bindVertexArray(null);
     }
 
     /**
      * Connects one vertex buffer to its attribute location in the current VAO.
      *
-     * @param {WebGLBuffer} buffer    - Attribute buffer.
+     * @param {WebGLBuffer[]} buffers - Allocations for the current VAO.
+     * @param {Float32Array} data     - Vertex attribute data.
      * @param {number} location       - Shader attribute location.
      * @param {number} componentCount - Components per vertex.
      * @private
      */
-    #configureAttribute(buffer, location, componentCount) {
+    #configureAttribute(buffers, data, location, componentCount) {
         const webglContext = this.#webglContext;
-        webglContext.bindBuffer(webglContext.ARRAY_BUFFER, buffer);
+        this.#uploadBuffer(buffers, webglContext.ARRAY_BUFFER, data);
+
         webglContext.enableVertexAttribArray(location);
         webglContext.vertexAttribPointer(
             location,

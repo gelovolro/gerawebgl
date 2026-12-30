@@ -15,6 +15,9 @@ import { Texture2DTestFixtures }           from './texture2d-test-fixtures.mjs';
 import { withFakeBrowserWebGLEnvironment } from './fake-browser-webgl-environment.mjs';
 
 export class MaterialTestFixtures {
+    // Offset of the most recent uniform upload
+    static LAST_UNIFORM_UPLOAD_OFFSET = -1;
+
     // Shared render inputs reuse the existing shader fixture values
     static MATRIX          = ShaderProgramTestFixtures.MATRIX4;
     static CAMERA_POSITION = ShaderProgramTestFixtures.VECTOR3;

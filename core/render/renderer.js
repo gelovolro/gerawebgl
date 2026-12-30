@@ -6,6 +6,7 @@ import { Object3D }                   from '../scene/object3d.js';
 import { Mesh }                       from '../scene/mesh.js';
 import { Scene }                      from '../scene/scene.js';
 import { Camera }                     from '../scene/camera.js';
+import { WebGLContextLostError }      from '../webgl-context-state.js';
 import { WebGLContext }               from '../webgl-context.js';
 import { DirectionalLightMaterial }   from '../material/directional-light-material.js';
 import { DirectionalLight }           from '../light/directional-light.js';
@@ -175,6 +176,10 @@ export class Renderer {
             throw new TypeError('`Renderer.render` expects a `Camera` derived-instance.');
         }
 
+        if (!this.#contextWrapper.canRender) {
+            return;
+        }
+
         const renderingContext = this.#webglRenderingContext;
         this.#contextWrapper.resizeToDisplaySize(resizeOptions);
         this.#contextWrapper.clear();
@@ -200,7 +205,14 @@ export class Renderer {
 
         scene.updateWorldMatrix({ parentWorldMatrix: null });
         this.#findActiveLights(scene);
-        scene.traverse(this.#traverseCallback);
+
+        try {
+            scene.traverse(this.#traverseCallback);
+        } catch (error) {
+            if (!(error instanceof WebGLContextLostError)) {
+                throw error;
+            }
+        }
     }
 
     /**
@@ -230,6 +242,7 @@ export class Renderer {
         const geometry         = mesh.geometry;
         const material         = mesh.material;
         const worldMatrix      = mesh.worldMatrix;
+
         Matrix4.multiplyTo(
             this.#finalMatrix,
             this.#frameViewProjectionMatrix,
@@ -248,6 +261,7 @@ export class Renderer {
         }
 
         material.use();
+
         const materialOpacity = material.opacity;
         const isTransparent   = materialOpacity < RendererConstants.RENDERER_OPACITY.OPAQUE_THRESHOLD;
 
@@ -281,12 +295,17 @@ export class Renderer {
         }
 
         geometry.bind();
+
         const isWireframeEnabled = material.isWireframeEnabled();
         geometry.bindIndexBuffer(isWireframeEnabled);
 
         const primitive  = geometry.getPrimitive(isWireframeEnabled);
         const mode       = resolvePrimitiveMode(renderingContext, primitive);
         const indexCount = geometry.getIndexCount(isWireframeEnabled);
+
+        if (renderingContext.isContextLost()) {
+            return;
+        }
 
         renderingContext.drawElements(
             mode,

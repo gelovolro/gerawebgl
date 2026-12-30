@@ -104,7 +104,7 @@ afterEach(() => {
 });
 
 test("'WebGLContext' constructor should request WebGL2 and initialize the default state", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const expectedDefaults = WebGLContextConstants.WEBGL_CONTEXT_DEFAULTS;
         const expectedColor    = WebGLContextConstants.WEBGL_CONTEXT_DEFAULT_CLEAR_COLOR;
@@ -138,7 +138,7 @@ test("'WebGLContext' constructor should reject values that are not canvas elemen
 });
 
 test("'WebGLContext' constructor should reject an unavailable WebGL2 context", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const canvas = environment.createCanvas();
         canvas.context = null;
@@ -158,7 +158,7 @@ test("'WebGLContext' constructor should reject an unavailable WebGL2 context", (
 });
 
 test("'WebGLContext.resizeToDisplaySize' should reject invalid options without resizing", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const fixture        = WebGLContextTestFixtures.createFixture(environment);
         const expectedWidth  = fixture.canvas.width;
@@ -182,7 +182,7 @@ test("'WebGLContext.resizeToDisplaySize' should reject invalid options without r
 });
 
 test("'WebGLContext.resizeToDisplaySize' should reject a non-boolean 'fitToWindow' option", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const fixture        = WebGLContextTestFixtures.createFixture(environment);
         const expectedWidth  = fixture.canvas.width;
@@ -206,7 +206,7 @@ test("'WebGLContext.resizeToDisplaySize' should reject a non-boolean 'fitToWindo
 });
 
 test("'WebGLContext.resizeToDisplaySize' should use the canvas size when window fitting is not enabled", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const fixture        = WebGLContextTestFixtures.createFixture(environment);
         const expectedWidth  = fixture.canvas.width;
@@ -225,7 +225,7 @@ test("'WebGLContext.resizeToDisplaySize' should use the canvas size when window 
 });
 
 test("'WebGLContext.resizeToDisplaySize' should scale the canvas size and round down to whole pixels", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const fixture        = WebGLContextTestFixtures.createFixture(environment);
         const expectedWidth  = WebGLContextTestFixtures.EXPECTED_SCALED_WIDTH;
@@ -248,7 +248,7 @@ test("'WebGLContext.resizeToDisplaySize' should scale the canvas size and round 
 });
 
 test("'WebGLContext.resizeToDisplaySize' should use the window size when requested", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const fixture        = WebGLContextTestFixtures.createFixture(environment);
         const expectedWidth  = WebGLContextTestFixtures.EXPECTED_WINDOW_BUFFER_WIDTH;
@@ -274,7 +274,7 @@ test("'WebGLContext.resizeToDisplaySize' should use the fallback pixel ratio whe
     const fallbackPixelRatios = [undefined, 0];
 
     fallbackPixelRatios.forEach((pixelRatio) => {
-        withFakeBrowserWebGLEnvironment((environment) => {
+        withFakeBrowserWebGLEnvironment(environment => {
             // Arrange
             const fixture        = WebGLContextTestFixtures.createFixture(environment);
             const expectedWidth  = WebGLContextTestFixtures.DISPLAY_WIDTH;
@@ -298,7 +298,7 @@ test("'WebGLContext.resizeToDisplaySize' should use the fallback pixel ratio whe
 });
 
 test("'WebGLContext.resizeToDisplaySize' should resize when only the width changes", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const fixture        = WebGLContextTestFixtures.createFixture(environment);
         const expectedWidth  = WebGLContextTestFixtures.DISPLAY_WIDTH;
@@ -319,7 +319,7 @@ test("'WebGLContext.resizeToDisplaySize' should resize when only the width chang
 });
 
 test("'WebGLContext.resizeToDisplaySize' should resize when only the height changes", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const fixture        = WebGLContextTestFixtures.createFixture(environment);
         const expectedWidth  = fixture.canvas.width;
@@ -379,7 +379,7 @@ test("'WebGLContext.resizeToDisplaySize' should keep each drawing buffer dimensi
     ];
 
     displaySizes.forEach(([cssWidth, cssHeight, pixelRatio, expectedWidth, expectedHeight]) => {
-        withFakeBrowserWebGLEnvironment((environment) => {
+        withFakeBrowserWebGLEnvironment(environment => {
             // Also arrange
             const fixture        = WebGLContextTestFixtures.createFixture(environment);
             const expectedOrigin = WebGLContextConstants.WEBGL_CONTEXT_VIEWPORT_ORIGIN;
@@ -401,7 +401,7 @@ test("'WebGLContext.resizeToDisplaySize' should keep each drawing buffer dimensi
 });
 
 test("'WebGLContext.resizeToDisplaySize' should leave the viewport unchanged when the drawing buffer already matches", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const fixture        = WebGLContextTestFixtures.createFixture(environment);
         const expectedWidth  = WebGLContextTestFixtures.DISPLAY_WIDTH;
@@ -425,7 +425,7 @@ test("'WebGLContext.resizeToDisplaySize' should leave the viewport unchanged whe
 });
 
 test("'WebGLContext.clear' should clear both buffers without resetting the clear color", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const expectedColor = WebGLContextTestFixtures.UPDATED_CLEAR_COLOR;
         WebGLContext.setDefaultClearColor(...expectedColor);
@@ -443,7 +443,7 @@ test("'WebGLContext.clear' should clear both buffers without resetting the clear
 });
 
 test("'WebGLContext.setDefaultClearColor' should apply a new color only to future contexts", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const initialColor   = WebGLContextConstants.WEBGL_CONTEXT_DEFAULT_CLEAR_COLOR;
         const updatedColor   = WebGLContextTestFixtures.UPDATED_CLEAR_COLOR;
@@ -461,7 +461,7 @@ test("'WebGLContext.setDefaultClearColor' should apply a new color only to futur
 });
 
 test("'WebGLContext.setDefaultClearColor' should accept both component boundaries", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const boundaryColors = [
             [0.0, 1.0, 0.0, 1.0],
@@ -478,7 +478,7 @@ test("'WebGLContext.setDefaultClearColor' should accept both component boundarie
 });
 
 test("'WebGLContext.setDefaultClearColor' should reject non-numeric components and 'NaN' without changing the default", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const invalidValues         = WebGLContextTestFixtures.INVALID_COLOR_TYPE_VALUES;
         const expectedErrorName     = 'TypeError';
@@ -490,7 +490,7 @@ test("'WebGLContext.setDefaultClearColor' should reject non-numeric components a
 });
 
 test("'WebGLContext.setDefaultClearColor' should reject out-of-range components without changing the default", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const invalidValues         = WebGLContextTestFixtures.INVALID_COLOR_RANGE_VALUES;
         const expectedErrorName     = 'RangeError';
@@ -502,7 +502,7 @@ test("'WebGLContext.setDefaultClearColor' should reject out-of-range components 
 });
 
 test("'WebGLContext.setDepthTestEnabled' should disable depth testing only for future contexts", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const initialFixture = WebGLContextTestFixtures.createFixture(environment);
         const expectedColor  = WebGLContextConstants.WEBGL_CONTEXT_DEFAULT_CLEAR_COLOR;
@@ -521,7 +521,7 @@ test("'WebGLContext.setDepthTestEnabled' should disable depth testing only for f
 });
 
 test("'WebGLContext.setDepthTestEnabled' should allow depth testing to be enabled again", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         WebGLContext.setDepthTestEnabled(false);
         const initialFixture = WebGLContextTestFixtures.createFixture(environment);
@@ -539,7 +539,7 @@ test("'WebGLContext.setDepthTestEnabled' should allow depth testing to be enable
 });
 
 test("'WebGLContext.setDepthTestEnabled' should reject non-boolean values without changing the setting", () => {
-    withFakeBrowserWebGLEnvironment((environment) => {
+    withFakeBrowserWebGLEnvironment(environment => {
         // Arrange
         const initialStates = [false, true];
         const invalidValues = WebGLContextTestFixtures.INVALID_BOOLEAN_VALUES;
@@ -562,5 +562,76 @@ test("'WebGLContext.setDepthTestEnabled' should reject non-boolean values withou
                 assert.deepEqual(fixture.depthFuncCalls, expectedDepthFunctions);
             });
         });
+    });
+});
+
+test("'WebGLContext' should restore defaults once per canvas and reactivate existing wrappers", () => {
+    withFakeBrowserWebGLEnvironment(environment => {
+        // Arrange
+        const fixture = WebGLContextTestFixtures.createFixture(environment);
+        const canvas  = fixture.canvas;
+        const context = fixture.renderingContext;
+        const other   = new WebGLContext(canvas);
+        const color   = WebGLContextTestFixtures.UPDATED_CLEAR_COLOR;
+
+        // Context setup is not part of the 'Act' stage
+        WebGLContext.setDefaultClearColor(...color);
+        fixture.enabledCapabilities.length = 0;
+        fixture.depthFuncCalls.length      = 0;
+        fixture.clearColorCalls.length     = 0;
+
+        // Act
+        const event           = environment.loseContext(canvas);
+        const readyDuringLoss = [fixture.webglContext.canRender, other.canRender];
+
+        environment.restoreContext(canvas);
+        environment.restoreContext(canvas);
+
+        // Assert
+        assert.equal(event.defaultPrevented, true);
+        assert.equal(fixture.webglContext.canRender, true);
+        assert.deepEqual(readyDuringLoss, [false, false]);
+        assert.equal(other.canRender, true);
+
+        assert.deepEqual(fixture.enabledCapabilities, [context.DEPTH_TEST]);
+        assert.deepEqual(fixture.depthFuncCalls, [context.LEQUAL]);
+        assert.deepEqual(fixture.clearColorCalls, [color]);
+        assert.deepEqual(fixture.viewportCalls, [[0, 0, canvas.width, canvas.height]]);
+    });
+});
+
+test("'WebGLContext' should wait for native recovery and accept fresh wrappers after each loss", () => {
+    withFakeBrowserWebGLEnvironment(environment => {
+        // Arrange
+        const fixture = WebGLContextTestFixtures.createFixture(environment);
+        const canvas  = fixture.canvas;
+
+        // Act
+        environment.loseContext(canvas);
+
+        // Dispatch a premature restoration event while the native context is still lost
+        canvas.dispatchEvent(new Event('webglcontextrestored'));
+
+        // Capture viewport calls before native recovery
+        const earlyViewports = fixture.viewportCalls.slice();
+        environment.restoreContext(canvas);
+
+        // Create a new wrapper and capture its initial rendering readiness
+        const next    = new WebGLContext(canvas);
+        const isReady = next.canRender;
+
+        // Simulate another loss and restoration cycle for all existing wrappers
+        environment.loseContext(canvas);
+        environment.restoreContext(canvas);
+
+        // Create a fresh wrapper after the second restoration
+        const latest = new WebGLContext(canvas);
+
+        // Assert
+        assert.deepEqual(earlyViewports, []);
+        assert.equal(isReady, true);
+        assert.equal(next.canRender, true);
+        assert.equal(fixture.webglContext.canRender, true);
+        assert.equal(latest.canRender, true);
     });
 });

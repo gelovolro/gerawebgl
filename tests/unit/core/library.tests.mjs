@@ -57,6 +57,9 @@ import { DirectionalLight }         from '../../../core/light/directional-light.
 import { AmbientLight }             from '../../../core/light/ambient-light.js';
 
 class LibraryTestFixtures {
+    // Timestamp for the first frame after native context restoration
+    static RESTORED_FRAME_MS = 1000;
+
     static NAMESPACES = Object.freeze({
         Math: Object.freeze({
             Matrix4,
@@ -177,5 +180,41 @@ test("'GeraWebGL.createEngine' should work both as a namespace method and as a d
         assert.ok(other instanceof Engine);
         assert.equal(other.webglRenderingContext, otherCanvas.context);
         assert.notEqual(other, engine);
+    });
+});
+
+test("'GeraWebGL.createEngine' should resume only the running engine on a shared canvas", () => {
+    BrowserTestFixtures.withFakeBrowserWebGLEnvironment(environment => {
+        // Arrange
+        const calls    = [];
+        const canvas   = environment.createCanvas();
+        const engine   = Library.GeraWebGL.createEngine(canvas);
+        const other    = Library.GeraWebGL.createEngine(canvas);
+        const scene    = engine.scene;
+        const camera   = engine.camera;
+        const renderer = engine.renderer;
+
+        // Start both loops before simulating a shared context loss
+        engine.start((delta, elapsed, owner) => calls.push(owner));
+        other.start(() => calls.push(other));
+
+        // Act
+        environment.loseContext(canvas);
+        other.stop();
+        environment.restoreContext(canvas);
+
+        // Run the resumed frame to verify that only the active engine continues rendering
+        const [first, second, resumed, ...extraRequests] = environment.requestedFrames;
+        environment.runAnimationFrame(resumed, LibraryTestFixtures.RESTORED_FRAME_MS);
+
+        // Assert
+        assert.deepEqual(environment.canceledFrames, [first, second]);
+        assert.deepEqual(extraRequests, []);
+        assert.deepEqual(calls, [engine]);
+
+        assert.equal(engine.scene, scene);
+        assert.equal(engine.camera, camera);
+        assert.equal(engine.renderer, renderer);
+        assert.equal(engine.webglRenderingContext, canvas.context);
     });
 });

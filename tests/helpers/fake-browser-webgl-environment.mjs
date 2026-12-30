@@ -51,6 +51,12 @@ export function withFakeBrowserWebGLEnvironment(callback) {
     let nextAnimationFrameId             = INITIAL_ANIMATION_FRAME_ID;
 
     class FakeWebGL2RenderingContext {
+        lost = false;
+
+        isContextLost() {
+            return this.lost;
+        }
+
         constructor(canvas) {
             this.canvas = canvas;
         }
@@ -119,8 +125,10 @@ export function withFakeBrowserWebGLEnvironment(callback) {
         getUniformLocation(program, name) { return { program, name }; }
     }
 
-    class FakeHTMLCanvasElement {
+    class FakeHTMLCanvasElement extends EventTarget {
         constructor() {
+            super();
+
             this.width        = DEFAULT_CANVAS_WIDTH;
             this.height       = DEFAULT_CANVAS_HEIGHT;
             this.clientWidth  = DEFAULT_CANVAS_WIDTH;
@@ -167,6 +175,19 @@ export function withFakeBrowserWebGLEnvironment(callback) {
         disabledCapabilities,
         blendFuncCalls,
         depthMaskCalls,
+
+        loseContext(canvas) {
+            canvas.context.lost = true;
+
+            const event = new Event('webglcontextlost', { cancelable: true });
+            canvas.dispatchEvent(event);
+            return event;
+        },
+
+        restoreContext(canvas) {
+            canvas.context.lost = false;
+            canvas.dispatchEvent(new Event('webglcontextrestored'));
+        },
 
         createCanvas() { return new FakeHTMLCanvasElement(); },
 

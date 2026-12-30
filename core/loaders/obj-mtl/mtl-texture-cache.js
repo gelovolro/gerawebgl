@@ -1,5 +1,9 @@
 import { ECMASCRIPT_TYPEOF_RESULTS } from '../../constants/ecmascript-types.js';
 import { Texture2D }                 from '../../texture/texture2d.js';
+import {
+    WebGLContextState,
+    WebGLContextLostError
+} from '../../webgl-context-state.js';
 
 /**
  * Error message for invalid WebGL context.
@@ -91,7 +95,8 @@ export class MtlTextureCache {
     }
 
     /**
-     * Reuses a live texture or loads a replacement for a disposed entry.
+     * Restores a cached texture in place or replaces a disposed entry.
+     * A request interrupted by context loss can be retried after restoration.
      *
      * @param {string} url                      - Texture URL.
      * @param {Texture2D[]} output              - Receives only newly loaded textures.
@@ -136,19 +141,30 @@ export class MtlTextureCache {
 
         if (cachedTexture) {
             if (!cachedTexture.isDisposed) {
+                if (!cachedTexture.isLoaded) {
+                    throw new WebGLContextLostError();
+                }
+
                 return cachedTexture;
             }
 
             this.#cache.delete(cacheKey);
         }
 
-        const texture = new Texture2D(this.#webglContext, {
+        const state      = WebGLContextState.forContext(this.#webglContext);
+        const generation = state.requireGeneration();
+        const texture    = new Texture2D(this.#webglContext, {
             wrapS : resolvedWrapS,
             wrapT : resolvedWrapT
         });
 
         try {
             await texture.loadFromUrl(url);
+
+            // The context can change between the upload and this continuation
+            if (generation !== state.generation) {
+                throw new WebGLContextLostError();
+            }
         } catch (error) {
             texture.dispose();
             throw error;

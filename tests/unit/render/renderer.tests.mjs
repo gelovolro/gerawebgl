@@ -488,3 +488,128 @@ test("'Renderer.render' should map point primitive to WebGL point mode", () => {
         assert.equal(actualDrawCall.mode, expectedDrawMode);
     });
 });
+
+test("'Renderer.render' should skip manual frames during native loss and resume drawing after restoration", () => {
+    withFakeBrowserWebGLEnvironment((environment) => {
+        // Arrange
+        const clears      = [];
+        const fixture     = RendererTestFactory.createRendererFixture(environment);
+        const camera      = RendererTestFactory.createCamera();
+        const context     = fixture.renderingContext;
+        const scene       = new Scene();
+        const geometry    = new BoxGeometry(context);
+        const material    = new VertexColorMaterial(context);
+        const mesh        = new Mesh(geometry, material);
+        const clearMask   = context.COLOR_BUFFER_BIT | context.DEPTH_BUFFER_BIT;
+        let uploadedBytes = null;
+
+        // Track the storage size checked when the original geometry is rebuilt
+        context.bufferData         = (target, data) => { uploadedBytes = data.byteLength; };
+        context.getBufferParameter = () => uploadedBytes;
+        context.clear              = (mask) => clears.push(mask);
+        scene.add(mesh);
+
+        // Act
+        context.lost = true;
+
+        // Attempt rendering before and after the context loss event is dispatched
+        fixture.renderer.render(scene, camera);
+        environment.loseContext(context.canvas);
+        fixture.renderer.render(scene, camera);
+
+        // Snapshot both skipped frames before reusing the same renderer and scene
+        const skippedClears = clears.slice();
+        const skippedDraws  = environment.drawCalls.slice();
+
+        // Restore the context and render the original scene using the same renderer
+        environment.restoreContext(context.canvas);
+        fixture.renderer.render(scene, camera);
+
+        // Capture the first draw call and any unexpected additional draws
+        const [draw, ...extraDraws] = environment.drawCalls;
+
+        // Assert
+        assert.deepEqual(skippedClears, []);
+        assert.deepEqual(skippedDraws, []);
+        assert.deepEqual(clears, [clearMask]);
+        assert.equal(draw.count, geometry.getIndexCount(false));
+        assert.deepEqual(extraDraws, []);
+    });
+});
+
+test("'Renderer.render' should skip drawing if the material loses the context", () => {
+    withFakeBrowserWebGLEnvironment((environment) => {
+        // Arrange
+        const fixture  = RendererTestFactory.createRendererFixture(environment);
+        const camera   = RendererTestFactory.createCamera();
+        const context  = fixture.renderingContext;
+        const scene    = new Scene();
+        const material = new VertexColorMaterial(context);
+
+        // Scene setup is not part of the 'Act' stage
+        material.apply = () => context.lost = true;
+        scene.add(new Mesh(new BoxGeometry(context), material));
+
+        // Act
+        fixture.renderer.render(scene, camera);
+
+        // Assert
+        assert.equal(context.lost, true);
+        assert.deepEqual(environment.drawCalls, []);
+    });
+});
+
+test("'Renderer.render' should interrupt traversal when context loss prevents a buffer bind", () => {
+    withFakeBrowserWebGLEnvironment((environment) => {
+        // Arrange
+        const fixture  = RendererTestFactory.createRendererFixture(environment);
+        const camera   = RendererTestFactory.createCamera();
+        const context  = fixture.renderingContext;
+        const scene    = new Scene();
+        const geometry = new BoxGeometry(context);
+        const material = new VertexColorMaterial(context);
+        const second   = new VertexColorMaterial(context);
+        const calls    = [];
+
+        material.apply = () => environment.loseContext(context.canvas);
+        second.use     = () => calls.push(second);
+        scene.add(new Mesh(geometry, material));
+        scene.add(new Mesh(geometry, second));
+
+        // Act
+        fixture.renderer.render(scene, camera);
+
+        // Assert
+        assert.equal(context.lost, true);
+        assert.deepEqual(calls, []);
+        assert.deepEqual(environment.drawCalls, []);
+    });
+});
+
+test("'Renderer.render' should skip the draw if the context is lost after both buffers are bound", () => {
+    withFakeBrowserWebGLEnvironment((environment) => {
+        // Arrange
+        const fixture  = RendererTestFactory.createRendererFixture(environment);
+        const camera   = RendererTestFactory.createCamera();
+        const context  = fixture.renderingContext;
+        const scene    = new Scene();
+        const geometry = new BoxGeometry(context);
+        const material = new VertexColorMaterial(context);
+        const bind     = geometry.bindIndexBuffer.bind(geometry);
+
+        // Simulate context loss immediately after binding the index buffer
+        geometry.bindIndexBuffer = (wireframe) => {
+            bind(wireframe);
+            context.lost = true;
+        };
+
+        scene.add(new Mesh(geometry, material));
+
+        // Act
+        fixture.renderer.render(scene, camera);
+
+        // Assert
+        assert.equal(context.lost, true);
+        assert.deepEqual(environment.drawCalls, []);
+    });
+});

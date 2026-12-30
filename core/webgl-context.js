@@ -1,3 +1,4 @@
+import { WebGLContextState }         from './webgl-context-state.js';
 import * as WebGLContextConstants    from './constants/webgl-context.js';
 import { ECMASCRIPT_TYPEOF_RESULTS } from './constants/ecmascript-types.js';
 
@@ -23,6 +24,14 @@ import { ECMASCRIPT_TYPEOF_RESULTS } from './constants/ecmascript-types.js';
  * - clearing the color and depth buffers
  */
 export class WebGLContext {
+    /**
+     * Shared lifecycle state of the underlying WebGL rendering context.
+     *
+     * @type {WebGLContextState}
+     * @private
+     */
+    #state;
+
     /**
      * Canvas element used by this context.
      * Its drawing buffer dimensions are updated by `resizeToDisplaySize()`.
@@ -63,8 +72,8 @@ export class WebGLContext {
      * Creates a new webgl context, bound to the provided canvas element.
      *
      * @param {HTMLCanvasElement} canvas - Target canvas element used for WebGL rendering.
-     * @throws {TypeError} If the provided value is not an HTMLCanvasElement.
-     * @throws {Error} If WebGL2 is not supported by the browser.
+     * @throws {TypeError}                 If the provided value is not an HTMLCanvasElement.
+     * @throws {Error}                     If WebGL2 is not supported by the browser.
      */
     constructor(canvas) {
         if (!(canvas instanceof HTMLCanvasElement)) {
@@ -72,24 +81,58 @@ export class WebGLContext {
         }
 
         this.#canvas = canvas;
+
         const webglContext = this.#canvas.getContext(WebGLContextConstants.WEBGL_CONTEXT_DEFAULTS.CONTEXT_TYPE);
 
         if (!webglContext) {
             throw new Error('WebGL2 is not supported in this browser.');
         }
 
-        this.#webglContext = webglContext;
-        this.#initializeDefaults();
+        this.#webglContext          = webglContext;
+        this.#state                 = WebGLContextState.forContext(webglContext);
+        this.#state.restoreDefaults = WebGLContext.#restoreDefaults;
+
+        WebGLContext.#initializeDefaults(webglContext);
+    }
+
+    /**
+     * @param {WebGL2RenderingContext} webglContext - Restored context.
+     * @private
+     */
+    static #restoreDefaults(webglContext) {
+        WebGLContext.#initializeDefaults(webglContext);
+        WebGLContext.#updateViewport(webglContext);
+    }
+
+    /**
+     * Existing wrappers become usable once the shared context defaults have been restored.
+     *
+     * @returns {boolean} - Whether the native context is ready for rendering.
+     */
+    get canRender() {
+        return this.#state.generation !== null;
+    }
+
+    /**
+     * @param {WebGL2RenderingContext} webglContext - Context whose drawing buffer sets the viewport.
+     * @private
+     */
+    static #updateViewport(webglContext) {
+        webglContext.viewport(
+            WebGLContextConstants.WEBGL_CONTEXT_VIEWPORT_ORIGIN.X,
+            WebGLContextConstants.WEBGL_CONTEXT_VIEWPORT_ORIGIN.Y,
+            webglContext.canvas.width,
+            webglContext.canvas.height
+        );
     }
 
     /**
      * Initializes default WebGL state for this context instance (depth testing and clear color).
      *
+     * @param {WebGL2RenderingContext} webglContext - Context to initialize.
      * @private
      */
-    #initializeDefaults() {
-        const webglContext = this.#webglContext;
-
+    static #initializeDefaults(webglContext) {
         if (WebGLContext.#ENABLE_DEPTH_TEST) {
             webglContext.enable(webglContext.DEPTH_TEST);
             webglContext.depthFunc(webglContext.LEQUAL);
@@ -135,12 +178,7 @@ export class WebGLContext {
         if (isResized === true) {
             this.#canvas.width  = targetWidth;
             this.#canvas.height = targetHeight;
-            this.#webglContext.viewport(
-                WebGLContextConstants.WEBGL_CONTEXT_VIEWPORT_ORIGIN.X,
-                WebGLContextConstants.WEBGL_CONTEXT_VIEWPORT_ORIGIN.Y,
-                this.#canvas.width,
-                this.#canvas.height
-            );
+            WebGLContext.#updateViewport(this.#webglContext);
         }
 
         return isResized;
@@ -163,8 +201,8 @@ export class WebGLContext {
      * @param {number} green - Green component , from 0 to 1.
      * @param {number} blue  - Blue component  , from 0 to 1.
      * @param {number} alpha - Alpha component , from 0 to 1.
-     * @throws {TypeError}  If any component is not a number.
-     * @throws {RangeError} If any component is outside the [0, 1] range.
+     * @throws {TypeError}     If any component is not a number.
+     * @throws {RangeError}    If any component is outside the [0, 1] range.
      */
     static setDefaultClearColor(red, green, blue, alpha) {
         WebGLContext.#validateColorComponent('red', red);
@@ -178,7 +216,7 @@ export class WebGLContext {
      * Enables or disables depth testing for all future WebGLContext instances.
      *
      * @param {boolean} enabled - Whether depth testing should be enabled.
-     * @throws {TypeError} If the provided value is not a boolean.
+     * @throws {TypeError}        If the provided value is not a boolean.
      */
     static setDepthTestEnabled(enabled) {
         if (typeof enabled !== ECMASCRIPT_TYPEOF_RESULTS.BOOLEAN) {
@@ -193,8 +231,8 @@ export class WebGLContext {
      *
      * @param {string} componentName - Name of the component (for error messages).
      * @param {number} value         - Component value to validate.
-     * @throws {TypeError}  If value is not a number.
-     * @throws {RangeError} If value is outside the [0, 1] range.
+     * @throws {TypeError}             If value is not a number.
+     * @throws {RangeError}            If value is outside the [0, 1] range.
      * @private
      */
     static #validateColorComponent(componentName, value) {

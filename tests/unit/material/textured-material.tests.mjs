@@ -8,20 +8,20 @@ import { MaterialTestFixtures }                 from '../../helpers/material-tes
 test("'TexturedMaterial' should bind the supplied texture and upload its sampler unit", () => {
     MaterialTestFixtures.withEnvironment((fixture) => {
         // Arrange
-        const texture      = MaterialTestFixtures.createTexture(fixture);
-        const expectedUnit = MaterialTestFixtures.TEXTURE_UNIT;
         const context      = fixture.renderingContext;
-        const material     = new TexturedMaterial(context, { texture, textureUnitIndex: expectedUnit });
+        const expectedUnit = MaterialTestFixtures.TEXTURE_UNIT;
+        const texture2D    = MaterialTestFixtures.createTexture(fixture);
+        const material     = new TexturedMaterial(context, { texture: texture2D, textureUnitIndex: expectedUnit });
 
         // Act
         MaterialTestFixtures.clearCalls(fixture);
         MaterialTestFixtures.apply(material);
 
         // Assert
-        assert.equal(material.diffuseTexture, texture);
+        assert.equal(material.diffuseTexture, texture2D);
         assert.deepEqual(fixture.calls.useProgram, [[material.shaderProgram.program]]);
         assert.deepEqual(fixture.calls.activeTexture, [[context.TEXTURE0 + expectedUnit]]);
-        assert.deepEqual(fixture.calls.bindTexture, [[context.TEXTURE_2D, texture.texture]]);
+        assert.deepEqual(fixture.calls.bindTexture, [[context.TEXTURE_2D, texture2D.texture]]);
         assert.equal(MaterialTestFixtures.getUniforms(fixture).get('u_diffuseTexture'), expectedUnit);
     });
 });
@@ -34,21 +34,22 @@ test("'TexturedMaterial' should preserve external texture and program ownership 
         ownershipFlags.forEach((ownsShaderProgram) => {
             MaterialTestFixtures.withEnvironment((fixture) => {
                 // Also arrange
-                const texture                 = MaterialTestFixtures.createTexture(fixture);
-                const material                = new TexturedMaterial(fixture.renderingContext, { texture, ownsTexture, ownsShaderProgram });
-                const program                 = material.shaderProgram;
-                const expectedDeletedTextures = ownsTexture ? [[texture.texture]] : [];
-                const expectedDeletedPrograms = ownsShaderProgram ? [[program.program]] : [];
+                const texture2D               = MaterialTestFixtures.createTexture(fixture);
+                const material                = new TexturedMaterial(fixture.renderingContext, { texture: texture2D, ownsTexture, ownsShaderProgram });
+                const shaderProgram           = material.shaderProgram;
+                const expectedDeletedTextures = ownsTexture ? [[texture2D.texture]] : [];
+                const expectedDeletedPrograms = ownsShaderProgram ? [[shaderProgram.program]] : [];
 
                 // Act
                 material.dispose();
+
                 // Repeated disposal should not delete owned resources again
                 material.dispose();
 
                 // Assert
                 assert.deepEqual(fixture.calls.deleteTexture, expectedDeletedTextures);
                 assert.deepEqual(fixture.calls.deleteProgram, expectedDeletedPrograms);
-                assert.equal(texture.isDisposed, ownsTexture);
+                assert.equal(texture2D.isDisposed, ownsTexture);
             });
         });
     });
@@ -69,12 +70,15 @@ test("'TexturedMaterial' should validate options before creating a program or te
             assert.throws(() => new TexturedMaterial(fixture.renderingContext, options), expectedOptions);
         });
 
+        // Verify that an invalid texture instance is rejected
         assert.throws(() => new TexturedMaterial(fixture.renderingContext, { texture: invalidTexture }), expectedTexture);
 
+        // Verify that invalid texture unit indices are rejected
         invalidUnits.forEach((textureUnitIndex) => {
             assert.throws(() => new TexturedMaterial(fixture.renderingContext, { textureUnitIndex }), expectedUnit);
         });
 
+        // Verify that resource ownership flags accept only boolean values
         MaterialTestConstants.MATERIAL_INVALID_BOOLEANS.forEach((value) => {
             assert.throws(() => new TexturedMaterial(fixture.renderingContext, { ownsTexture: value }), TypeError);
             assert.throws(() => new TexturedMaterial(fixture.renderingContext, { ownsShaderProgram: value }), TypeError);
@@ -157,14 +161,14 @@ test("'TexturedMaterial.setDiffuseTexture' should not delete a texture when assi
         MaterialTestFixtures.withEnvironment((fixture) => {
             // Also arrange
             const material                = new TexturedMaterial(fixture.renderingContext);
-            const texture                 = material.diffuseTexture;
-            const expectedDeletedTextures = ownsTexture ? [[texture.texture]] : [];
+            const texture2D               = material.diffuseTexture;
+            const expectedDeletedTextures = ownsTexture ? [[texture2D.texture]] : [];
             const expectedDisposedState   = false;
 
             // Act & Assert
-            material.setDiffuseTexture(texture, { ownsTexture });
+            material.setDiffuseTexture(texture2D, { ownsTexture });
             MaterialTestFixtures.apply(material);
-            assert.equal(texture.isDisposed, expectedDisposedState);
+            assert.equal(texture2D.isDisposed, expectedDisposedState);
             assert.deepEqual(fixture.calls.deleteTexture, []);
 
             // Act & Assert
