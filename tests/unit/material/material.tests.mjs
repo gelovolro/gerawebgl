@@ -57,11 +57,13 @@ for (const { MaterialClass, ownsProgram, applyLength } of MaterialTestFixtures.c
         MaterialTestFixtures.withEnvironment((fixture) => {
             // Arrange
             const material                = MaterialTestFixtures.createMaterial(fixture, MaterialClass);
-            const program                 = material.shaderProgram;
-            const expectedDeletedPrograms = ownsProgram ? [[program.program]] : [];
+            const shaderProgram           = material.shaderProgram;
+            const expectedDeletedPrograms = ownsProgram ? [[shaderProgram.program]] : [];
             const expectedDeletedTextures = fixture.createdTextures.map((texture) => [texture]);
             const expectedError           = { name: 'Error', message: MATERIAL_EXCEPTION_MESSAGES.INSTANCE_DISPOSED };
-            const operations              = [
+
+            // Collect base material operations that must fail after disposal
+            const operations = [
                 () => material.webglContext,
                 () => material.shaderProgram,
                 () => material.opacity,
@@ -82,17 +84,16 @@ for (const { MaterialClass, ownsProgram, applyLength } of MaterialTestFixtures.c
             assert.deepEqual(fixture.calls.deleteProgram, expectedDeletedPrograms);
             assert.deepEqual(fixture.calls.deleteTexture, expectedDeletedTextures);
 
-            operations.forEach((operation) => {
-                assert.throws(operation, expectedError);
-            });
+            // Verify that every base material operation throws the expected error after disposal
+            operations.forEach((operation) => assert.throws(operation, expectedError));
 
             if (applyLength !== null) {
                 assert.throws(() => MaterialTestFixtures.apply(material), expectedError);
             }
 
             if (!ownsProgram) {
-                assert.doesNotThrow(() => program.use());
-                program.dispose();
+                assert.doesNotThrow(() => shaderProgram.use());
+                shaderProgram.dispose();
             }
         });
     });

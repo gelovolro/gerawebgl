@@ -205,16 +205,17 @@ test("'Engine' getters should return the created engine components", () => {
         const engine = EngineTestFactory.createEngine();
 
         // Act
-        const context               = engine.context;
+        const contextWrapper        = engine.context;
         const webglRenderingContext = engine.webglRenderingContext;
         const renderer              = engine.renderer;
         const scene                 = engine.scene;
         const camera                = engine.camera;
 
         // Assert
-        assert.ok(context instanceof WebGLContext);
+        assert.ok(contextWrapper instanceof WebGLContext);
         assert.ok(webglRenderingContext instanceof WebGL2RenderingContext);
-        assert.equal(webglRenderingContext, context.context);
+        assert.equal(webglRenderingContext, contextWrapper.context);
+
         assert.ok(renderer instanceof Renderer);
         assert.ok(scene instanceof Scene);
         assert.ok(camera instanceof Camera);
