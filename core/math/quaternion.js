@@ -159,13 +159,13 @@ export class Quaternion {
         const endW   = end.#w / endScale;
 
         /*
-        * Compute the cosine of the angle along the shortest arc using the normalized dot product.
-        *
-        * The resulting formula is:
-        * 'cos(theta) = |dot(start, end)| / (|start| * |end|)'
-        *
-        * The absolute value accounts for equivalent rotations, represented by 'q' and '-q'.
-        */
+         * Compute the cosine of the angle along the shortest arc using the normalized dot product.
+         *
+         * The resulting formula is:
+         * 'cos(theta) = |dot(start, end)| / (|start| * |end|)'
+         *
+         * The absolute value accounts for equivalent rotations represented by 'q' and '-q'.
+         */
         const startLength = Math.hypot(startX, startY, startZ, startW);
         const endLength   = Math.hypot(endX, endY, endZ, endW);
         const dot         = (startX * endX) + (startY * endY) + (startZ * endZ) + (startW * endW);
