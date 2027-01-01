@@ -18,6 +18,14 @@ export class Vector3 {
     #onChange;
 
     /**
+     * Owner notification for valid writes, independent of the public change listener.
+     *
+     * @type {Function | null}
+     * @private
+     */
+    #onWrite = null;
+
+    /**
      * @param {number} [x = 0] - X component.
      * @param {number} [y = 0] - Y component.
      * @param {number} [z = 0] - Z component.
@@ -44,15 +52,24 @@ export class Vector3 {
      * Creates a new (0, 0, 0) vector.
      *
      * @param {Function | null} [onChange = null] - Optional callback invoked, when the vector changes.
+     * @param {Function | null} [onWrite = null]  - Called before onChange with a boolean indicating a value change.
      * @returns {Vector3}                         - New vector with all components set to zero.
+     * @throws {TypeError}                        - If a supplied listener is neither a function nor null.
      */
-    static createZero(onChange = null) {
-        return new Vector3(
+    static createZero(onChange = null, onWrite = null) {
+        if (onWrite !== null && typeof onWrite !== 'function') {
+            throw new TypeError('Vector3.createZero expects a function or null for onWrite.');
+        }
+
+        const vector = new Vector3(
             MathConstants.MATH_VECTOR3_COMPONENTS.ZERO,
             MathConstants.MATH_VECTOR3_COMPONENTS.ZERO,
             MathConstants.MATH_VECTOR3_COMPONENTS.ZERO,
             onChange
         );
+
+        vector.#onWrite = onWrite;
+        return vector;
     }
 
     /**
@@ -84,13 +101,13 @@ export class Vector3 {
      */
     set x(value) {
         Vector3.#assertNumber(value, 'x');
+        const changed = value !== this.#x;
 
-        if (value === this.#x) {
-            return;
+        if (changed) {
+            this.#x = value;
         }
 
-        this.#x = value;
-        this.#emitChange();
+        this.#notifyWrite(changed);
     }
 
     /**
@@ -105,13 +122,13 @@ export class Vector3 {
      */
     set y(value) {
         Vector3.#assertNumber(value, 'y');
+        const changed = value !== this.#y;
 
-        if (value === this.#y) {
-            return;
+        if (changed) {
+            this.#y = value;
         }
 
-        this.#y = value;
-        this.#emitChange();
+        this.#notifyWrite(changed);
     }
 
     /**
@@ -126,13 +143,13 @@ export class Vector3 {
      */
     set z(value) {
         Vector3.#assertNumber(value, 'z');
+        const changed = value !== this.#z;
 
-        if (value === this.#z) {
-            return;
+        if (changed) {
+            this.#z = value;
         }
 
-        this.#z = value;
-        this.#emitChange();
+        this.#notifyWrite(changed);
     }
 
     /**
@@ -150,13 +167,11 @@ export class Vector3 {
         Vector3.#assertNumber(z, 'z');
 
         const changed = (x !== this.#x) || (y !== this.#y) || (z !== this.#z);
+
         this.#x = x;
         this.#y = y;
         this.#z = z;
-
-        if (changed) {
-            this.#emitChange();
-        }
+        this.#notifyWrite(changed);
 
         return this;
     }
@@ -191,12 +206,17 @@ export class Vector3 {
     }
 
     /**
-     * Emits the change notification, when a callback is registered.
+     * Notify the owner even when an assignment repeats the current value.
      *
+     * @param {boolean} changed - Whether any component changed.
      * @private
      */
-    #emitChange() {
-        if (this.#onChange) {
+    #notifyWrite(changed) {
+        if (this.#onWrite) {
+            this.#onWrite(changed);
+        }
+
+        if (changed && this.#onChange) {
             this.#onChange();
         }
     }
