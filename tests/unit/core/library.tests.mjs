@@ -4,6 +4,7 @@ import * as Library                 from '../../../core/library.js';
 import * as BrowserTestFixtures     from '../../helpers/fake-browser-webgl-environment.mjs';
 import { WebGLContext }             from '../../../core/webgl-context.js';
 import { Matrix4 }                  from '../../../core/math/matrix4.js';
+import { Quaternion }               from '../../../core/math/quaternion.js';
 import { Vector3 }                  from '../../../core/math/vector3.js';
 import { Vector3Math }              from '../../../core/math/vector3-math.js';
 import { Curve3 }                   from '../../../core/math/curve3.js';
@@ -63,6 +64,7 @@ class LibraryTestFixtures {
     static NAMESPACES = Object.freeze({
         Math: Object.freeze({
             Matrix4,
+            Quaternion,
             Vector3,
             Vector3Math,
             Curve3,

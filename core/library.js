@@ -14,6 +14,7 @@ import { Light }                    from './light/light.js';
 import { DirectionalLight }         from './light/directional-light.js';
 import { AmbientLight }             from './light/ambient-light.js';
 import { Matrix4 }                  from './math/matrix4.js';
+import { Quaternion }               from './math/quaternion.js';
 import { Vector3 }                  from './math/vector3.js';
 import { Vector3Math }              from './math/vector3-math.js';
 import { Curve3 }                   from './math/curve3.js';
@@ -74,7 +75,7 @@ import { ShaderProgram }            from './shader/shader-program.js';
  * @property {Function} DirectionalLight   - Lights the scene from a fixed direction.
  * @property {Function} AmbientLight       - Adds uniform illumination to the scene.
  *
- * @property {Object} Math                 - Matrices, vectors, curves and paths.
+ * @property {Object} Math                 - Matrices, quaternions, vectors, curves and paths.
  * @property {Object} Geometries           - Built-in shapes and custom mesh geometry.
  * @property {Object} Textures             - Texture resources such as {@link Texture2D}.
  * @property {Object} Materials            - Surface shading, textures and point rendering.
@@ -119,6 +120,7 @@ export const GeraWebGL = Object.freeze({
     // Grouped namespaces
     Math: Object.freeze({
         Matrix4,
+        Quaternion,
         Vector3,
         Vector3Math,
         Curve3,
