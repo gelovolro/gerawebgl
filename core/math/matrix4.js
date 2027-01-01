@@ -1,4 +1,5 @@
 import * as MathConstants from '../constants/math.js';
+import { Quaternion }     from './quaternion.js';
 
 /**
  * Utility class for 4x4 transformation matrices.
@@ -566,6 +567,7 @@ export class Matrix4 {
             throw new TypeError('`Matrix4.writeTransformationTo` expects numeric arguments.');
         }
 
+        // Precompute the sine and cosine of each Euler angle
         const cosX = Math.cos(rotationX);
         const sinX = Math.sin(rotationX);
         const cosY = Math.cos(rotationY);
@@ -573,6 +575,7 @@ export class Matrix4 {
         const cosZ = Math.cos(rotationZ);
         const sinZ = Math.sin(rotationZ);
 
+        // Build the rotation matrix rows using the 'Rz * Ry * Rx' composition order
         const rotation00 = cosZ * cosY;
         const rotation01 = (cosZ * sinY * sinX) - (sinZ * cosX);
         const rotation02 = (cosZ * sinY * cosX) + (sinZ * sinX);
@@ -585,6 +588,168 @@ export class Matrix4 {
         const rotation21 = cosY * sinX;
         const rotation22 = cosY * cosX;
 
+        // Combine translation, rotation and scale into a single affine transformation
+        return Matrix4.#writeAffineTo(
+            out,
+            translateX, translateY, translateZ,
+            rotation00, rotation01, rotation02,
+            rotation10, rotation11, rotation12,
+            rotation20, rotation21, rotation22,
+            scaleX,     scaleY,     scaleZ
+        );
+    }
+
+    /**
+     * Writes 'T * R * S' using a nonzero quaternion in (x, y, z, w) order.
+     * The rotation is independent of the quaternion's length and sign.
+     * No temporary matrices or quaternions are allocated.
+     *
+     * @param {Float32Array} out        - Destination in column-major order.
+     * @param {number}       translateX - Translation along X.
+     * @param {number}       translateY - Translation along Y.
+     * @param {number}       translateZ - Translation along Z.
+     * @param {Quaternion}   rotation   - Rotation, left unchanged.
+     * @param {number}       scaleX     - Scale along X.
+     * @param {number}       scaleY     - Scale along Y.
+     * @param {number}       scaleZ     - Scale along Z.
+     * @returns {Float32Array}          - The supplied destination.
+     * @throws {TypeError}              - If the buffer or rotation is invalid or a component is not finite.
+     * @throws {RangeError}             - If the rotation has zero length or translation or scale overflows Float32.
+     */
+    static writeQuaternionTransformationTo(
+        out,
+        translateX,
+        translateY,
+        translateZ,
+        rotation,
+        scaleX,
+        scaleY,
+        scaleZ
+    ) {
+        if (!(out instanceof Float32Array) || out.length !== MathConstants.MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT) {
+            throw new TypeError('`Matrix4.writeQuaternionTransformationTo` expects out to be `Float32Array(16)`.');
+        }
+
+        if (!(rotation instanceof Quaternion)) {
+            throw new TypeError('`Matrix4.writeQuaternionTransformationTo` expects a Quaternion rotation.');
+        }
+
+        // Check all inputs before overwriting any part of the destination
+        Matrix4.#assertFloat32Component(translateX);
+        Matrix4.#assertFloat32Component(translateY);
+        Matrix4.#assertFloat32Component(translateZ);
+        Matrix4.#assertFloat32Component(scaleX);
+        Matrix4.#assertFloat32Component(scaleY);
+        Matrix4.#assertFloat32Component(scaleZ);
+
+        const { x, y, z, w } = rotation;
+
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || !Number.isFinite(w)) {
+            throw new TypeError('Quaternion components must be finite numbers.');
+        }
+
+        // Rescale before squaring to handle both very large and very small quaternions
+        const magnitude = Math.max(Math.abs(x), Math.abs(y), Math.abs(z), Math.abs(w));
+
+        if (magnitude === MathConstants.MATH_COMMON_VALUES.ZERO) {
+            throw new RangeError('A zero-length quaternion cannot represent a rotation.');
+        }
+
+        // Rescale the quaternion components by the largest absolute component
+        const qx = x / magnitude;
+        const qy = y / magnitude;
+        const qz = z / magnitude;
+        const qw = w / magnitude;
+
+        // Fold normalization into the rotation coefficients using '2 / dot(q, q)'
+        const squaredLength = (qx * qx) + (qy * qy) + (qz * qz) + (qw * qw);
+        const doubleX       = (qx + qx) / squaredLength;
+        const doubleY       = (qy + qy) / squaredLength;
+        const doubleZ       = (qz + qz) / squaredLength;
+
+        // Precompute the quaternion products used to build the rotation matrix
+        const xx = qx * doubleX;
+        const xy = qx * doubleY;
+        const xz = qx * doubleZ;
+        const yy = qy * doubleY;
+        const yz = qy * doubleZ;
+        const zz = qz * doubleZ;
+        const wx = qw * doubleX;
+        const wy = qw * doubleY;
+        const wz = qw * doubleZ;
+
+        // Build the rotation rows for column vectors
+        const rotation00 = MathConstants.MATH_MATRIX_VALUES.UNIT - (yy + zz);
+        const rotation01 = xy - wz;
+        const rotation02 = xz + wy;
+
+        const rotation10 = xy + wz;
+        const rotation11 = MathConstants.MATH_MATRIX_VALUES.UNIT - (xx + zz);
+        const rotation12 = yz - wx;
+
+        const rotation20 = xz - wy;
+        const rotation21 = yz + wx;
+        const rotation22 = MathConstants.MATH_MATRIX_VALUES.UNIT - (xx + yy);
+
+        // Combine translation, rotation and scale into a single affine transformation
+        return Matrix4.#writeAffineTo(
+            out,
+            translateX, translateY, translateZ,
+            rotation00, rotation01, rotation02,
+            rotation10, rotation11, rotation12,
+            rotation20, rotation21, rotation22,
+            scaleX,     scaleY,     scaleZ
+        );
+    }
+
+    /**
+     * Checks a translation or scale component before conversion to 'Float32'.
+     *
+     * @param {number} value - Component supplied by the caller.
+     * @throws {TypeError}   - If the component is not a finite number.
+     * @throws {RangeError}  - If the component overflows Float32.
+     * @private
+     */
+    static #assertFloat32Component(value) {
+        if (!Number.isFinite(value)) {
+            throw new TypeError('Translation and scale components must be finite numbers.');
+        }
+
+        if (!Number.isFinite(Math.fround(value))) {
+            throw new RangeError('Translation and scale components must remain finite after conversion to Float32.');
+        }
+    }
+
+    /**
+     * Writes the scaled rotation columns and translation shared by both TRS methods.
+     *
+     * @param {Float32Array} out        - Destination in column-major order.
+     * @param {number}       translateX - Translation along X.
+     * @param {number}       translateY - Translation along Y.
+     * @param {number}       translateZ - Translation along Z.
+     * @param {number}       rotation00 - Rotation at row 0, column 0.
+     * @param {number}       rotation01 - Rotation at row 0, column 1.
+     * @param {number}       rotation02 - Rotation at row 0, column 2.
+     * @param {number}       rotation10 - Rotation at row 1, column 0.
+     * @param {number}       rotation11 - Rotation at row 1, column 1.
+     * @param {number}       rotation12 - Rotation at row 1, column 2.
+     * @param {number}       rotation20 - Rotation at row 2, column 0.
+     * @param {number}       rotation21 - Rotation at row 2, column 1.
+     * @param {number}       rotation22 - Rotation at row 2, column 2.
+     * @param {number}       scaleX     - Scale along X.
+     * @param {number}       scaleY     - Scale along Y.
+     * @param {number}       scaleZ     - Scale along Z.
+     * @returns {Float32Array}          - The supplied destination.
+     * @private
+     */
+    static #writeAffineTo(
+        out,
+        translateX, translateY, translateZ,
+        rotation00, rotation01, rotation02,
+        rotation10, rotation11, rotation12,
+        rotation20, rotation21, rotation22,
+        scaleX,     scaleY,     scaleZ
+    ) {
         // X axis:
         out[0] = rotation00 * scaleX;
         out[1] = rotation10 * scaleX;

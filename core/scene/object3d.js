@@ -1,6 +1,7 @@
 import * as MathConstants     from '../constants/math.js';
 import * as Object3DConstants from '../constants/object3d.js';
 import { Matrix4 }            from '../math/matrix4.js';
+import { Quaternion }         from '../math/quaternion.js';
 import { Vector3 }            from '../math/vector3.js';
 
 /**
@@ -22,6 +23,22 @@ export class Object3D {
      * @type {Vector3}
      */
     #rotation;
+
+    /**
+     * Owned rotation storage allocated on the first quaternion assignment.
+     *
+     * @type {Quaternion | null}
+     * @private
+     */
+    #quaternion = null;
+
+    /**
+     * Selects quaternion rotation while preserving the last Euler angles.
+     *
+     * @type {boolean}
+     * @private
+     */
+    #usesQuaternion = false;
 
     /**
      * Local scale relative to the parent.
@@ -93,7 +110,7 @@ export class Object3D {
         // Initialize the default local transformation.
         // Changes to these vectors invalidate the cached matrices, so they are recomputed on the next update.
         this.#position = Vector3.createZero(() => this.#markTransformDirty());
-        this.#rotation = Vector3.createZero(() => this.#markTransformDirty());
+        this.#rotation = Vector3.createZero(null, changed => this.#onEulerWrite(changed));
         this.#scale    = Vector3.createUnitScale(() => this.#markTransformDirty());
     }
 
@@ -105,10 +122,54 @@ export class Object3D {
     }
 
     /**
-     * @returns {Vector3} - Local Euler rotation relative to the parent, in radians.
+     * Reading these angles leaves the active rotation unchanged.
+     * Any valid write selects Euler rotation, even when the assigned value is unchanged.
+     *
+     * @returns {Vector3} - Last local Euler angles in radians, independent of the quaternion.
      */
     get rotation() {
         return this.#rotation;
+    }
+
+    /**
+     * Copies a local rotation without retaining the caller's quaternion.
+     * The next world matrix update applies the rotation to this object and its descendants.
+     *
+     * @param {Quaternion} rotation - Nonzero local rotation in (x, y, z, w) order.
+     * @returns {Object3D}          - This object.
+     * @throws {TypeError}          - If the rotation is not a quaternion.
+     * @throws {RangeError}         - If the quaternion has zero length.
+     */
+    setQuaternion(rotation) {
+        const target = this.#quaternion ?? new Quaternion();
+
+        // Normalize before switching modes so a failed assignment preserves the previous rotation
+        Quaternion.normalize(target, rotation);
+
+        this.#quaternion     = target;
+        this.#usesQuaternion = true;
+        this.#markTransformDirty();
+        return this;
+    }
+
+    /**
+     * Copies the active unit quaternion without exposing mutable rotation storage.
+     *
+     * @param {Quaternion} out      - Destination, left unchanged in Euler mode.
+     * @returns {Quaternion | null} - The destination or null when Euler rotation is active.
+     * @throws {TypeError}          - If the destination is not a quaternion.
+     */
+    copyQuaternionTo(out) {
+        if (!(out instanceof Quaternion)) {
+            throw new TypeError("'Object3D.copyQuaternionTo' expects a 'Quaternion' destination.");
+        }
+
+        if (!this.#usesQuaternion) {
+            return null;
+        }
+
+        const { x, y, z, w } = this.#quaternion;
+        return out.set(x, y, z, w);
     }
 
     /**
@@ -232,6 +293,19 @@ export class Object3D {
     }
 
     /**
+     * Selects the stored Euler angles on an explicit write to the rotation vector.
+     *
+     * @param {boolean} changed - Whether the Euler components changed.
+     * @private
+     */
+    #onEulerWrite(changed) {
+        if (changed || this.#usesQuaternion) {
+            this.#usesQuaternion = false;
+            this.#markTransformDirty();
+        }
+    }
+
+    /**
      * Marks the cached local and world matrices for recomputation.
      *
      * @private
@@ -263,13 +337,14 @@ export class Object3D {
             } else {
                 this.#worldMatrix.set(this.#localMatrix);
             }
-
-            this.#isWorldMatrixDirty = false;
         }
 
         for (let index = 0; index < this.#children.length; index += 1) {
             this.#children[index].#updateWorldMatrixRecursive(this.#worldMatrix, shouldUpdateWorld);
         }
+
+        // Keep the subtree dirty, if a descendant rejects a transform during this update
+        this.#isWorldMatrixDirty = false;
     }
 
     /**
@@ -278,18 +353,31 @@ export class Object3D {
      * @private
      */
     #updateLocalMatrix() {
-        Matrix4.writeTransformationTo(
-            this.#localMatrix,
-            this.#position.x,
-            this.#position.y,
-            this.#position.z,
-            this.#rotation.x,
-            this.#rotation.y,
-            this.#rotation.z,
-            this.#scale.x,
-            this.#scale.y,
-            this.#scale.z
-        );
+        this.#usesQuaternion === true
+            // Build the local transformation matrix from the active quaternion
+            ? Matrix4.writeQuaternionTransformationTo(
+                this.#localMatrix,
+                this.#position.x,
+                this.#position.y,
+                this.#position.z,
+                this.#quaternion,
+                this.#scale.x,
+                this.#scale.y,
+                this.#scale.z
+            )
+            // Build the local transformation matrix from the stored Euler angles
+            : Matrix4.writeTransformationTo(
+                this.#localMatrix,
+                this.#position.x,
+                this.#position.y,
+                this.#position.z,
+                this.#rotation.x,
+                this.#rotation.y,
+                this.#rotation.z,
+                this.#scale.x,
+                this.#scale.y,
+                this.#scale.z
+            );
     }
 
     /**

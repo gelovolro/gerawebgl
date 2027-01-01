@@ -1,6 +1,6 @@
 {
   "name": "gerawebgl",
-  "version": "0.6.0-dev.20261230195631",
+  "version": "0.7.0-dev.20270101230714",
   "description": "Gera WebGL, browser 3D engine using WebGL 2.0",
   "scripts": {
     "ensure:docs-jsdoc-dir": "node -e \"require('fs').mkdirSync('docs/latest-jsdoc-generation',{recursive:true})\"",

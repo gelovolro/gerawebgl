@@ -390,6 +390,223 @@ var RENDERER_EXCEPTION_MESSAGES = Object.freeze({
   UNKNOWN_PRIMITIVE: "Renderer received an unknown geometry primitive."
 });
 
+// core/math/quaternion.js
+var Quaternion = class _Quaternion {
+  /**
+   * X component of the vector part.
+   *
+   * @type {number}
+   * @private
+   */
+  #x;
+  /**
+   * Y component of the vector part.
+   *
+   * @type {number}
+   * @private
+   */
+  #y;
+  /**
+   * Z component of the vector part.
+   *
+   * @type {number}
+   * @private
+   */
+  #z;
+  /**
+   * Scalar part of the quaternion.
+   *
+   * @type {number}
+   * @private
+   */
+  #w;
+  /**
+   * Creates the identity rotation when no components are supplied.
+   *
+   * @param {number} [x = 0] - X component.
+   * @param {number} [y = 0] - Y component.
+   * @param {number} [z = 0] - Z component.
+   * @param {number} [w = 1] - Scalar component.
+   * @throws {TypeError}     - When any component is not a finite number.
+   */
+  constructor(x = MATH_COMMON_VALUES.ZERO, y = MATH_COMMON_VALUES.ZERO, z = MATH_COMMON_VALUES.ZERO, w = MATH_COMMON_VALUES.UNIT) {
+    this.#setComponents(x, y, z, w);
+  }
+  /**
+   * @returns {number} - X component.
+   */
+  get x() {
+    return this.#x;
+  }
+  /**
+   * @returns {number} - Y component.
+   */
+  get y() {
+    return this.#y;
+  }
+  /**
+   * @returns {number} - Z component.
+   */
+  get z() {
+    return this.#z;
+  }
+  /**
+   * @returns {number} - Scalar component.
+   */
+  get w() {
+    return this.#w;
+  }
+  /**
+   * Replaces all four components after validating the complete input.
+   *
+   * @param {number} x     - X component.
+   * @param {number} y     - Y component.
+   * @param {number} z     - Z component.
+   * @param {number} w     - Scalar component.
+   * @returns {Quaternion} - This quaternion.
+   * @throws {TypeError}   - When any component is not a finite number.
+   */
+  set(x, y, z, w) {
+    return this.#setComponents(x, y, z, w);
+  }
+  /**
+   * Writes a unit quaternion with the same direction as the input.
+   *
+   * @param {Quaternion} out   - Destination, which may be the input itself.
+   * @param {Quaternion} input - Quaternion to normalize.
+   * @returns {Quaternion}     - The supplied destination.
+   * @throws {TypeError}       - When either argument is not a quaternion.
+   * @throws {RangeError}      - When the input has zero length.
+   */
+  static normalize(out, input) {
+    _Quaternion.#assertQuaternion(out, "out");
+    _Quaternion.#assertQuaternion(input, "input");
+    const scale = input.#getScale();
+    return out.#writeUnit(input.#x / scale, input.#y / scale, input.#z / scale, input.#w / scale);
+  }
+  /**
+   * Interpolates between two rotations at constant angular speed.
+   * Both inputs are normalized internally.
+   * The end quaternion may be negated to follow the shortest arc.
+   *
+   * @param {Quaternion} out   - Destination, which may be either input.
+   * @param {Quaternion} start - Initial rotation.
+   * @param {Quaternion} end   - Final rotation.
+   * @param {number} factor    - Fraction of the arc in the inclusive range [0, 1].
+   * @returns {Quaternion}     - The supplied destination with unit length.
+   * @throws {TypeError}       - When a quaternion is invalid or the factor is not a finite number.
+   * @throws {RangeError}      - When an input has zero length or the factor is outside the range.
+   */
+  static slerp(out, start, end, factor) {
+    _Quaternion.#assertQuaternion(out, "out");
+    _Quaternion.#assertQuaternion(start, "start");
+    _Quaternion.#assertQuaternion(end, "end");
+    if (!Number.isFinite(factor)) {
+      throw new TypeError("`Quaternion.slerp` expects a finite interpolation factor.");
+    }
+    if (factor < MATH_COMMON_VALUES.ZERO || factor > MATH_COMMON_VALUES.UNIT) {
+      throw new RangeError("`Quaternion.slerp` expects an interpolation factor between 0 and 1.");
+    }
+    const startScale = start.#getScale();
+    const endScale = end.#getScale();
+    const startX = start.#x / startScale;
+    const startY = start.#y / startScale;
+    const startZ = start.#z / startScale;
+    const startW = start.#w / startScale;
+    const endX = end.#x / endScale;
+    const endY = end.#y / endScale;
+    const endZ = end.#z / endScale;
+    const endW = end.#w / endScale;
+    const startLength = Math.hypot(startX, startY, startZ, startW);
+    const endLength = Math.hypot(endX, endY, endZ, endW);
+    const dot = startX * endX + startY * endY + startZ * endZ + startW * endW;
+    const cosine = Math.abs(dot) / (startLength * endLength);
+    let startWeight = MATH_COMMON_VALUES.UNIT - factor;
+    let endWeight = factor;
+    if (cosine < MATH_COMMON_VALUES.UNIT) {
+      const angle = Math.acos(cosine);
+      const sine = Math.sin(angle);
+      startWeight = Math.sin(startWeight * angle) / sine;
+      endWeight = Math.sin(endWeight * angle) / sine;
+    }
+    startWeight /= startLength;
+    endWeight /= dot < MATH_COMMON_VALUES.ZERO ? -endLength : endLength;
+    return out.#writeUnit(
+      startWeight * startX + endWeight * endX,
+      startWeight * startY + endWeight * endY,
+      startWeight * startZ + endWeight * endZ,
+      startWeight * startW + endWeight * endW
+    );
+  }
+  /**
+   * Checks a quaternion argument before reading or writing its components.
+   *
+   * @param {*} value     - Supplied argument.
+   * @param {string} name - Argument name used in the error message.
+   * @throws {TypeError}  - When the argument is not a quaternion.
+   * @private
+   */
+  static #assertQuaternion(value, name) {
+    if (!(value instanceof _Quaternion)) {
+      throw new TypeError(`Expected '${name}' to be a Quaternion instance.`);
+    }
+  }
+  /**
+   * Shares component validation between construction and subsequent updates.
+   *
+   * @param {number} x     - X component.
+   * @param {number} y     - Y component.
+   * @param {number} z     - Z component.
+   * @param {number} w     - Scalar component.
+   * @returns {Quaternion} - This quaternion.
+   * @throws {TypeError}   - When any component is not a finite number.
+   * @private
+   */
+  #setComponents(x, y, z, w) {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || !Number.isFinite(w)) {
+      throw new TypeError("Quaternion components must be finite numbers.");
+    }
+    this.#x = x;
+    this.#y = y;
+    this.#z = z;
+    this.#w = w;
+    return this;
+  }
+  /**
+   * Finds a divisor that keeps the largest component at unit magnitude.
+   * Direct division also works when the reciprocal of the divisor would overflow.
+   *
+   * @returns {number}    - Largest absolute component.
+   * @throws {RangeError} - When all components are zero.
+   * @private
+   */
+  #getScale() {
+    const scale = Math.max(Math.abs(this.#x), Math.abs(this.#y), Math.abs(this.#z), Math.abs(this.#w));
+    if (scale === MATH_COMMON_VALUES.ZERO) {
+      throw new RangeError("A zero-length quaternion cannot represent a rotation.");
+    }
+    return scale;
+  }
+  /**
+   * Normalizes the supplied components and stores them in this quaternion.
+   *
+   * @param {number} x     - X component.
+   * @param {number} y     - Y component.
+   * @param {number} z     - Z component.
+   * @param {number} w     - Scalar component.
+   * @returns {Quaternion} - This quaternion with unit length.
+   * @private
+   */
+  #writeUnit(x, y, z, w) {
+    const length = Math.hypot(x, y, z, w);
+    this.#x = x / length;
+    this.#y = y / length;
+    this.#z = z / length;
+    this.#w = w / length;
+    return this;
+  }
+};
+
 // core/math/matrix4.js
 var Matrix4 = class _Matrix4 {
   /**
@@ -817,6 +1034,147 @@ var Matrix4 = class _Matrix4 {
     const rotation20 = -sinY;
     const rotation21 = cosY * sinX;
     const rotation22 = cosY * cosX;
+    return _Matrix4.#writeAffineTo(
+      out,
+      translateX,
+      translateY,
+      translateZ,
+      rotation00,
+      rotation01,
+      rotation02,
+      rotation10,
+      rotation11,
+      rotation12,
+      rotation20,
+      rotation21,
+      rotation22,
+      scaleX,
+      scaleY,
+      scaleZ
+    );
+  }
+  /**
+   * Writes 'T * R * S' using a nonzero quaternion in (x, y, z, w) order.
+   * The rotation is independent of the quaternion's length and sign.
+   * No temporary matrices or quaternions are allocated.
+   *
+   * @param {Float32Array} out        - Destination in column-major order.
+   * @param {number}       translateX - Translation along X.
+   * @param {number}       translateY - Translation along Y.
+   * @param {number}       translateZ - Translation along Z.
+   * @param {Quaternion}   rotation   - Rotation, left unchanged.
+   * @param {number}       scaleX     - Scale along X.
+   * @param {number}       scaleY     - Scale along Y.
+   * @param {number}       scaleZ     - Scale along Z.
+   * @returns {Float32Array}          - The supplied destination.
+   * @throws {TypeError}              - If the buffer or rotation is invalid or a component is not finite.
+   * @throws {RangeError}             - If the rotation has zero length or translation or scale overflows Float32.
+   */
+  static writeQuaternionTransformationTo(out, translateX, translateY, translateZ, rotation, scaleX, scaleY, scaleZ) {
+    if (!(out instanceof Float32Array) || out.length !== MATH_LAYOUT.MATRIX_4X4_ELEMENT_COUNT) {
+      throw new TypeError("`Matrix4.writeQuaternionTransformationTo` expects out to be `Float32Array(16)`.");
+    }
+    if (!(rotation instanceof Quaternion)) {
+      throw new TypeError("`Matrix4.writeQuaternionTransformationTo` expects a Quaternion rotation.");
+    }
+    _Matrix4.#assertFloat32Component(translateX);
+    _Matrix4.#assertFloat32Component(translateY);
+    _Matrix4.#assertFloat32Component(translateZ);
+    _Matrix4.#assertFloat32Component(scaleX);
+    _Matrix4.#assertFloat32Component(scaleY);
+    _Matrix4.#assertFloat32Component(scaleZ);
+    const { x, y, z, w } = rotation;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || !Number.isFinite(w)) {
+      throw new TypeError("Quaternion components must be finite numbers.");
+    }
+    const magnitude = Math.max(Math.abs(x), Math.abs(y), Math.abs(z), Math.abs(w));
+    if (magnitude === MATH_COMMON_VALUES.ZERO) {
+      throw new RangeError("A zero-length quaternion cannot represent a rotation.");
+    }
+    const qx = x / magnitude;
+    const qy = y / magnitude;
+    const qz = z / magnitude;
+    const qw = w / magnitude;
+    const squaredLength = qx * qx + qy * qy + qz * qz + qw * qw;
+    const doubleX = (qx + qx) / squaredLength;
+    const doubleY = (qy + qy) / squaredLength;
+    const doubleZ = (qz + qz) / squaredLength;
+    const xx = qx * doubleX;
+    const xy = qx * doubleY;
+    const xz = qx * doubleZ;
+    const yy = qy * doubleY;
+    const yz = qy * doubleZ;
+    const zz = qz * doubleZ;
+    const wx = qw * doubleX;
+    const wy = qw * doubleY;
+    const wz = qw * doubleZ;
+    const rotation00 = MATH_MATRIX_VALUES.UNIT - (yy + zz);
+    const rotation01 = xy - wz;
+    const rotation02 = xz + wy;
+    const rotation10 = xy + wz;
+    const rotation11 = MATH_MATRIX_VALUES.UNIT - (xx + zz);
+    const rotation12 = yz - wx;
+    const rotation20 = xz - wy;
+    const rotation21 = yz + wx;
+    const rotation22 = MATH_MATRIX_VALUES.UNIT - (xx + yy);
+    return _Matrix4.#writeAffineTo(
+      out,
+      translateX,
+      translateY,
+      translateZ,
+      rotation00,
+      rotation01,
+      rotation02,
+      rotation10,
+      rotation11,
+      rotation12,
+      rotation20,
+      rotation21,
+      rotation22,
+      scaleX,
+      scaleY,
+      scaleZ
+    );
+  }
+  /**
+   * Checks a translation or scale component before conversion to 'Float32'.
+   *
+   * @param {number} value - Component supplied by the caller.
+   * @throws {TypeError}   - If the component is not a finite number.
+   * @throws {RangeError}  - If the component overflows Float32.
+   * @private
+   */
+  static #assertFloat32Component(value) {
+    if (!Number.isFinite(value)) {
+      throw new TypeError("Translation and scale components must be finite numbers.");
+    }
+    if (!Number.isFinite(Math.fround(value))) {
+      throw new RangeError("Translation and scale components must remain finite after conversion to Float32.");
+    }
+  }
+  /**
+   * Writes the scaled rotation columns and translation shared by both TRS methods.
+   *
+   * @param {Float32Array} out        - Destination in column-major order.
+   * @param {number}       translateX - Translation along X.
+   * @param {number}       translateY - Translation along Y.
+   * @param {number}       translateZ - Translation along Z.
+   * @param {number}       rotation00 - Rotation at row 0, column 0.
+   * @param {number}       rotation01 - Rotation at row 0, column 1.
+   * @param {number}       rotation02 - Rotation at row 0, column 2.
+   * @param {number}       rotation10 - Rotation at row 1, column 0.
+   * @param {number}       rotation11 - Rotation at row 1, column 1.
+   * @param {number}       rotation12 - Rotation at row 1, column 2.
+   * @param {number}       rotation20 - Rotation at row 2, column 0.
+   * @param {number}       rotation21 - Rotation at row 2, column 1.
+   * @param {number}       rotation22 - Rotation at row 2, column 2.
+   * @param {number}       scaleX     - Scale along X.
+   * @param {number}       scaleY     - Scale along Y.
+   * @param {number}       scaleZ     - Scale along Z.
+   * @returns {Float32Array}          - The supplied destination.
+   * @private
+   */
+  static #writeAffineTo(out, translateX, translateY, translateZ, rotation00, rotation01, rotation02, rotation10, rotation11, rotation12, rotation20, rotation21, rotation22, scaleX, scaleY, scaleZ) {
     out[0] = rotation00 * scaleX;
     out[1] = rotation10 * scaleX;
     out[2] = rotation20 * scaleX;
@@ -1146,6 +1504,13 @@ var Vector3 = class _Vector3 {
   /** @type {Function | null} */
   #onChange;
   /**
+   * Owner notification for valid writes, independent of the public change listener.
+   *
+   * @type {Function | null}
+   * @private
+   */
+  #onWrite = null;
+  /**
    * @param {number} [x = 0] - X component.
    * @param {number} [y = 0] - Y component.
    * @param {number} [z = 0] - Z component.
@@ -1165,15 +1530,22 @@ var Vector3 = class _Vector3 {
    * Creates a new (0, 0, 0) vector.
    *
    * @param {Function | null} [onChange = null] - Optional callback invoked, when the vector changes.
+   * @param {Function | null} [onWrite = null]  - Called before onChange with a boolean indicating a value change.
    * @returns {Vector3}                         - New vector with all components set to zero.
+   * @throws {TypeError}                        - If a supplied listener is neither a function nor null.
    */
-  static createZero(onChange = null) {
-    return new _Vector3(
+  static createZero(onChange = null, onWrite = null) {
+    if (onWrite !== null && typeof onWrite !== "function") {
+      throw new TypeError("Vector3.createZero expects a function or null for onWrite.");
+    }
+    const vector = new _Vector3(
       MATH_VECTOR3_COMPONENTS.ZERO,
       MATH_VECTOR3_COMPONENTS.ZERO,
       MATH_VECTOR3_COMPONENTS.ZERO,
       onChange
     );
+    vector.#onWrite = onWrite;
+    return vector;
   }
   /**
    * Creates a new (1, 1, 1) vector.
@@ -1202,11 +1574,11 @@ var Vector3 = class _Vector3 {
    */
   set x(value) {
     _Vector3.#assertNumber(value, "x");
-    if (value === this.#x) {
-      return;
+    const changed = value !== this.#x;
+    if (changed) {
+      this.#x = value;
     }
-    this.#x = value;
-    this.#emitChange();
+    this.#notifyWrite(changed);
   }
   /**
    * @returns {number} - The current Y component value.
@@ -1219,11 +1591,11 @@ var Vector3 = class _Vector3 {
    */
   set y(value) {
     _Vector3.#assertNumber(value, "y");
-    if (value === this.#y) {
-      return;
+    const changed = value !== this.#y;
+    if (changed) {
+      this.#y = value;
     }
-    this.#y = value;
-    this.#emitChange();
+    this.#notifyWrite(changed);
   }
   /**
    * @returns {number} - The current Z component value.
@@ -1236,11 +1608,11 @@ var Vector3 = class _Vector3 {
    */
   set z(value) {
     _Vector3.#assertNumber(value, "z");
-    if (value === this.#z) {
-      return;
+    const changed = value !== this.#z;
+    if (changed) {
+      this.#z = value;
     }
-    this.#z = value;
-    this.#emitChange();
+    this.#notifyWrite(changed);
   }
   /**
    * Sets all components at once.
@@ -1259,9 +1631,7 @@ var Vector3 = class _Vector3 {
     this.#x = x;
     this.#y = y;
     this.#z = z;
-    if (changed) {
-      this.#emitChange();
-    }
+    this.#notifyWrite(changed);
     return this;
   }
   /**
@@ -1290,12 +1660,16 @@ var Vector3 = class _Vector3 {
     return this;
   }
   /**
-   * Emits the change notification, when a callback is registered.
+   * Notify the owner even when an assignment repeats the current value.
    *
+   * @param {boolean} changed - Whether any component changed.
    * @private
    */
-  #emitChange() {
-    if (this.#onChange) {
+  #notifyWrite(changed) {
+    if (this.#onWrite) {
+      this.#onWrite(changed);
+    }
+    if (changed && this.#onChange) {
       this.#onChange();
     }
   }
@@ -1325,6 +1699,20 @@ var Object3D = class _Object3D {
    * @type {Vector3}
    */
   #rotation;
+  /**
+   * Owned rotation storage allocated on the first quaternion assignment.
+   *
+   * @type {Quaternion | null}
+   * @private
+   */
+  #quaternion = null;
+  /**
+   * Selects quaternion rotation while preserving the last Euler angles.
+   *
+   * @type {boolean}
+   * @private
+   */
+  #usesQuaternion = false;
   /**
    * Local scale relative to the parent.
    *
@@ -1382,7 +1770,7 @@ var Object3D = class _Object3D {
     _Object3D.#setIdentityMatrix(this.#localMatrix);
     _Object3D.#setIdentityMatrix(this.#worldMatrix);
     this.#position = Vector3.createZero(() => this.#markTransformDirty());
-    this.#rotation = Vector3.createZero(() => this.#markTransformDirty());
+    this.#rotation = Vector3.createZero(null, (changed) => this.#onEulerWrite(changed));
     this.#scale = Vector3.createUnitScale(() => this.#markTransformDirty());
   }
   /**
@@ -1392,10 +1780,47 @@ var Object3D = class _Object3D {
     return this.#position;
   }
   /**
-   * @returns {Vector3} - Local Euler rotation relative to the parent, in radians.
+   * Reading these angles leaves the active rotation unchanged.
+   * Any valid write selects Euler rotation, even when the assigned value is unchanged.
+   *
+   * @returns {Vector3} - Last local Euler angles in radians, independent of the quaternion.
    */
   get rotation() {
     return this.#rotation;
+  }
+  /**
+   * Copies a local rotation without retaining the caller's quaternion.
+   * The next world matrix update applies the rotation to this object and its descendants.
+   *
+   * @param {Quaternion} rotation - Nonzero local rotation in (x, y, z, w) order.
+   * @returns {Object3D}          - This object.
+   * @throws {TypeError}          - If the rotation is not a quaternion.
+   * @throws {RangeError}         - If the quaternion has zero length.
+   */
+  setQuaternion(rotation) {
+    const target = this.#quaternion ?? new Quaternion();
+    Quaternion.normalize(target, rotation);
+    this.#quaternion = target;
+    this.#usesQuaternion = true;
+    this.#markTransformDirty();
+    return this;
+  }
+  /**
+   * Copies the active unit quaternion without exposing mutable rotation storage.
+   *
+   * @param {Quaternion} out      - Destination, left unchanged in Euler mode.
+   * @returns {Quaternion | null} - The destination or null when Euler rotation is active.
+   * @throws {TypeError}          - If the destination is not a quaternion.
+   */
+  copyQuaternionTo(out) {
+    if (!(out instanceof Quaternion)) {
+      throw new TypeError("'Object3D.copyQuaternionTo' expects a 'Quaternion' destination.");
+    }
+    if (!this.#usesQuaternion) {
+      return null;
+    }
+    const { x, y, z, w } = this.#quaternion;
+    return out.set(x, y, z, w);
   }
   /**
    * @returns {Vector3} - Local scale relative to the parent.
@@ -1497,6 +1922,18 @@ var Object3D = class _Object3D {
     }
   }
   /**
+   * Selects the stored Euler angles on an explicit write to the rotation vector.
+   *
+   * @param {boolean} changed - Whether the Euler components changed.
+   * @private
+   */
+  #onEulerWrite(changed) {
+    if (changed || this.#usesQuaternion) {
+      this.#usesQuaternion = false;
+      this.#markTransformDirty();
+    }
+  }
+  /**
    * Marks the cached local and world matrices for recomputation.
    *
    * @private
@@ -1525,11 +1962,11 @@ var Object3D = class _Object3D {
       } else {
         this.#worldMatrix.set(this.#localMatrix);
       }
-      this.#isWorldMatrixDirty = false;
     }
     for (let index = 0; index < this.#children.length; index += 1) {
       this.#children[index].#updateWorldMatrixRecursive(this.#worldMatrix, shouldUpdateWorld);
     }
+    this.#isWorldMatrixDirty = false;
   }
   /**
    * Rebuilds the cached local transformation matrix.
@@ -1537,7 +1974,16 @@ var Object3D = class _Object3D {
    * @private
    */
   #updateLocalMatrix() {
-    Matrix4.writeTransformationTo(
+    this.#usesQuaternion === true ? Matrix4.writeQuaternionTransformationTo(
+      this.#localMatrix,
+      this.#position.x,
+      this.#position.y,
+      this.#position.z,
+      this.#quaternion,
+      this.#scale.x,
+      this.#scale.y,
+      this.#scale.z
+    ) : Matrix4.writeTransformationTo(
       this.#localMatrix,
       this.#position.x,
       this.#position.y,
@@ -3791,26 +4237,40 @@ var Camera = class extends Object3D {
    */
   #cachedPositionZ = Number.NaN;
   /**
-   * Cached local `rotation X` component (radians) used to detect transform changes.
+   * Cached local `rotation X` component used to detect transform changes.
    *
    * @type {number}
    * @private
    */
   #cachedRotationX = Number.NaN;
   /**
-   * Cached local `rotation Y` component (radians) used to detect transform changes.
+   * Cached local `rotation Y` component used to detect transform changes.
    *
    * @type {number}
    * @private
    */
   #cachedRotationY = Number.NaN;
   /**
-   * Cached local `rotation Z` component (radians) used to detect transform changes.
+   * Cached local `rotation Z` component used to detect transform changes.
    *
    * @type {number}
    * @private
    */
   #cachedRotationZ = Number.NaN;
+  /**
+   * Cached scalar component, or null for Euler rotation.
+   *
+   * @type {number | null}
+   * @private
+   */
+  #cachedRotationW = null;
+  /**
+   * Reusable destination for the active local quaternion.
+   *
+   * @type {Quaternion}
+   * @private
+   */
+  #viewRotation = new Quaternion();
   /**
    * Cached local `scale X` component used to detect transform changes.
    *
@@ -3875,7 +4335,7 @@ var Camera = class extends Object3D {
    */
   #updateViewMatrixIfRequired() {
     const position = this.position;
-    const rotation = this.rotation;
+    const rotation = this.copyQuaternionTo(this.#viewRotation) ?? this.rotation;
     const scale = this.scale;
     const isViewDirty = this.#isTransformChanged(position, rotation, scale);
     if (isViewDirty === true) {
@@ -3891,7 +4351,7 @@ var Camera = class extends Object3D {
    *
    * 'Object3D' builds local transforms in this order:
    *
-   * local = T * (Rz * Ry * Rx) * S
+   * local = T * R * S, where R comes from the quaternion or Rz * Ry * Rx
    *
    * Therefore the inverse view transform is applied in reverse order:
    *
@@ -3912,25 +4372,38 @@ var Camera = class extends Object3D {
    * The method writes the matrix into 'out' and returns that same 'out' buffer.
    *
    * @private
-   * @param {Float32Array} out      - Output 4x4 matrix (length 16), that will receive the view matrix.
-   * @param {Vector3}      position - Camera position.
-   * @param {Vector3}      rotation - Camera rotation in radians.
-   * @param {Vector3}      scale    - Camera scale (must be non-zero on all axes).
-   * @returns {Float32Array}        - The output matrix (out).
+   * @param {Float32Array}         out      - Output view matrix.
+   * @param {Vector3}              position - Camera position.
+   * @param {Vector3 | Quaternion} rotation - Euler angles in radians or a unit quaternion.
+   * @param {Vector3}              scale    - Camera scale (nonzero on all axes).
+   * @returns {Float32Array}                - The output matrix.
    */
   #writeViewMatrixTo(out, position, rotation, scale) {
     if (scale.x === MATH_MATRIX_VALUES.ZERO || scale.y === MATH_MATRIX_VALUES.ZERO || scale.z === MATH_MATRIX_VALUES.ZERO) {
       throw new RangeError("Private method `Camera.#writeViewMatrixTo` cannot invert a zero scale.");
     }
-    const positionX = position.x;
-    const positionY = position.y;
-    const positionZ = position.z;
+    if (rotation instanceof Quaternion) {
+      const { ZERO, UNIT } = MATH_MATRIX_VALUES;
+      Matrix4.writeQuaternionTransformationTo(out, ZERO, ZERO, ZERO, rotation, UNIT, UNIT, UNIT);
+      const [rot002, rot102, rot202, , rot012, rot112, rot212, , rot022, rot122, rot222] = out;
+      return this.#writeInverseTo(
+        out,
+        position,
+        scale,
+        rot002,
+        rot012,
+        rot022,
+        rot102,
+        rot112,
+        rot122,
+        rot202,
+        rot212,
+        rot222
+      );
+    }
     const rotationX = rotation.x;
     const rotationY = rotation.y;
     const rotationZ = rotation.z;
-    const inverseScaleX = MATH_VIEW_MATRIX.SCALE_INVERSE_NUMERATOR / scale.x;
-    const inverseScaleY = MATH_VIEW_MATRIX.SCALE_INVERSE_NUMERATOR / scale.y;
-    const inverseScaleZ = MATH_VIEW_MATRIX.SCALE_INVERSE_NUMERATOR / scale.z;
     const cosX = Math.cos(rotationX);
     const sinX = Math.sin(rotationX);
     const cosY = Math.cos(rotationY);
@@ -3946,6 +4419,46 @@ var Camera = class extends Object3D {
     const rot20 = -sinY;
     const rot21 = cosY * sinX;
     const rot22 = cosY * cosX;
+    return this.#writeInverseTo(
+      out,
+      position,
+      scale,
+      rot00,
+      rot01,
+      rot02,
+      rot10,
+      rot11,
+      rot12,
+      rot20,
+      rot21,
+      rot22
+    );
+  }
+  /**
+   * Writes the inverse local transform from the rows of an orthonormal rotation.
+   *
+   * @param {Float32Array} out      - Destination view matrix.
+   * @param {Vector3}      position - Local camera position.
+   * @param {Vector3}      scale    - Nonzero local scale.
+   * @param {number}       rot00    - Rotation entry at row 0, column 0.
+   * @param {number}       rot01    - Rotation entry at row 0, column 1.
+   * @param {number}       rot02    - Rotation entry at row 0, column 2.
+   * @param {number}       rot10    - Rotation entry at row 1, column 0.
+   * @param {number}       rot11    - Rotation entry at row 1, column 1.
+   * @param {number}       rot12    - Rotation entry at row 1, column 2.
+   * @param {number}       rot20    - Rotation entry at row 2, column 0.
+   * @param {number}       rot21    - Rotation entry at row 2, column 1.
+   * @param {number}       rot22    - Rotation entry at row 2, column 2.
+   * @returns {Float32Array}        - The destination matrix.
+   * @private
+   */
+  #writeInverseTo(out, position, scale, rot00, rot01, rot02, rot10, rot11, rot12, rot20, rot21, rot22) {
+    const positionX = position.x;
+    const positionY = position.y;
+    const positionZ = position.z;
+    const inverseScaleX = MATH_VIEW_MATRIX.SCALE_INVERSE_NUMERATOR / scale.x;
+    const inverseScaleY = MATH_VIEW_MATRIX.SCALE_INVERSE_NUMERATOR / scale.y;
+    const inverseScaleZ = MATH_VIEW_MATRIX.SCALE_INVERSE_NUMERATOR / scale.z;
     const a00 = rot00 * inverseScaleX;
     const a01 = rot10 * inverseScaleX;
     const a02 = rot20 * inverseScaleX;
@@ -3980,9 +4493,9 @@ var Camera = class extends Object3D {
    * Checks whether the local transform has changed, since the last cached snapshot.
    *
    * @param {Object} position - Camera position vector.
-   * @param {Object} rotation - Camera rotation vector in radians.
+   * @param {Object} rotation - Euler angles or unit quaternion.
    * @param {Object} scale    - Camera scale vector.
-   * @returns {boolean}       - True, when local transform differs from cached snapshot.
+   * @returns {boolean}       - 'True', when local transform differs from cached snapshot.
    * @private
    */
   #isTransformChanged(position, rotation, scale) {
@@ -4000,23 +4513,23 @@ var Camera = class extends Object3D {
   /* eslint-disable indent */
   /**
    * @param {Object} position - Position vector.
-   * @returns {boolean}       - True, when local position differs from the cached snapshot.
+   * @returns {boolean}       - 'True', when local position differs from the cached snapshot.
    * @private
    */
   #isPositionChanged(position) {
     return position.x !== this.#cachedPositionX || position.y !== this.#cachedPositionY || position.z !== this.#cachedPositionZ;
   }
   /**
-   * @param {Object} rotation - Rotation vector.
-   * @returns {boolean}       - True, when local rotation differs from the cached snapshot.
+   * @param {Object} rotation - Euler angles or unit quaternion.
+   * @returns {boolean}       - 'True', when local rotation differs from the cached snapshot.
    * @private
    */
   #isRotationChanged(rotation) {
-    return rotation.x !== this.#cachedRotationX || rotation.y !== this.#cachedRotationY || rotation.z !== this.#cachedRotationZ;
+    return rotation.x !== this.#cachedRotationX || rotation.y !== this.#cachedRotationY || rotation.z !== this.#cachedRotationZ || (rotation instanceof Quaternion ? rotation.w : null) !== this.#cachedRotationW;
   }
   /**
    * @param {Object} scale - Scale vector.
-   * @returns {boolean}    - True, when local scale differs from the cached snapshot.
+   * @returns {boolean}    - 'True', when local scale differs from the cached snapshot.
    * @private
    */
   #isScaleChanged(scale) {
@@ -4027,7 +4540,7 @@ var Camera = class extends Object3D {
    * Stores the current local transform components as a cached snapshot for future comparisons.
    *
    * @param {Object} position - Position vector.
-   * @param {Object} rotation - Rotation vector.
+   * @param {Object} rotation - Euler angles or unit quaternion.
    * @param {Object} scale    - Scale vector.
    * @private
    */
@@ -4038,6 +4551,7 @@ var Camera = class extends Object3D {
     this.#cachedRotationX = rotation.x;
     this.#cachedRotationY = rotation.y;
     this.#cachedRotationZ = rotation.z;
+    this.#cachedRotationW = rotation instanceof Quaternion ? rotation.w : null;
     this.#cachedScaleX = scale.x;
     this.#cachedScaleY = scale.y;
     this.#cachedScaleZ = scale.z;
@@ -17333,6 +17847,7 @@ var GeraWebGL = Object.freeze({
   // Grouped namespaces
   Math: Object.freeze({
     Matrix4,
+    Quaternion,
     Vector3,
     Vector3Math,
     Curve3,
