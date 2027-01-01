@@ -26,8 +26,8 @@
 </g>
 <g id="clust4" class="cluster">
 <title>cluster_core/math</title>
-<path fill="#ffffff" stroke="black" stroke-width="2" d="M726,-16C726,-16 1009,-16 1009,-16 1015,-16 1021,-22 1021,-28 1021,-28 1021,-130 1021,-130 1021,-136 1015,-142 1009,-142 1009,-142 726,-142 726,-142 720,-142 714,-136 714,-130 714,-130 714,-28 714,-28 714,-22 720,-16 726,-16"/>
-<text text-anchor="middle" x="867.5" y="-130.8" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="9.00">math</text>
+<path fill="#ffffff" stroke="black" stroke-width="2" d="M726,-16C726,-16 1009,-16 1009,-16 1015,-16 1021,-22 1021,-28 1021,-28 1021,-160 1021,-160 1021,-166 1015,-172 1009,-172 1009,-172 726,-172 726,-172 720,-172 714,-166 714,-160 714,-160 714,-28 714,-28 714,-22 720,-16 726,-16"/>
+<text text-anchor="middle" x="867.5" y="-160.8" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="9.00">math</text>
 </g>
 <g id="clust5" class="cluster">
 <title>cluster_core/scene</title>
@@ -74,19 +74,19 @@
 <polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="173.46,-225.46 178.86,-222.1 172.55,-221.36 173.46,-225.46"/>
 </g>
 <!-- core/scene/person&#45;camera.js -->
-<g id="node19" class="node">
+<g id="node20" class="node">
 <title>core/scene/person&#45;camera.js</title>
-<g id="a_node19"><a xlink:href="core/scene/person-camera.js" xlink:title="person&#45;camera.js">
-<path fill="#ffffcc" stroke="black" d="M391.5,-155C391.5,-155 309.5,-155 309.5,-155 306.5,-155 303.5,-152 303.5,-149 303.5,-149 303.5,-143 303.5,-143 303.5,-140 306.5,-137 309.5,-137 309.5,-137 391.5,-137 391.5,-137 394.5,-137 397.5,-140 397.5,-143 397.5,-143 397.5,-149 397.5,-149 397.5,-152 394.5,-155 391.5,-155"/>
-<text text-anchor="start" x="311.5" y="-143.8" font-family="Helvetica,sans-Serif" font-size="9.00">person&#45;camera.js</text>
+<g id="a_node20"><a xlink:href="core/scene/person-camera.js" xlink:title="person&#45;camera.js">
+<path fill="#ffffcc" stroke="black" d="M391.5,-132C391.5,-132 309.5,-132 309.5,-132 306.5,-132 303.5,-129 303.5,-126 303.5,-126 303.5,-120 303.5,-120 303.5,-117 306.5,-114 309.5,-114 309.5,-114 391.5,-114 391.5,-114 394.5,-114 397.5,-117 397.5,-120 397.5,-120 397.5,-126 397.5,-126 397.5,-129 394.5,-132 391.5,-132"/>
+<text text-anchor="start" x="311.5" y="-120.8" font-family="Helvetica,sans-Serif" font-size="9.00">person&#45;camera.js</text>
 </a>
 </g>
 </g>
 <!-- core/scene/first&#45;person&#45;camera.js&#45;&gt;core/scene/person&#45;camera.js -->
-<g id="edge21" class="edge">
+<g id="edge24" class="edge">
 <title>core/scene/first&#45;person&#45;camera.js&#45;&gt;core/scene/person&#45;camera.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M278.02,-149.91C284.34,-149.56 290.77,-149.21 297.05,-148.87"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="297.38,-150.95 303.26,-148.53 297.16,-146.76 297.38,-150.95"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M259.9,-144C273.95,-140.71 289.97,-136.95 304.54,-133.54"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="305.32,-135.51 310.68,-132.1 304.36,-131.42 305.32,-135.51"/>
 </g>
 <!-- core/scene/camera.js -->
 <g id="node4" class="node">
@@ -100,44 +100,74 @@
 <!-- core/controls/keyboard&#45;controls.js&#45;&gt;core/scene/camera.js -->
 <g id="edge3" class="edge">
 <title>core/controls/keyboard&#45;controls.js&#45;&gt;core/scene/camera.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M245.71,-203.94C256.25,-199.99 268.74,-195.28 280,-191 285.79,-188.8 286.98,-187.43 293,-186 402.94,-159.93 434.17,-177.14 546,-161 548.19,-160.68 550.43,-160.33 552.69,-159.96"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="553.13,-162.02 558.68,-158.93 552.41,-157.88 553.13,-162.02"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M250.82,-203.9C260.39,-200.42 270.9,-196.06 280,-191 286.37,-187.46 286.23,-183.71 293,-181 339.26,-162.46 484.47,-155.95 552.36,-153.87"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="552.75,-155.96 558.68,-153.69 552.62,-151.77 552.75,-155.96"/>
 </g>
 <!-- core/scene/object3d.js -->
 <g id="node5" class="node">
 <title>core/scene/object3d.js</title>
 <g id="a_node5"><a xlink:href="core/scene/object3d.js" xlink:title="object3d.js">
-<path fill="#ffffcc" stroke="black" d="M692,-135C692,-135 638,-135 638,-135 635,-135 632,-132 632,-129 632,-129 632,-123 632,-123 632,-120 635,-117 638,-117 638,-117 692,-117 692,-117 695,-117 698,-120 698,-123 698,-123 698,-129 698,-129 698,-132 695,-135 692,-135"/>
-<text text-anchor="start" x="640" y="-123.8" font-family="Helvetica,sans-Serif" font-size="9.00">object3d.js</text>
+<path fill="#ffffcc" stroke="black" d="M692,-162C692,-162 638,-162 638,-162 635,-162 632,-159 632,-156 632,-156 632,-150 632,-150 632,-147 635,-144 638,-144 638,-144 692,-144 692,-144 695,-144 698,-147 698,-150 698,-150 698,-156 698,-156 698,-159 695,-162 692,-162"/>
+<text text-anchor="start" x="640" y="-150.8" font-family="Helvetica,sans-Serif" font-size="9.00">object3d.js</text>
 </a>
 </g>
 </g>
 <!-- core/controls/keyboard&#45;controls.js&#45;&gt;core/scene/object3d.js -->
 <g id="edge4" class="edge">
 <title>core/controls/keyboard&#45;controls.js&#45;&gt;core/scene/object3d.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M257.28,-222.02C268.62,-224.47 281.27,-226.78 293,-228 347.37,-233.64 361.9,-235.83 416,-228 509.11,-214.53 537.32,-214.68 619,-168 631.96,-160.6 644.17,-148.77 652.59,-139.55"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="654.22,-140.88 656.64,-135.01 651.08,-138.09 654.22,-140.88"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M274.36,-207.64C374.79,-197.36 586.11,-175.26 619,-168 623.97,-166.9 629.16,-165.46 634.18,-163.9"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="634.91,-165.88 639.97,-162.04 633.62,-161.88 634.91,-165.88"/>
 </g>
 <!-- core/controls/touch&#45;action&#45;claims.js -->
 <g id="node6" class="node">
 <title>core/controls/touch&#45;action&#45;claims.js</title>
 <g id="a_node6"><a xlink:href="core/controls/touch-action-claims.js" xlink:title="touch&#45;action&#45;claims.js">
-<path fill="#ffffcc" stroke="black" d="M402,-222C402,-222 299,-222 299,-222 296,-222 293,-219 293,-216 293,-216 293,-210 293,-210 293,-207 296,-204 299,-204 299,-204 402,-204 402,-204 405,-204 408,-207 408,-210 408,-210 408,-216 408,-216 408,-219 405,-222 402,-222"/>
-<text text-anchor="start" x="301" y="-210.8" font-family="Helvetica,sans-Serif" font-size="9.00">touch&#45;action&#45;claims.js</text>
+<path fill="#ffffcc" stroke="black" d="M402,-230C402,-230 299,-230 299,-230 296,-230 293,-227 293,-224 293,-224 293,-218 293,-218 293,-215 296,-212 299,-212 299,-212 402,-212 402,-212 405,-212 408,-215 408,-218 408,-218 408,-224 408,-224 408,-227 405,-230 402,-230"/>
+<text text-anchor="start" x="301" y="-218.8" font-family="Helvetica,sans-Serif" font-size="9.00">touch&#45;action&#45;claims.js</text>
 </a>
 </g>
 </g>
 <!-- core/controls/keyboard&#45;controls.js&#45;&gt;core/controls/touch&#45;action&#45;claims.js -->
 <g id="edge5" class="edge">
 <title>core/controls/keyboard&#45;controls.js&#45;&gt;core/controls/touch&#45;action&#45;claims.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M274.3,-213C278.37,-213 282.51,-213 286.64,-213"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="286.67,-215.1 292.67,-213 286.67,-210.9 286.67,-215.1"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M274.3,-216.3C278.37,-216.55 282.51,-216.81 286.64,-217.07"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="286.55,-219.17 292.67,-217.45 286.81,-214.98 286.55,-219.17"/>
 </g>
 <!-- core/scene/camera.js&#45;&gt;core/scene/object3d.js -->
-<g id="edge20" class="edge">
+<g id="edge23" class="edge">
 <title>core/scene/camera.js&#45;&gt;core/scene/object3d.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M615.05,-143.86C620.9,-141.72 627.2,-139.43 633.26,-137.22"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="634.31,-139.07 639.22,-135.04 632.87,-135.12 634.31,-139.07"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M619.25,-153C621.27,-153 623.32,-153 625.38,-153"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="625.55,-155.1 631.55,-153 625.55,-150.9 625.55,-155.1"/>
+</g>
+<!-- core/math/matrix4.js -->
+<g id="node12" class="node">
+<title>core/math/matrix4.js</title>
+<g id="a_node12"><a xlink:href="core/math/matrix4.js" xlink:title="matrix4.js">
+<path fill="#ffffcc" stroke="black" d="M805,-118C805,-118 755,-118 755,-118 752,-118 749,-115 749,-112 749,-112 749,-106 749,-106 749,-103 752,-100 755,-100 755,-100 805,-100 805,-100 808,-100 811,-103 811,-106 811,-106 811,-112 811,-112 811,-115 808,-118 805,-118"/>
+<text text-anchor="start" x="757" y="-106.8" font-family="Helvetica,sans-Serif" font-size="9.00">matrix4.js</text>
+</a>
+</g>
+</g>
+<!-- core/scene/camera.js&#45;&gt;core/math/matrix4.js -->
+<g id="edge21" class="edge">
+<title>core/scene/camera.js&#45;&gt;core/math/matrix4.js</title>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M609.07,-143.92C612.46,-142.09 615.89,-140.08 619,-138 625.29,-133.79 625.06,-130.03 632,-127 667.41,-111.52 711.92,-108.01 742.63,-107.76"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="742.97,-109.86 748.96,-107.75 742.96,-105.66 742.97,-109.86"/>
+</g>
+<!-- core/math/quaternion.js -->
+<g id="node17" class="node">
+<title>core/math/quaternion.js</title>
+<g id="a_node17"><a xlink:href="core/math/quaternion.js" xlink:title="quaternion.js">
+<path fill="#ffffcc" stroke="black" d="M927,-146C927,-146 863,-146 863,-146 860,-146 857,-143 857,-140 857,-140 857,-134 857,-134 857,-131 860,-128 863,-128 863,-128 927,-128 927,-128 930,-128 933,-131 933,-134 933,-134 933,-140 933,-140 933,-143 930,-146 927,-146"/>
+<text text-anchor="start" x="865" y="-134.8" font-family="Helvetica,sans-Serif" font-size="9.00">quaternion.js</text>
+</a>
+</g>
+</g>
+<!-- core/scene/camera.js&#45;&gt;core/math/quaternion.js -->
+<g id="edge22" class="edge">
+<title>core/scene/camera.js&#45;&gt;core/math/quaternion.js</title>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M610.99,-143.93C617.59,-141.51 624.98,-139.23 632,-138 707.99,-124.69 798.29,-128.58 850.59,-132.72"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="850.62,-134.83 856.77,-133.22 850.96,-130.64 850.62,-134.83"/>
 </g>
 <!-- core/math/vector3.js -->
 <g id="node8" class="node">
@@ -149,25 +179,22 @@
 </g>
 </g>
 <!-- core/scene/object3d.js&#45;&gt;core/math/vector3.js -->
-<g id="edge24" class="edge">
+<g id="edge28" class="edge">
 <title>core/scene/object3d.js&#45;&gt;core/math/vector3.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M698.33,-130.93C750.28,-137.66 855,-146.32 939,-122 948.45,-119.26 957.89,-113.83 965.47,-108.63"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="966.74,-110.3 970.39,-105.1 964.29,-106.89 966.74,-110.3"/>
-</g>
-<!-- core/math/matrix4.js -->
-<g id="node12" class="node">
-<title>core/math/matrix4.js</title>
-<g id="a_node12"><a xlink:href="core/math/matrix4.js" xlink:title="matrix4.js">
-<path fill="#ffffcc" stroke="black" d="M805,-98C805,-98 755,-98 755,-98 752,-98 749,-95 749,-92 749,-92 749,-86 749,-86 749,-83 752,-80 755,-80 755,-80 805,-80 805,-80 808,-80 811,-83 811,-86 811,-86 811,-92 811,-92 811,-95 808,-98 805,-98"/>
-<text text-anchor="start" x="757" y="-86.8" font-family="Helvetica,sans-Serif" font-size="9.00">matrix4.js</text>
-</a>
-</g>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M698.38,-161.64C751.74,-174.04 860.11,-191.35 939,-152 956.05,-143.5 968.11,-124.54 974.92,-111.04"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="976.98,-111.6 977.68,-105.28 973.2,-109.79 976.98,-111.6"/>
 </g>
 <!-- core/scene/object3d.js&#45;&gt;core/math/matrix4.js -->
-<g id="edge23" class="edge">
+<g id="edge26" class="edge">
 <title>core/scene/object3d.js&#45;&gt;core/math/matrix4.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M693.64,-116.95C709.24,-111.84 728.84,-105.42 745.33,-100.02"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="746.2,-101.95 751.25,-98.09 744.9,-97.96 746.2,-101.95"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M689.14,-143.99C706.69,-137.15 730.94,-127.71 749.83,-120.36"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="750.67,-122.28 755.5,-118.15 749.15,-118.37 750.67,-122.28"/>
+</g>
+<!-- core/scene/object3d.js&#45;&gt;core/math/quaternion.js -->
+<g id="edge27" class="edge">
+<title>core/scene/object3d.js&#45;&gt;core/math/quaternion.js</title>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M698.18,-150.74C738.04,-147.94 806.11,-143.17 850.57,-140.05"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="850.84,-142.13 856.68,-139.62 850.55,-137.94 850.84,-142.13"/>
 </g>
 <!-- core/controls/orbit&#45;controls.js -->
 <g id="node7" class="node">
@@ -181,20 +208,20 @@
 <!-- core/controls/orbit&#45;controls.js&#45;&gt;core/scene/camera.js -->
 <g id="edge7" class="edge">
 <title>core/controls/orbit&#45;controls.js&#45;&gt;core/scene/camera.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M263.75,-237.16C269.65,-234.98 275.29,-232.02 280,-228 291.05,-218.57 281.33,-206.65 293,-198 304.36,-189.57 532.25,-172.35 546,-169 551.12,-167.75 556.47,-166.05 561.56,-164.22"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="562.51,-166.1 567.39,-162.03 561.04,-162.17 562.51,-166.1"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M263.62,-236.51C269.47,-234.42 275.14,-231.65 280,-228 289.08,-221.18 283.67,-212.47 293,-206 339.92,-173.45 489.84,-171.34 546,-161 548.17,-160.6 550.41,-160.19 552.66,-159.76"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="553.13,-161.81 558.64,-158.64 552.35,-157.68 553.13,-161.81"/>
 </g>
 <!-- core/controls/orbit&#45;controls.js&#45;&gt;core/controls/touch&#45;action&#45;claims.js -->
 <g id="edge8" class="edge">
 <title>core/controls/orbit&#45;controls.js&#45;&gt;core/controls/touch&#45;action&#45;claims.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M259.9,-234C273.95,-230.71 289.97,-226.95 304.54,-223.54"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="305.32,-225.51 310.68,-222.1 304.36,-221.42 305.32,-225.51"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M263.77,-235.74C272.49,-234.24 281.82,-232.63 291,-231.05"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="291.45,-233.11 297,-230.02 290.73,-228.97 291.45,-233.11"/>
 </g>
 <!-- core/controls/orbit&#45;controls.js&#45;&gt;core/math/vector3.js -->
 <g id="edge6" class="edge">
 <title>core/controls/orbit&#45;controls.js&#45;&gt;core/math/vector3.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M263.77,-244.56C315.65,-246.34 406.28,-249 484,-249 484,-249 484,-249 781,-249 871.98,-249 947.36,-148.21 972.52,-110.24"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="974.35,-111.29 975.87,-105.11 970.83,-108.99 974.35,-111.29"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M263.78,-243C315.66,-243 406.3,-243 484,-243 484,-243 484,-243 781,-243 858.92,-243 881.45,-219.54 939,-167 956.23,-151.27 968.71,-126.91 975.53,-111.21"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="977.55,-111.81 977.94,-105.46 973.68,-110.18 977.55,-111.81"/>
 </g>
 <!-- core/controls/third&#45;person&#45;controls.js -->
 <g id="node9" class="node">
@@ -227,10 +254,10 @@
 <polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="161,-136.26 165.74,-132.03 159.4,-132.37 161,-136.26"/>
 </g>
 <!-- core/scene/third&#45;person&#45;camera.js&#45;&gt;core/scene/person&#45;camera.js -->
-<g id="edge31" class="edge">
+<g id="edge35" class="edge">
 <title>core/scene/third&#45;person&#45;camera.js&#45;&gt;core/scene/person&#45;camera.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M271.72,-132.02C279.98,-133.51 288.56,-135.05 296.88,-136.54"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="296.9,-138.68 303.18,-137.68 297.64,-134.55 296.9,-138.68"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M280.26,-123C285.95,-123 291.7,-123 297.33,-123"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="297.37,-125.1 303.37,-123 297.37,-120.9 297.37,-125.1"/>
 </g>
 <!-- core/interaction/raycaster.js -->
 <g id="node11" class="node">
@@ -250,8 +277,8 @@
 <!-- core/interaction/raycaster.js&#45;&gt;core/math/matrix4.js -->
 <g id="edge11" class="edge">
 <title>core/interaction/raycaster.js&#45;&gt;core/math/matrix4.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M519.07,-25.23C565.93,-16.3 651.96,-7.79 706,-50 714.86,-56.92 705.68,-66.44 714,-74 721.88,-81.16 732.48,-85.12 742.84,-87.24"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="742.62,-89.33 748.89,-88.29 743.33,-85.2 742.62,-89.33"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M515.22,-23.99C561.88,-11.6 653.31,4.19 706,-43 723.09,-58.31 698.36,-77.21 714,-94 721.39,-101.94 732.07,-106.07 742.64,-108.13"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="742.57,-110.24 748.83,-109.11 743.23,-106.1 742.57,-110.24"/>
 </g>
 <!-- core/scene/mesh.js -->
 <g id="node13" class="node">
@@ -283,32 +310,38 @@
 <path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M501.49,-42.11C519.12,-52.48 547.98,-69.46 567.47,-80.92"/>
 <polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="566.46,-82.77 572.7,-84 568.59,-79.15 566.46,-82.77"/>
 </g>
+<!-- core/math/matrix4.js&#45;&gt;core/math/quaternion.js -->
+<g id="edge18" class="edge">
+<title>core/math/matrix4.js&#45;&gt;core/math/quaternion.js</title>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M811.28,-116.5C823.64,-119.57 838.15,-123.16 851.54,-126.48"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="851.27,-128.58 857.6,-127.98 852.28,-124.5 851.27,-128.58"/>
+</g>
 <!-- core/scene/mesh.js&#45;&gt;core/scene/object3d.js -->
-<g id="edge22" class="edge">
+<g id="edge25" class="edge">
 <title>core/scene/mesh.js&#45;&gt;core/scene/object3d.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M616.3,-124.07C619.31,-124.19 622.42,-124.31 625.55,-124.44"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="625.87,-126.56 631.95,-124.7 626.04,-122.36 625.87,-126.56"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M612.2,-132C619.6,-135 627.94,-138.38 635.73,-141.54"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="635.21,-143.59 641.56,-143.9 636.79,-139.7 635.21,-143.59"/>
 </g>
 <!-- core/scene/scene.js&#45;&gt;core/scene/object3d.js -->
-<g id="edge30" class="edge">
+<g id="edge34" class="edge">
 <title>core/scene/scene.js&#45;&gt;core/scene/object3d.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M610.22,-102.02C618.87,-105.87 629.07,-110.42 638.24,-114.51"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="637.47,-116.47 643.8,-116.99 639.18,-112.63 637.47,-116.47"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M609.53,-102.04C612.79,-103.85 616.07,-105.86 619,-108 631.46,-117.11 643.71,-129.67 652.28,-139.21"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="650.86,-140.78 656.41,-143.89 654.01,-138 650.86,-140.78"/>
 </g>
 <!-- core/math/catmull&#45;rom&#45;curve3.js -->
 <g id="node15" class="node">
 <title>core/math/catmull&#45;rom&#45;curve3.js</title>
 <g id="a_node15"><a xlink:href="core/math/catmull-rom-curve3.js" xlink:title="catmull&#45;rom&#45;curve3.js">
-<path fill="#ffffcc" stroke="black" d="M832,-68C832,-68 728,-68 728,-68 725,-68 722,-65 722,-62 722,-62 722,-56 722,-56 722,-53 725,-50 728,-50 728,-50 832,-50 832,-50 835,-50 838,-53 838,-56 838,-56 838,-62 838,-62 838,-65 835,-68 832,-68"/>
-<text text-anchor="start" x="730" y="-56.8" font-family="Helvetica,sans-Serif" font-size="9.00">catmull&#45;rom&#45;curve3.js</text>
+<path fill="#ffffcc" stroke="black" d="M832,-88C832,-88 728,-88 728,-88 725,-88 722,-85 722,-82 722,-82 722,-76 722,-76 722,-73 725,-70 728,-70 728,-70 832,-70 832,-70 835,-70 838,-73 838,-76 838,-76 838,-82 838,-82 838,-85 835,-88 832,-88"/>
+<text text-anchor="start" x="730" y="-76.8" font-family="Helvetica,sans-Serif" font-size="9.00">catmull&#45;rom&#45;curve3.js</text>
 </a>
 </g>
 </g>
 <!-- core/math/catmull&#45;rom&#45;curve3.js&#45;&gt;core/math/vector3.js -->
 <g id="edge16" class="edge">
 <title>core/math/catmull&#45;rom&#45;curve3.js&#45;&gt;core/math/vector3.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M816.33,-68.06C823.52,-69.97 831.01,-72.01 838,-74 843.81,-75.66 845.1,-76.69 851,-78 882.73,-85.02 919.45,-89.79 945.84,-92.65"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="945.79,-94.76 951.98,-93.3 946.23,-90.58 945.79,-94.76"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M838.06,-83.53C868.1,-85.96 905.55,-89.05 939,-92 941.2,-92.19 943.46,-92.4 945.73,-92.6"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="945.61,-94.7 951.78,-93.16 946,-90.52 945.61,-94.7"/>
 </g>
 <!-- core/math/curve3.js -->
 <g id="node16" class="node">
@@ -322,8 +355,8 @@
 <!-- core/math/catmull&#45;rom&#45;curve3.js&#45;&gt;core/math/curve3.js -->
 <g id="edge15" class="edge">
 <title>core/math/catmull&#45;rom&#45;curve3.js&#45;&gt;core/math/curve3.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M825.96,-68.04C830.18,-69.71 834.27,-71.67 838,-74 845.49,-78.66 843.85,-83.83 851,-89 854.26,-91.36 857.87,-93.48 861.58,-95.37"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="860.74,-97.29 867.06,-97.97 862.54,-93.5 860.74,-97.29"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M817.38,-88.01C831.03,-91.4 846.48,-95.23 859.92,-98.55"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="859.61,-100.64 865.94,-100.05 860.62,-96.56 859.61,-100.64"/>
 </g>
 <!-- core/math/curve3.js&#45;&gt;core/math/vector3.js -->
 <g id="edge17" class="edge">
@@ -332,82 +365,82 @@
 <polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="946.3,-102.65 951.98,-99.8 945.77,-98.48 946.3,-102.65"/>
 </g>
 <!-- core/math/path3d.js -->
-<g id="node17" class="node">
+<g id="node18" class="node">
 <title>core/math/path3d.js</title>
-<g id="a_node17"><a xlink:href="core/math/path3d.js" xlink:title="path3d.js">
+<g id="a_node18"><a xlink:href="core/math/path3d.js" xlink:title="path3d.js">
 <path fill="#ffffcc" stroke="black" d="M918.5,-72C918.5,-72 871.5,-72 871.5,-72 868.5,-72 865.5,-69 865.5,-66 865.5,-66 865.5,-60 865.5,-60 865.5,-57 868.5,-54 871.5,-54 871.5,-54 918.5,-54 918.5,-54 921.5,-54 924.5,-57 924.5,-60 924.5,-60 924.5,-66 924.5,-66 924.5,-69 921.5,-72 918.5,-72"/>
 <text text-anchor="start" x="873.5" y="-60.8" font-family="Helvetica,sans-Serif" font-size="9.00">path3d.js</text>
 </a>
 </g>
 </g>
 <!-- core/math/path3d.js&#45;&gt;core/math/vector3.js -->
-<g id="edge18" class="edge">
+<g id="edge19" class="edge">
 <title>core/math/path3d.js&#45;&gt;core/math/vector3.js</title>
 <path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M919.36,-72.02C929.54,-75.95 941.58,-80.59 952.34,-84.75"/>
 <polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="951.81,-86.79 958.16,-86.99 953.32,-82.87 951.81,-86.79"/>
 </g>
 <!-- core/math/vector3&#45;math.js -->
-<g id="node18" class="node">
+<g id="node19" class="node">
 <title>core/math/vector3&#45;math.js</title>
-<g id="a_node18"><a xlink:href="core/math/vector3-math.js" xlink:title="vector3&#45;math.js">
+<g id="a_node19"><a xlink:href="core/math/vector3-math.js" xlink:title="vector3&#45;math.js">
 <path fill="#ffffcc" stroke="black" d="M933,-42C933,-42 857,-42 857,-42 854,-42 851,-39 851,-36 851,-36 851,-30 851,-30 851,-27 854,-24 857,-24 857,-24 933,-24 933,-24 936,-24 939,-27 939,-30 939,-30 939,-36 939,-36 939,-39 936,-42 933,-42"/>
 <text text-anchor="start" x="859" y="-30.8" font-family="Helvetica,sans-Serif" font-size="9.00">vector3&#45;math.js</text>
 </a>
 </g>
 </g>
 <!-- core/math/vector3&#45;math.js&#45;&gt;core/math/vector3.js -->
-<g id="edge19" class="edge">
+<g id="edge20" class="edge">
 <title>core/math/vector3&#45;math.js&#45;&gt;core/math/vector3.js</title>
 <path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M927.89,-42.03C931.78,-43.73 935.59,-45.71 939,-48 952.38,-56.98 964.22,-71.15 971.98,-81.77"/>
 <polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="970.47,-83.28 975.65,-86.96 973.9,-80.85 970.47,-83.28"/>
 </g>
 <!-- core/scene/perspective&#45;camera.js -->
-<g id="node21" class="node">
+<g id="node22" class="node">
 <title>core/scene/perspective&#45;camera.js</title>
-<g id="a_node21"><a xlink:href="core/scene/perspective-camera.js" xlink:title="perspective&#45;camera.js">
-<path fill="#ffffcc" stroke="black" d="M537,-155C537,-155 433,-155 433,-155 430,-155 427,-152 427,-149 427,-149 427,-143 427,-143 427,-140 430,-137 433,-137 433,-137 537,-137 537,-137 540,-137 543,-140 543,-143 543,-143 543,-149 543,-149 543,-152 540,-155 537,-155"/>
-<text text-anchor="start" x="435" y="-143.8" font-family="Helvetica,sans-Serif" font-size="9.00">perspective&#45;camera.js</text>
+<g id="a_node22"><a xlink:href="core/scene/perspective-camera.js" xlink:title="perspective&#45;camera.js">
+<path fill="#ffffcc" stroke="black" d="M537,-114C537,-114 433,-114 433,-114 430,-114 427,-111 427,-108 427,-108 427,-102 427,-102 427,-99 430,-96 433,-96 433,-96 537,-96 537,-96 540,-96 543,-99 543,-102 543,-102 543,-108 543,-108 543,-111 540,-114 537,-114"/>
+<text text-anchor="start" x="435" y="-102.8" font-family="Helvetica,sans-Serif" font-size="9.00">perspective&#45;camera.js</text>
 </a>
 </g>
 </g>
 <!-- core/scene/person&#45;camera.js&#45;&gt;core/scene/perspective&#45;camera.js -->
-<g id="edge27" class="edge">
+<g id="edge31" class="edge">
 <title>core/scene/person&#45;camera.js&#45;&gt;core/scene/perspective&#45;camera.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M397.84,-146C405.19,-146 412.89,-146 420.55,-146"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="420.96,-148.1 426.96,-146 420.96,-143.9 420.96,-148.1"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M397.84,-116.7C405.34,-115.69 413.2,-114.62 421.01,-113.56"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="421.3,-115.64 426.96,-112.75 420.73,-111.48 421.3,-115.64"/>
 </g>
 <!-- core/scene/orthographic&#45;camera.js -->
-<g id="node20" class="node">
+<g id="node21" class="node">
 <title>core/scene/orthographic&#45;camera.js</title>
-<g id="a_node20"><a xlink:href="core/scene/orthographic-camera.js" xlink:title="orthographic&#45;camera.js">
-<path fill="#ffffcc" stroke="black" d="M540,-110C540,-110 430,-110 430,-110 427,-110 424,-107 424,-104 424,-104 424,-98 424,-98 424,-95 427,-92 430,-92 430,-92 540,-92 540,-92 543,-92 546,-95 546,-98 546,-98 546,-104 546,-104 546,-107 543,-110 540,-110"/>
-<text text-anchor="start" x="432" y="-98.8" font-family="Helvetica,sans-Serif" font-size="9.00">orthographic&#45;camera.js</text>
+<g id="a_node21"><a xlink:href="core/scene/orthographic-camera.js" xlink:title="orthographic&#45;camera.js">
+<path fill="#ffffcc" stroke="black" d="M540,-144C540,-144 430,-144 430,-144 427,-144 424,-141 424,-138 424,-138 424,-132 424,-132 424,-129 427,-126 430,-126 430,-126 540,-126 540,-126 543,-126 546,-129 546,-132 546,-132 546,-138 546,-138 546,-141 543,-144 540,-144"/>
+<text text-anchor="start" x="432" y="-132.8" font-family="Helvetica,sans-Serif" font-size="9.00">orthographic&#45;camera.js</text>
 </a>
 </g>
 </g>
 <!-- core/scene/orthographic&#45;camera.js&#45;&gt;core/scene/camera.js -->
-<g id="edge26" class="edge">
+<g id="edge30" class="edge">
 <title>core/scene/orthographic&#45;camera.js&#45;&gt;core/scene/camera.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M504.45,-110.05C516.36,-115.93 532.15,-123.81 546,-131 551.82,-134.02 553.2,-134.94 559,-138 560.8,-138.95 562.68,-139.93 564.56,-140.92"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="563.89,-142.94 570.19,-143.84 565.83,-139.21 563.89,-142.94"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M537.3,-144.05C542.53,-144.98 547.76,-145.9 552.76,-146.78"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="552.69,-148.9 558.96,-147.88 553.42,-144.77 552.69,-148.9"/>
 </g>
 <!-- core/scene/orthographic&#45;camera.js&#45;&gt;core/math/matrix4.js -->
-<g id="edge25" class="edge">
+<g id="edge29" class="edge">
 <title>core/scene/orthographic&#45;camera.js&#45;&gt;core/math/matrix4.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M503.17,-91.94C521,-82.74 547.81,-69.48 559,-67 622.79,-52.87 644.84,-44.02 706,-67 710.42,-68.66 709.79,-71.85 714,-74 722.88,-78.54 733.14,-81.73 742.85,-83.95"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="742.5,-86.02 748.81,-85.22 743.37,-81.92 742.5,-86.02"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M537.97,-125.91C540.87,-124.24 543.58,-122.29 546,-120 560.19,-106.57 543.27,-89.6 559,-78 580.46,-62.18 592.46,-75.45 619,-78 642.46,-80.25 703.14,-92.7 742.67,-101.12"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="742.51,-103.24 748.82,-102.44 743.39,-99.13 742.51,-103.24"/>
 </g>
 <!-- core/scene/perspective&#45;camera.js&#45;&gt;core/scene/camera.js -->
-<g id="edge29" class="edge">
+<g id="edge33" class="edge">
 <title>core/scene/perspective&#45;camera.js&#45;&gt;core/scene/camera.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M543.26,-149.93C546.44,-150.15 549.59,-150.36 552.66,-150.57"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="552.68,-152.68 558.81,-151 552.97,-148.49 552.68,-152.68"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M534.77,-114C538.73,-115.67 542.53,-117.65 546,-120 554.17,-125.53 551.52,-131.56 559,-138 560.05,-138.9 561.16,-139.77 562.31,-140.6"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="561.38,-142.5 567.56,-143.99 563.66,-138.97 561.38,-142.5"/>
 </g>
 <!-- core/scene/perspective&#45;camera.js&#45;&gt;core/math/matrix4.js -->
-<g id="edge28" class="edge">
+<g id="edge32" class="edge">
 <title>core/scene/perspective&#45;camera.js&#45;&gt;core/math/matrix4.js</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M514.98,-136.88C525.97,-132.16 537.8,-125.38 546,-116 557.75,-102.56 544.48,-88.38 559,-78 587.53,-57.6 688.13,-72.08 742.87,-81.93"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="742.7,-84.04 748.98,-83.05 743.46,-79.91 742.7,-84.04"/>
+<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M498.69,-95.96C512.68,-86.6 536.24,-72.57 559,-67 622.46,-51.47 653.65,-27.91 706,-67 716.03,-74.49 704.88,-85.43 714,-94 721.76,-101.3 732.33,-105.29 742.69,-107.4"/>
+<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="742.48,-109.5 748.74,-108.44 743.19,-105.36 742.48,-109.5"/>
 </g>
 </g>
 </svg>
